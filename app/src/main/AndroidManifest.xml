@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <queries>
+        <package android:name="com.google.android.apps.maps" />
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:description="@string/module_description"
+        android:label="@string/app_name"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:usesCleartextTraffic="false">
+        <provider
+            android:name="cn.mapsbridge.ipc.SourceAccess"
+            android:authorities="cn.mapsbridge.source"
+            android:exported="false">
+            <grant-uri-permission android:path="/current" />
+        </provider>
+        <receiver
+            android:name="cn.mapsbridge.ipc.SourceUpgrade"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <service
+            android:name="cn.mapsbridge.ipc.SearchService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="cn.mapsbridge.action.QUERY_PLACES" />
+            </intent-filter>
+        </service>
+        <activity
+            android:name="cn.mapsbridge.ui.SearchActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

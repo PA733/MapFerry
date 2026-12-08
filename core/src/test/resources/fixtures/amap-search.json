@@ -1,0 +1,9 @@
+{
+  "status": "1", "infocode": "10000", "count": "4",
+  "pois": [
+    {"id":"fixture-101","name":"测试图书馆","address":"测试路1号","location":"116.403672,39.910634","adcode":"110101"},
+    {"id":"fixture-102","name":"无地址分馆","address":[],"location":"116.402000,39.900000","adcode":"110101"},
+    {"id":"fixture-103","name":"无坐标","location":[],"adcode":"110101"},
+    {"id":"fixture-104","name":"超出检索范围","location":"114.152,22.28","adcode":"810001"}
+  ]
+}

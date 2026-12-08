@@ -1,0 +1,8 @@
+{
+  "status":0, "message":"ok", "result_type":"poi_type", "results":[
+    {"uid":"fixture-101","name":"测试图书馆","address":"测试路1号","adcode":110101,"location":{"lat":39.910634,"lng":116.403672}},
+    {"uid":"fixture-102","name":"缺少经度","adcode":110101,"location":{"lat":39.910634}},
+    {"uid":"fixture-103","name":"区域不明","location":{"lat":39.910634,"lng":116.403672}},
+    {"uid":"fixture-104","name":"无效位置","adcode":110101,"location":{"lat":94,"lng":116.403672}}
+  ]
+}

@@ -1,0 +1,56 @@
+package dev.mapsbridge.core;
+
+import java.io.UnsupportedEncodingException;
+import java.net.URLEncoder;
+import java.util.Locale;
+
+/** IDs belong to the provider that returned the place. Coordinates retain their source CRS. */
+public final class Place {
+    public final Provider provider;
+    public final String id;
+    public final String name;
+    public final String address;
+    public final Coordinates coordinates;
+    /** Distance from the nearby search center in metres, or NaN for a search without a center. */
+    public final double distanceMeters;
+
+    Place(Provider provider, String id, String name, String address, Coordinates coordinates) {
+        this(provider, id, name, address, coordinates, Double.NaN);
+    }
+
+    private Place(Provider provider, String id, String name, String address,
+                  Coordinates coordinates, double distanceMeters) {
+        this.provider = provider;
+        this.id = id;
+        this.name = name;
+        this.address = address;
+        this.coordinates = coordinates;
+        this.distanceMeters = distanceMeters;
+    }
+
+    Place withDistanceMeters(double meters) {
+        if (!Double.isFinite(meters) || meters < 0) throw new IllegalArgumentException("Invalid distance");
+        return new Place(provider, id, name, address, coordinates, meters);
+    }
+
+    /** On the tested Maps version, the street markings and satellite imagery use different coordinates. */
+    public String mainlandMapsPinUri(boolean alignToSatelliteImagery) {
+        if (coordinates.crs != Coordinates.Crs.GCJ02) {
+            throw new IllegalArgumentException("A mainland map pin requires GCJ-02 coordinates");
+        }
+        Coordinates point = alignToSatelliteImagery ? coordinates.toWgs84() : coordinates;
+        return mapsPinUri(point, name);
+    }
+
+    /** Opens a named coordinate in Maps. Only the label is free text. */
+    public static String mapsPinUri(Coordinates point, String name) {
+        String uri = String.format(Locale.ROOT, "geo:0,0?q=%.7f,%.7f", point.latitude, point.longitude);
+        if (name == null || name.trim().isEmpty()) return uri;
+        try {
+            String label = URLEncoder.encode(name.trim(), "UTF-8").replace("+", "%20");
+            return uri + "(" + label + ")";
+        } catch (UnsupportedEncodingException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+}

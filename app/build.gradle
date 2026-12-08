@@ -1,0 +1,28 @@
+plugins {
+    id 'com.android.application' version '9.2.1'
+}
+
+android {
+    namespace mapsApplicationId
+    compileSdk mapsCompileSdk.toInteger()
+    buildToolsVersion mapsBuildTools
+    defaultConfig {
+        applicationId mapsApplicationId
+        minSdk mapsMinSdk.toInteger()
+        targetSdk mapsTargetSdk.toInteger()
+        versionCode mapsVersionCode.toInteger()
+        versionName mapsVersionName
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    packaging {
+        resources.merges += 'META-INF/xposed/*'
+    }
+}
+
+dependencies {
+    implementation project(':core')
+    compileOnly "io.github.libxposed:api:${mapsXposedVersion}"
+}

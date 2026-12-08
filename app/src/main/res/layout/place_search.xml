@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/search_page"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:focusableInTouchMode="true"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/search_title"
+            android:textAppearance="?android:attr/textAppearanceLarge" />
+
+        <TextView
+            android:id="@+id/default_source_summary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" />
+        <Switch
+            android:id="@+id/prefer_nearby"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:saveEnabled="false"
+            android:text="@string/search_prefer_nearby" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/search_nearby_help" />
+        <Switch
+            android:id="@+id/provider_suggestions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:saveEnabled="false"
+            android:text="@string/search_provider_suggestions" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/search_provider_suggestions_help" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:labelFor="@+id/search_source"
+            android:text="@string/search_provider" />
+        <Spinner
+            android:id="@id/search_source"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:saveEnabled="false" />
+        <TextView
+            android:id="@+id/sample_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/search_sample_hint" />
+
+        <LinearLayout
+            android:id="@+id/live_fields"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:labelFor="@+id/search_city_picker"
+                android:text="@string/search_city" />
+            <EditText
+                android:id="@id/search_city_picker"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:hint="@string/search_city_hint"
+                android:inputType="text"
+                android:singleLine="true"
+                android:selectAllOnFocus="true"
+                android:saveEnabled="false" />
+            <TextView
+                android:id="@+id/key_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:labelFor="@+id/search_key" />
+            <EditText
+                android:id="@id/search_key"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:hint="@string/search_key_hint"
+                android:importantForAutofill="noExcludeDescendants"
+                android:inputType="textPassword|textNoSuggestions"
+                android:imeOptions="actionNext|flagNoPersonalizedLearning"
+                android:saveEnabled="false"
+                android:singleLine="true" />
+            <TextView
+                android:id="@+id/signing_key_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:labelFor="@+id/search_signing_key"
+                android:text="@string/search_baidu_signing_key"
+                android:visibility="gone" />
+            <EditText
+                android:id="@id/search_signing_key"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:hint="@string/search_signing_key_hint"
+                android:importantForAutofill="noExcludeDescendants"
+                android:inputType="textPassword|textNoSuggestions"
+                android:imeOptions="actionNext|flagNoPersonalizedLearning"
+                android:saveEnabled="false"
+                android:singleLine="true"
+                android:visibility="gone" />
+            <Button
+                android:id="@+id/change_credentials"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                style="?android:attr/borderlessButtonStyle"
+                android:visibility="gone" />
+            <Button
+                android:id="@+id/save_source"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/search_save_source" />
+            <Button
+                android:id="@+id/forget_source"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                style="?android:attr/borderlessButtonStyle"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:labelFor="@+id/search_query"
+            android:text="@string/search_keyword" />
+        <EditText
+            android:id="@id/search_query"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:hint="@string/search_hint"
+            android:inputType="text"
+            android:imeOptions="actionSearch"
+            android:selectAllOnFocus="true"
+            android:saveEnabled="false"
+            android:singleLine="true" />
+        <Button
+            android:id="@+id/submit_search"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/search_run" />
+        <TextView
+            android:id="@+id/search_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:accessibilityLiveRegion="polite" />
+        <CheckBox
+            android:id="@+id/align_pin_to_imagery"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:checked="false"
+            android:text="@string/search_align_pin_to_imagery"
+            android:visibility="gone" />
+        <LinearLayout
+            android:id="@+id/search_results"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </LinearLayout>
+</ScrollView>

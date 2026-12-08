@@ -1,0 +1,242 @@
+package dev.mapsbridge.core;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URL;
+import java.net.URLDecoder;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+public final class PlaceSearchTest {
+    public static void main(String[] args) throws Exception {
+        CoordinatesTest.main(args);
+        MainlandRegionTest.main(args);
+        checkProvider(Provider.AMAP, "amap-search", "restapi.amap.com", "/v5/place/text");
+        checkProvider(Provider.BAIDU, "baidu-search", "api.map.baidu.com", "/place/v3/region");
+        checkBaiduSigning();
+        checkMainlandSearch();
+        NearbySearchTest.main(args);
+        checkCityResolution();
+        BaiduCitySuggestionTest.main(args);
+        PlaceSuggestionTest.main(args);
+        checkOffline();
+        checkEmptyAndErrors();
+        System.out.println("PlaceSearchTest, NearbySearchTest, BaiduCitySuggestionTest, PlaceSuggestionTest, CoordinatesTest and MainlandRegionTest passed");
+    }
+
+    private static void checkCityResolution() throws Exception {
+        Coordinates handset = Coordinates.wgs84(39.909230, 116.397428);
+        PlaceSearch amap = new PlaceSearch(url -> {
+            check("https".equals(url.getProtocol()) && "restapi.amap.com".equals(url.getHost())
+                    && "/v3/geocode/regeo".equals(url.getPath()));
+            check(params(url).equals(Map.of("location", "116.403672,39.910634", "extensions", "base",
+                    "output", "json", "key", "public fixture")));
+            return "{\"status\":\"1\",\"regeocode\":{\"addressComponent\":"
+                    + "{\"adcode\":\"110101\",\"province\":\"北京市\",\"city\":[],\"citycode\":\"010\"}}}";
+        });
+        check("北京市".equals(amap.resolveSearchCity(Provider.AMAP, handset, "public fixture", "ignored")));
+        PlaceSearch baidu = new PlaceSearch(url -> {
+            check("api.map.baidu.com".equals(url.getHost()) && "https".equals(url.getProtocol()));
+            // Independently computed from the exact encoded request target, including the trailing slash.
+            check(url.getFile().equals("/reverse_geocoding/v3/?output=json&coordtype=gcj02ll"
+                    + "&location=39.910634%2C116.403672&ak=public+fixture&sn=e78d8946683972eb24342745b90bffbc"));
+            return "{\"status\":0,\"result\":{\"addressComponent\":{\"adcode\":110101,\"city\":\"北京市\"}}}";
+        });
+        check("北京市".equals(baidu.resolveSearchCity(Provider.BAIDU, handset, "public fixture", "dummy%/salt+")));
+
+        check("广州市".equals(amapCity("{'adcode':'440103','city':'广州市','citycode':'020'}")));
+        check("020".equals(amapCity("{'adcode':'440103','city':[],'citycode':'020'}")));
+        check(amapCity("{'adcode':'440103','province':'广东省','city':[],'citycode':[]}").isEmpty());
+        check(amapCity("{'adcode':'810001','city':'香港'}").isEmpty());
+        check(amapCity("{'city':'未确定的城市'}").isEmpty());
+        PlaceSearch noReversePermission = new PlaceSearch(url -> "{\"status\":240,\"message\":\"SECRET\"}");
+        safeError(() -> noReversePermission.resolveSearchCity(Provider.BAIDU, handset, "SECRET", null), "城市");
+    }
+
+    private static String amapCity(String address) throws IOException {
+        PlaceSearch client = new PlaceSearch(url -> ("{'status':'1','regeocode':{'addressComponent':"
+                + address + "}}").replace('\'', '"'));
+        return client.resolveSearchCity(Provider.AMAP, Coordinates.gcj02(23.13, 113.26), "fixture", null);
+    }
+
+    private static void checkProvider(Provider provider, String fixture, String host, String path) throws Exception {
+        boolean amap = provider == Provider.AMAP;
+        String query = "测试 & A+B/路";
+        String city = "北京市";
+        String key = "fixture +&=";
+        PlaceSearch client = new PlaceSearch(url -> {
+            check("https".equals(url.getProtocol()) && host.equals(url.getHost()) && path.equals(url.getPath()));
+            Map<String, String> params = params(url);
+            check(!params.containsKey("sn") && !params.containsKey("sk"));
+            check(city.equals(params.get("region")));
+            check(query.equals(params.get(amap ? "keywords" : "query")));
+            check(key.equals(params.get(amap ? "key" : "ak")));
+            check("true".equals(params.get(amap ? "city_limit" : "region_limit")));
+            check("10".equals(params.get("page_size")));
+            check((amap ? "1" : "0").equals(params.get("page_num")));
+            if (!amap) {
+                check("gcj02ll".equals(params.get("ret_coordtype")));
+                check("true".equals(params.get("extensions_adcode")));
+                check("false".equals(params.get("address_result")));
+            }
+            return fixture(fixture);
+        });
+
+        List<Place> results = client.search(provider, city, query, key, null, () -> false);
+        check(results.size() == (amap ? 2 : 1));
+        Place place = results.get(0);
+        check(Double.isNaN(place.distanceMeters));
+        check(place.provider == provider && "fixture-101".equals(place.id));
+        check("测试路1号".equals(place.address) && "测试图书馆".equals(place.name));
+        check(place.coordinates.crs == Coordinates.Crs.GCJ02);
+        check(place.coordinates.latitude == 39.910634 && place.coordinates.longitude == 116.403672);
+        checkNamedPin(place, false, "geo:0,0?q=39.9106340,116.4036720");
+        checkNamedPin(place, true, "geo:0,0?q=39.9092305,116.3974284");
+        check(Math.abs(place.coordinates.toWgs84().longitude - 116.397428) < 0.000002);
+        if (amap) check(results.get(1).address.isEmpty());
+    }
+
+    private static void checkNamedPin(Place place, boolean satellite, String expectedPoint) throws Exception {
+        String uri = place.mainlandMapsPinUri(satellite);
+        check(uri.startsWith(expectedPoint + "(") && uri.endsWith(")"));
+        String label = uri.substring(expectedPoint.length() + 1, uri.length() - 1);
+        check(place.name.equals(URLDecoder.decode(label, "UTF-8")));
+    }
+
+    private static void checkBaiduSigning() throws Exception {
+        // Published Java test vector: https://lbsyun.baidu.com/faq/api?title=webapi/appendix
+        String example = "/geocoder/v2/?address=%E7%99%BE%E5%BA%A6%E5%A4%A7%E5%8E%A6&output=json&ak=yourak";
+        check("7de5a22212ffaa9e326444c75a58f9a0".equals(PlaceSearch.baiduSignature(example, "yoursk")));
+
+        // Expected literal computed separately with Python urllib.parse and hashlib.
+        String expectedTarget = "/place/v3/region?region_limit=true&ret_coordtype=gcj02ll"
+                + "&address_result=false&extensions_adcode=true&page_size=10&page_num=0&output=json"
+                + "&region=%E5%8C%97%E4%BA%AC%E5%B8%82&query=%E6%B5%8B%E8%AF%95+50%25+%26+A%2BB%2F%E8%B7%AF"
+                + "&ak=public+fixture&sn=21157f528b5c046cc319ed5c8ac4b04e";
+        PlaceSearch client = new PlaceSearch(url -> {
+            check(expectedTarget.equals(url.getFile()));
+            return fixture("baidu-search");
+        });
+        check(client.search(Provider.BAIDU, "北京市", "测试 50% & A+B/路", "public fixture", "dummy%/salt+",
+                () -> false).size() == 1);
+
+        PlaceSearch unsigned = new PlaceSearch(url -> {
+            check(!params(url).containsKey("sn") && !url.toString().contains("testSK"));
+            return fixture("amap-search");
+        });
+        check(unsigned.search(Provider.AMAP, "北京", "书店", "public fixture", "testSK").size() == 2);
+    }
+
+    static Map<String, String> params(URL url) throws IOException {
+        Map<String, String> values = new HashMap<>();
+        for (String pair : url.getQuery().split("&")) {
+            String[] parts = pair.split("=", 2);
+            check(parts.length == 2);
+            check(values.put(parts[0], URLDecoder.decode(parts[1], "UTF-8")) == null);
+        }
+        return values;
+    }
+
+    private static void checkMainlandSearch() throws Exception {
+        String query = "上海 博物馆";
+        PlaceSearch amap = new PlaceSearch(url -> {
+            Map<String, String> values = params(url);
+            check(!values.containsKey("city_limit") && !values.containsKey("region"));
+            check(query.equals(values.get("keywords")));
+            return fixture("amap-search");
+        });
+        // The fixture includes a Hong Kong entry and a row without usable coordinates.
+        check(amap.searchMainland(Provider.AMAP, query, "public fixture", null).size() == 2);
+        PlaceSearch baidu = new PlaceSearch(url -> {
+            Map<String, String> values = params(url);
+            check("全国".equals(values.get("region")) && "false".equals(values.get("region_limit")));
+            check(query.equals(values.get("query")) && "gcj02ll".equals(values.get("ret_coordtype")));
+            // Covers the encoded path, ordered query and signing key for this region.
+            check(url.getQuery().endsWith("&sn=7d9e406570626c2f79d0816455aec7fc"));
+            return fixture("baidu-search");
+        });
+        check(baidu.searchMainland(Provider.BAIDU, query, "public fixture", "dummy%/salt+").size() == 1);
+        PlaceSearch cities = new PlaceSearch(url -> "{\"status\":0,\"result_type\":\"city_type\","
+                + "\"results\":[{\"name\":\"上海市\",\"num\":30}]}");
+        safeError(() -> cities.searchMainland(Provider.BAIDU, "博物馆", "public fixture", null), "加上城市名");
+        PlaceSearch offline = new PlaceSearch(url -> { throw new AssertionError("Unexpected network access"); });
+        check(offline.searchMainland(Provider.SAMPLE, "天安门", null, null).size() == 1);
+        invalid(() -> offline.searchMainland(Provider.AMAP, " ", "public fixture", null));
+    }
+
+    private static String fixture(String name) throws IOException {
+        try (InputStream in = PlaceSearchTest.class.getResourceAsStream("/fixtures/" + name + ".json")) {
+            if (in == null) throw new AssertionError("Missing fixture " + name);
+            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+    }
+
+    private static void checkOffline() throws Exception {
+        PlaceSearch client = new PlaceSearch(url -> { throw new AssertionError("Unexpected network access"); });
+        List<Place> demo = client.search(Provider.SAMPLE, "北京", " 北京站 ", null);
+        check(demo.size() == 1 && demo.get(0).provider == Provider.SAMPLE);
+        checkNamedPin(demo.get(0), false, "geo:0,0?q=39.9028300,116.4273540");
+        checkNamedPin(demo.get(0), true, "geo:0,0?q=39.9014339,116.4211222");
+        List<Place> gate = client.search(Provider.SAMPLE, "北京市", "天安门", "");
+        check(gate.size() == 1);
+        checkNamedPin(gate.get(0), false, "geo:0,0?q=39.9087170,116.3974880");
+        checkNamedPin(gate.get(0), true, "geo:0,0?q=39.9073158,116.3912469");
+        Coordinates point = Coordinates.gcj02(39.908717, 116.397488);
+        String special = "A & B (东门) + #50%";
+        String uri = Place.mapsPinUri(point, special);
+        check(uri.equals("geo:0,0?q=39.9087170,116.3974880(A%20%26%20B%20%28%E4%B8%9C%E9%97%A8%29%20%2B%20%2350%25)"));
+        check(Place.mapsPinUri(point, " ").equals("geo:0,0?q=39.9087170,116.3974880"));
+        check(client.search(Provider.SAMPLE, "上海", "北京站", "").isEmpty());
+        check(client.search(Provider.SAMPLE, "北京", "不存在", "").isEmpty());
+        invalid(() -> client.search(Provider.BAIDU, "上海", "钟楼", ""));
+        invalid(() -> client.search(Provider.AMAP, " ", "钟楼", "test"));
+        invalid(() -> client.search(Provider.AMAP, "上海", " ", "test"));
+    }
+
+    private static void checkEmptyAndErrors() throws Exception {
+        check(search(Provider.AMAP, "{'status':'1','pois':[]}").isEmpty());
+        check(search(Provider.BAIDU, "{'status':0,'results':[]}").isEmpty());
+        safeError(() -> search(Provider.AMAP, "{'status':'0','infocode':'10001','info':'SECRET'}"), "10001");
+        safeError(() -> search(Provider.BAIDU, "{'status':302,'message':'SECRET'}"), "302");
+        safeError(() -> search(Provider.BAIDU, "{'status':'SECRET'}"), "百度");
+        safeError(() -> search(Provider.AMAP, "{'pois':[]}"), "无法读取");
+        safeError(() -> search(Provider.AMAP, "{'status':'1'}"), "无法读取");
+        safeError(() -> search(Provider.BAIDU, "<HTML>SECRET"), "无法读取");
+        safeError(() -> search(Provider.BAIDU, "{'status':0,'result_type':'city_type','results':[]}"), "城市");
+        safeError(() -> search(Provider.AMAP,
+                "{'status':'1','pois':[{'name':'港澳台地点','location':'114.15,22.28','id':'z','adcode':'810001'}]}"), "大陆地点");
+        PlaceSearch failed = new PlaceSearch(url -> { throw new IOException(url.toExternalForm()); });
+        safeError(() -> failed.search(Provider.AMAP, "北京", "SECRET", "SECRET"), "连接");
+    }
+
+    private static List<Place> search(Provider provider, String json) throws IOException {
+        return new PlaceSearch(url -> json.replace('\'', '"')).search(provider, "北京", "书店", "SECRET");
+    }
+
+    interface Operation { void run() throws Exception; }
+
+    private static void safeError(Operation operation, String fragment) throws Exception {
+        try {
+            operation.run();
+        } catch (SearchException error) {
+            check(error.getMessage().contains(fragment) && !error.getMessage().contains("SECRET"));
+            check(error.getCause() == null);
+            return;
+        }
+        throw new AssertionError("Expected search failure");
+    }
+
+    private static void invalid(Operation operation) throws Exception {
+        try {
+            operation.run();
+        } catch (IllegalArgumentException expected) {
+            return;
+        }
+        throw new AssertionError("Expected invalid input");
+    }
+
+    private static void check(boolean condition) {
+        if (!condition) throw new AssertionError();
+    }
+}

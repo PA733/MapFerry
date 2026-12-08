@@ -1,0 +1,31 @@
+plugins {
+    id 'java-library'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+dependencies {
+    // The Android runtime provides org.json; only JVM compilation and tests need this jar.
+    def androidJson = 'com.vaadin.external.google:android-json:0.0.20131108.vaadin1'
+    compileOnly androidJson
+    testImplementation androidJson
+}
+
+def searchTests = tasks.register('searchTests', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.mapsbridge.core.PlaceSearchTest'
+}
+
+tasks.named('test') {
+    failOnNoDiscoveredTests = false
+    dependsOn searchTests
+}
