@@ -37,12 +37,18 @@ public final class SearchClient implements AutoCloseable {
         public final double distanceMeters;
 
         private Result(Bundle row) {
-            id = row.getString(SearchWire.ID);
-            latitude = row.getDouble(SearchWire.LATITUDE, Double.NaN);
-            longitude = row.getDouble(SearchWire.LONGITUDE, Double.NaN);
-            distanceMeters = row.getDouble(SearchWire.DISTANCE, Double.NaN);
-            name = row.getString(SearchWire.NAME);
-            address = row.getString(SearchWire.ADDRESS);
+            this(row.getString(SearchWire.ID), row.getString(SearchWire.NAME), row.getString(SearchWire.ADDRESS),
+                    row.getDouble(SearchWire.LATITUDE, Double.NaN), row.getDouble(SearchWire.LONGITUDE, Double.NaN),
+                    row.getDouble(SearchWire.DISTANCE, Double.NaN));
+        }
+
+        public Result(String id, String name, String address, double latitude, double longitude, double distanceMeters) {
+            this.id = id;
+            this.name = name;
+            this.address = address;
+            this.latitude = latitude;
+            this.longitude = longitude;
+            this.distanceMeters = distanceMeters;
         }
     }
 

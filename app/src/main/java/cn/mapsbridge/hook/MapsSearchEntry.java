@@ -1,6 +1,7 @@
 package cn.mapsbridge.hook;
 
 import android.app.Activity;
+import android.app.Application;
 import android.app.Instrumentation;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -17,10 +18,15 @@ import android.util.Log;
 import android.view.View;
 import android.widget.TextView;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.IOException;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 
 import cn.mapsbridge.ipc.SearchClient;
 import cn.mapsbridge.ipc.SourceAccess;
@@ -38,7 +44,10 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private final DeviceRegion region = new DeviceRegion();
     private final Handler main = new Handler(Looper.getMainLooper());
     private Activity foreground;
-    private boolean checkedHost;
+    private Activity resumedActivity;
+    private boolean discoveryStarted;
+    private boolean referencePending;
+    private final AtomicReference<JSONObject> verifiedProfile = new AtomicReference<>();
     private int editorId;
     private NativeQueryExecution execution;
     private NativePlaceResponse responses;
@@ -61,6 +70,12 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     @Override public void onPackageReady(PackageReadyParam pkg) {
         if (!pkg.isFirstPackage() || !MAPS.equals(pkg.getPackageName())) return;
         try {
+            Method create = Instrumentation.class.getMethod("callApplicationOnCreate", Application.class);
+            hook(create).setId("maps-discovery").intercept(chain -> {
+                Application app = (Application) chain.getArg(0);
+                if (MAPS.equals(app.getPackageName())) prepareHost(app);
+                return chain.proceed();
+            });
             Method resume = Instrumentation.class.getMethod("callActivityOnResume", Activity.class);
             Method pause = Instrumentation.class.getMethod("callActivityOnPause", Activity.class);
             hook(resume).setId("maps-resume").intercept(chain -> {
@@ -69,14 +84,21 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
                     return chain.proceed();
                 }
                 // Maps publishes its initial map type from the activity's own onResume.
-                if (!checkedHost) installHost(activity);
+                if (!discoveryStarted) prepareHost(activity.getApplicationContext());
+                JSONObject profile = verifiedProfile.getAndSet(null);
+                if (referencePending || profile != null) {
+                    referencePending = false;
+                    installHost(activity, profile);
+                }
                 Object result = chain.proceed();
+                resumedActivity = activity;
                 resumed(activity);
                 return result;
             });
             hook(pause).setId("maps-pause").intercept(chain -> {
                 Object result = chain.proceed();
                 Activity activity = (Activity) chain.getArg(0);
+                if (resumedActivity == activity) resumedActivity = null;
                 if (foreground == activity) {
                     foreground = null;
                     stopObservingSuggestions();
@@ -90,31 +112,78 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
         }
     }
 
-    private void installHost(Activity activity) {
-        checkedHost = true;
+    private void prepareHost(Context host) {
+        if (discoveryStarted) return;
+        discoveryStarted = true;
         try {
-            PackageInfo info = activity.getPackageManager().getPackageInfo(MAPS, 0);
+            PackageInfo info = host.getPackageManager().getPackageInfo(MAPS, 0);
             long code = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
-            if (code != VERSION_CODE) return;
+            if (code == VERSION_CODE) {
+                referencePending = true;
+                return;
+            }
+            String modulePath = getModuleApplicationInfo().sourceDir;
+            JSONObject installed = HostDiscovery.fastVerified(host, code, modulePath);
+            if (installed != null) {
+                if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "maps-installed-profile-ready");
+                verifiedProfile.set(installed);
+                return;
+            }
+            preferences.execute(() -> {
+                try {
+                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                    JSONObject profile = HostDiscovery.resolve(host, info, code, modulePath);
+                    if (profile != null) {
+                        // The main looper may already be starting Maps. Let the before-resume hook
+                        // claim this result immediately even if the posted callback is still queued.
+                        verifiedProfile.set(profile);
+                        main.post(() -> {
+                            Activity activity = resumedActivity;
+                            if (activity != null && verifiedProfile.compareAndSet(profile, null)) {
+                                installHost(activity, profile);
+                                if (pins != null) pins.attachedAfterResume(activity);
+                                resumed(activity);
+                            }
+                        });
+                    }
+                } catch (OutOfMemoryError insufficientHeap) {
+                    Log.w(TAG, "Maps update discovery exceeded the available heap");
+                } catch (IOException | JSONException | RuntimeException | LinkageError unavailable) {
+                    Log.w(TAG, "Maps update discovery unavailable: " + unavailable.getClass().getSimpleName());
+                }
+            });
+        } catch (PackageManager.NameNotFoundException | RuntimeException | LinkageError unavailable) {
+            Log.w(TAG, "Maps build information unavailable");
+        }
+    }
+
+    private void installHost(Activity activity, JSONObject profile) {
+        HostHooks hooks = new HostHooks(this);
+        try {
+            ClassLoader loader = activity.getClassLoader();
+            HostSymbols symbols = profile == null ? new HostSymbols(loader) : new HostSymbols(loader, profile);
             editorId = activity.getResources().getIdentifier("search_omnibox_edit_text", "id", MAPS);
             if (editorId == 0) return;
-            ClassLoader loader = activity.getClassLoader();
-            responses = new NativePlaceResponse(loader);
-            execution = NativeQueryExecution.install(this, loader, this);
+            responses = new NativePlaceResponse(symbols);
+            if (!symbols.isReferenceBuild()) HostProjectionCheck.verify(symbols, responses);
+            NativeQueryExecution query = NativeQueryExecution.install(hooks, symbols, this);
             try {
-                pins = NativeResultPins.install(this, loader, this::openNamedPlace);
+                pins = NativeResultPins.install(hooks, symbols, this::openNamedPlace);
             } catch (ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
+                if (!symbols.isReferenceBuild()) throw incompatible;
                 Log.w(TAG, "Provider map markers unavailable: " + incompatible.getClass().getSimpleName());
             }
             try {
-                suggestions = NativeSuggestions.install(this, loader, this);
+                suggestions = NativeSuggestions.install(hooks, symbols, this);
             } catch (ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
+                if (!symbols.isReferenceBuild()) throw incompatible;
                 Log.w(TAG, "Provider suggestions unavailable: " + incompatible.getClass().getSimpleName());
             }
-        } catch (PackageManager.NameNotFoundException | ReflectiveOperationException
-                 | RuntimeException | LinkageError incompatible) {
+            execution = query;
+            hooks.activate();
+        } catch (JSONException | ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
+            hooks.discard();
             Log.w(TAG, "Maps search integration unavailable: " + incompatible.getClass().getSimpleName());
-            return;
         }
     }
 
@@ -161,7 +230,9 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
         }
     }
 
-    @Override public boolean suggestionsEnabled() { return foreground != null && suggestEnabled; }
+    @Override public boolean suggestionsEnabled() {
+        return foreground != null && suggestEnabled && (pins == null || !pins.awaitingMapMode(foreground));
+    }
 
     @Override public void openSuggestion(SearchClient.Result result) {
         if (suggestionsEnabled()) openNamedPlace(result.latitude, result.longitude, result.name);
@@ -294,7 +365,8 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
             Object response;
             try {
                 boolean roadCoordinates = pins != null && pins.usesRoadCoordinates(owner);
-                response = responses.build(searched, rows, width, height, roadCoordinates);
+                int viewportWidth = pins != null && pins.awaitingMapMode(owner) ? 0 : width;
+                response = responses.build(searched, rows, viewportWidth, height, roadCoordinates);
             } catch (ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
                 Log.w(TAG, "Could not project provider response");
                 completion.fallback();

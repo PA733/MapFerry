@@ -1,0 +1,18 @@
+{
+  "input": "soft-keyboard-search",
+  "delivered": true,
+  "provider": "AMAP",
+  "scope": "NEARBY",
+  "rowsDelivered": 6,
+  "pinsCreated": 6,
+  "clickablePins": 6,
+  "region": null,
+  "mapMode": null,
+  "movingRedMarkerShapes": 6,
+  "redShapesBefore": 6,
+  "redShapesAfter": 6,
+  "backAtHome": true,
+  "layerClearedOnBack": true,
+  "profileReadyLogObserved": false,
+  "moduleApkSha256": "9d409dad3a0a4d342717ac07579e11923e0839ebce5398a5047ae218be12a939"
+}

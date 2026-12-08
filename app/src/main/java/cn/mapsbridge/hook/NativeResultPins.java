@@ -15,13 +15,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
-import io.github.libxposed.api.XposedModule;
-
 /** Maps 26.49's local search-marker renderer, for provider rows without Google feature IDs. */
 final class NativeResultPins {
     private static final String TAG = "MapsBridgeQuery";
     private final List<List<WeakReference<Object>>> delivered = new ArrayList<>();
     private final Map<Object, Boolean> roadModeByLayer = Collections.synchronizedMap(new WeakHashMap<>());
+    private final Set<Object> waitingLayers = Collections.synchronizedSet(
+            Collections.newSetFromMap(new WeakHashMap<>()));
     private NativeMapCoordinates geometry;
     private NativePinSelection selection;
 
@@ -30,39 +30,40 @@ final class NativeResultPins {
     private final Field maxPins;
     private final MarkerFactory factory;
 
-    private NativeResultPins(ClassLoader loader) throws ReflectiveOperationException {
-        Class<?> layer = loader.loadClass("alwk");
-        Class<?> renderer = loader.loadClass("awnc");
-        Class<?> place = loader.loadClass("ooi");
-        responseRows = loader.loadClass("crbs").getField("d");
-        pointProto = loader.loadClass("cqyu").getField("g");
-        model = loader.loadClass("awnm").getField("a");
-        modelProto = place.getMethod("ay");
-        position = place.getMethod("u");
-        addresses = place.getMethod("bF");
-        layerRows = layer.getField("a");
-        controller = layer.getField("b");
-        maxPins = layer.getField("c");
-        limit = loader.loadClass("cqwn").getMethod("a");
-        drawnRows = renderer.getField("f");
-        handles = renderer.getField("e");
-        map = renderer.getField("a");
-        reset = layer.getMethod("Y");
-        update = layer.getMethod("Z", List.class);
-        factory = new MarkerFactory(loader);
+    private NativeResultPins(HostSymbols symbols) throws ReflectiveOperationException {
+        Class<?> layer = symbols.type("alwk");
+        Class<?> renderer = symbols.type("awnc");
+        Class<?> place = symbols.type("ooi");
+        responseRows = symbols.field(symbols.type("crbs"), "d");
+        pointProto = symbols.field(symbols.type("cqyu"), "g");
+        model = symbols.field(symbols.type("awnm"), "a");
+        modelProto = symbols.method(place, "ay");
+        position = symbols.method(place, "u");
+        addresses = symbols.method(place, "bF");
+        layerRows = symbols.field(layer, "a");
+        controller = symbols.field(layer, "b");
+        maxPins = symbols.field(layer, "c");
+        limit = symbols.method(symbols.type("cqwn"), "a");
+        drawnRows = symbols.field(renderer, "f");
+        handles = symbols.field(renderer, "e");
+        map = symbols.field(renderer, "a");
+        reset = symbols.method(layer, "Y");
+        update = symbols.method(layer, "Z", List.class);
+        factory = new MarkerFactory(symbols);
     }
 
-    static NativeResultPins install(XposedModule module, ClassLoader loader, NativePinSelection.Opener open)
+    static NativeResultPins install(HostHooks hooks, HostSymbols symbols, NativePinSelection.Opener open)
             throws ReflectiveOperationException {
-        NativeResultPins pins = new NativeResultPins(loader);
-        module.hook(pins.reset).setId("place-result-pins-clear").intercept(chain -> {
+        NativeResultPins pins = new NativeResultPins(symbols);
+        hooks.add(pins.reset, "place-result-pins-clear", chain -> {
             Object result = chain.proceed();
+            pins.waitingLayers.remove(chain.getThisObject());
             if (pins.roadModeByLayer.remove(chain.getThisObject()) != null && Log.isLoggable(TAG, Log.DEBUG)) {
                 Log.d(TAG, "provider-pins-cleared");
             }
             return result;
         });
-        module.hook(pins.update).setId("place-result-pins").intercept(chain -> {
+        hooks.add(pins.update, "place-result-pins", chain -> {
             Object layer = chain.getThisObject();
             List<?> rows = (List<?>) chain.getArg(0);
             try {
@@ -80,21 +81,32 @@ final class NativeResultPins {
             return chain.proceed();
         });
         try {
-            pins.geometry = NativeMapCoordinates.install(module, loader, pins::mapModeChanged);
+            pins.geometry = NativeMapCoordinates.install(hooks, symbols, pins::mapModeChanged);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            if (!symbols.isReferenceBuild()) throw unavailable;
             Log.w(TAG, "Map type unavailable for provider pin alignment");
         }
         try {
-            NativePlaceCard.install(module, loader, pins);
+            NativePlaceCard.install(hooks, symbols, pins);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            if (!symbols.isReferenceBuild()) throw unavailable;
             Log.w(TAG, "Provider place card labels unavailable");
         }
         try {
-            pins.selection = NativePinSelection.install(module, loader, open);
+            pins.selection = NativePinSelection.install(hooks, symbols, open);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            if (!symbols.isReferenceBuild()) throw unavailable;
             Log.w(TAG, "Provider pin selection unavailable");
         }
         return pins;
+    }
+
+    void attachedAfterResume(Activity owner) {
+        if (geometry != null) geometry.attachedAfterResume(owner);
+    }
+
+    boolean awaitingMapMode(Activity owner) {
+        return geometry != null && geometry.awaitingMapMode(owner);
     }
 
     boolean usesRoadCoordinates(Activity owner) {
@@ -107,13 +119,16 @@ final class NativeResultPins {
         synchronized (roadModeByLayer) {
             layers = new ArrayList<>(roadModeByLayer.keySet());
         }
+        synchronized (waitingLayers) {
+            layers.addAll(waitingLayers);
+        }
         for (Object layer : layers) {
             synchronized (layer) {
                 try {
                     Boolean prior = roadModeByLayer.get(layer);
-                    if (prior == null) continue;
                     Object engine = map.get(controller.get(layer));
-                    if (!geometry.belongsTo(engine, owner) || prior == geometry.usesRoadCoordinates(engine)) {
+                    if (!geometry.belongsTo(engine, owner)) continue;
+                    if (!waitingLayers.remove(layer) && (prior == null || prior == geometry.usesRoadCoordinates(engine))) {
                         continue;
                     }
                     // Y() clears the host list in place before it builds the replacement.
@@ -187,6 +202,10 @@ final class NativeResultPins {
             List<Object> drawn = (List<Object>) drawnRows.get(renderer);
             List<Object> markers = (List<Object>) handles.get(renderer);
             Object mapEngine = map.get(renderer);
+            if (geometry != null && geometry.awaitingMapMode(mapEngine)) {
+                waitingLayers.add(layer);
+                return false;
+            }
             boolean road = geometry != null && geometry.usesRoadCoordinates(mapEngine);
             // The host sometimes rewraps the same ooi in a new awnm on sheet changes.
             if (Boolean.valueOf(road).equals(roadModeByLayer.get(layer))
@@ -246,52 +265,52 @@ final class NativeResultPins {
         private final Field pickDetails;
         private final Object localPick;
 
-        MarkerFactory(ClassLoader loader) throws ReflectiveOperationException {
-            Class<?> named = loader.loadClass("cikv");
-            Class<?> style = loader.loadClass("bkhy");
-            Method namedStyle = loader.loadClass("blor").getMethod("d", named);
-            layoutStyle = namedStyle.invoke(null, named.getField("gf").get(null));
-            iconStyle = namedStyle.invoke(null, named.getField("gg").get(null));
-            titleStyle = namedStyle.invoke(null, named.getField("gd").get(null));
-            Class<?> opts = loader.loadClass("bkjt");
-            options = opts.getField("a").get(null);
-            canvas = loader.loadClass("bkhv").getMethod("ah");
-            newMarker = loader.loadClass("catu").getMethod("x", style, opts);
-            Class<?> marker = loader.loadClass("blrh");
-            icon = marker.getMethod("b", style);
-            title = marker.getMethod("f", List.class, style);
-            finish = marker.getMethod("e");
-            styleBuilder = marker.getField("b");
-            rowTitle = loader.loadClass("awnc").getMethod("b", loader.loadClass("awnm"));
-            titleLines = loader.loadClass("catm").getMethod("d", String.class, int.class, int.class, int.class);
-            Class<?> message = loader.loadClass("cnrh");
-            Class<?> builder = loader.loadClass("cnqz");
-            Class<?> extended = loader.loadClass("cnrb");
-            describe = loader.loadClass("akvv").getMethod("dH", String.class, String.class, extended);
-            iconGroupDefault = loader.loadClass("cikf").getField("a").get(null);
-            createBuilder = message.getMethod("createBuilder");
-            build = builder.getMethod("build");
-            mergeBytes = builder.getMethod("mergeFrom", byte[].class, int.class, int.class);
-            copyOnWrite = builder.getMethod("copyOnWrite");
-            addStyle = extended.getMethod("ah", extended);
-            builderValue = builder.getField("instance");
-            Class<?> feature = loader.loadClass("cikj");
-            iconGroup = feature.getField("e");
-            titleGroup = feature.getField("f");
-            flags = feature.getField("b");
-            pickDetails = feature.getField("x");
+        MarkerFactory(HostSymbols symbols) throws ReflectiveOperationException {
+            Class<?> named = symbols.type("cikv");
+            Class<?> style = symbols.type("bkhy");
+            Method namedStyle = symbols.method(symbols.type("blor"), "d", named);
+            layoutStyle = namedStyle.invoke(null, symbols.field(named, "gf").get(null));
+            iconStyle = namedStyle.invoke(null, symbols.field(named, "gg").get(null));
+            titleStyle = namedStyle.invoke(null, symbols.field(named, "gd").get(null));
+            Class<?> opts = symbols.type("bkjt");
+            options = symbols.field(opts, "a").get(null);
+            canvas = symbols.method(symbols.type("bkhv"), "ah");
+            newMarker = symbols.method(symbols.type("catu"), "x", style, opts);
+            Class<?> marker = symbols.type("blrh");
+            icon = symbols.method(marker, "b", style);
+            title = symbols.method(marker, "f", List.class, style);
+            finish = symbols.method(marker, "e");
+            styleBuilder = symbols.field(marker, "b");
+            rowTitle = symbols.method(symbols.type("awnc"), "b", symbols.type("awnm"));
+            titleLines = symbols.method(symbols.type("catm"), "d", String.class, int.class, int.class, int.class);
+            Class<?> message = symbols.type("cnrh");
+            Class<?> builder = symbols.type("cnqz");
+            Class<?> extended = symbols.type("cnrb");
+            describe = symbols.method(symbols.type("akvv"), "dH", String.class, String.class, extended);
+            iconGroupDefault = symbols.field(symbols.type("cikf"), "a").get(null);
+            createBuilder = symbols.method(message, "createBuilder");
+            build = symbols.method(builder, "build");
+            mergeBytes = symbols.method(builder, "mergeFrom", byte[].class, int.class, int.class);
+            copyOnWrite = symbols.method(builder, "copyOnWrite");
+            addStyle = symbols.method(extended, "ah", extended);
+            builderValue = symbols.field(builder, "instance");
+            Class<?> feature = symbols.type("cikj");
+            iconGroup = symbols.field(feature, "e");
+            titleGroup = symbols.field(feature, "f");
+            flags = symbols.field(feature, "b");
+            pickDetails = symbols.field(feature, "x");
             // wbe.d uses the empty ciju extension on the pick descriptor for a
             // registered local marker. The renderer supplies the handle on a hit.
-            Object hit = createBuilder.invoke(loader.loadClass("cilh").getField("a").get(null));
-            Method setExtension = extended.getMethod("u", loader.loadClass("cnqr"), Object.class);
-            setExtension.invoke(hit, loader.loadClass("cilk").getField("w").get(null),
-                    loader.loadClass("ciju").getField("a").get(null));
+            Object hit = createBuilder.invoke(symbols.field(symbols.type("cilh"), "a").get(null));
+            Method setExtension = symbols.method(extended, "u", symbols.type("cnqr"), Object.class);
+            setExtension.invoke(hit, symbols.field(symbols.type("cilk"), "w").get(null),
+                    symbols.field(symbols.type("ciju"), "a").get(null));
             localPick = build.invoke(hit);
-            Class<?> projected = loader.loadClass("bkaz");
-            project = projected.getMethod("E", loader.loadClass("bkas"));
-            mapPoint = loader.loadClass("a").getMethod("v", projected);
-            serialize = message.getMethod("toByteArray");
-            show = loader.loadClass("bpkl").getMethod("k");
+            Class<?> projected = symbols.type("bkaz");
+            project = symbols.method(projected, "E", symbols.type("bkas"));
+            mapPoint = symbols.method(symbols.type("a"), "v", projected);
+            serialize = symbols.method(message, "toByteArray");
+            show = symbols.method(symbols.type("bpkl"), "k");
         }
 
         Object build(Object map, Object coordinate, Object row, String address, boolean pickable)

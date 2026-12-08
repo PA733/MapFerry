@@ -1,0 +1,23 @@
+{
+  "code": "1068905304",
+  "action": "recent",
+  "input": "recent-text-row",
+  "delivered": true,
+  "provider": "AMAP",
+  "scope": "NEARBY",
+  "rowsDelivered": 6,
+  "pinsCreated": 6,
+  "clickablePins": 6,
+  "region": null,
+  "mapMode": null,
+  "profileReadyLogObserved": false,
+  "nativeList": true,
+  "visibleStoreTitles": 5,
+  "store": "星巴克(广州南沙环宇城店)",
+  "businessCard": true,
+  "cardHeaderEqualsSelected": true,
+  "directionsPresent": true,
+  "searchBoxFound": true,
+  "searchBoxEqualsSelected": false,
+  "searchBoxEqualsQuery": true
+}

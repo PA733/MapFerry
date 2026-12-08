@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Package a Maps profile after static bindings, independent DEX paths and native controls agree."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+if __package__:
+    from .apk_install_identity import read_install_identities
+    from .dex import apk_paths
+    from .observe import PHASES, observe_passed
+else:
+    from apk_install_identity import read_install_identities
+    from dex import apk_paths
+    from observe import PHASES, observe_passed
+
+HERE = Path(__file__).resolve().parent
+ASSETS = HERE.parents[1] / "app/src/main/assets/locator/verified"
+
+# The independently discovered consumption paths must end at the members the
+# runtime adapter will actually use. Include the signature to detect overloads.
+ROLES = {
+    "recent_click": ("recent", "ayyp#n(bdor)", "(Lbdor;)V"),
+    "recent_dispatch": ("recent", "ayqz#f(java.lang.String,java.lang.String,cjwe,cjbm)",
+                        "(Ljava/lang/String;Ljava/lang/String;Lcjwe;Lcjbm;)V"),
+    "request_origin": ("recent", "crbo#w", ":Lcjbm;"),
+    "execute": ("recent", "awnr#e(awmp)", "(Lawmp;)V"),
+    "active_request": ("delivery", "awnr#k", ":Lawmp;"),
+    "complete": ("delivery", "awnr#c(crbs,io.grpc.Status$Code,boolean)", "(Lcrbs;Lio/grpc/Status$Code;Z)V"),
+    "request_proto": ("delivery", "awmp#d()", "()Lcrbo;"),
+    "plain_text_predicate": ("plain_text", "awmp#h()", "()Z"),
+    "coordinate_identity_ctor": ("identity", "cndb#<init>(double,double,int)", "(DDI)V"),
+    "keyboard_submit": ("delivery", "aymz#b(ayps,bdor)", "(Layps;Lbdor;)V"),
+    "card_title": ("card", "ooi#aQ()", "()Ljava/lang/String;"),
+    "toolbar_title": ("card", "ooi#bq(boolean)", "(Z)Ljava/lang/String;"),
+    "card_builder_field": ("card", "ool#w", ":Ljava/lang/String;"),
+    "toolbar_builder_field": ("card", "ool#x", ":Ljava/lang/String;"),
+    "row_title": ("card", "cqyu#l", ":Ljava/lang/String;"),
+}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def read_report(path):
+    raw = path.read_bytes()
+    value = json.loads(raw)
+    require(isinstance(value, dict) and value.get("schema") == 1, f"unsupported report {path}")
+    return value, hashlib.sha256(raw).hexdigest()
+
+
+def role_descriptor(key, signature, profile):
+    owner = key.split("#")[0]
+    classes = profile["classes"]
+
+    def relocated(match):
+        name = match[1].replace("/", ".")
+        return "L" + classes.get(name, name).replace(".", "/") + ";"
+
+    kind = "methods" if "(" in key else "fields"
+    return ("L" + classes[owner].replace(".", "/") + ";->" + profile[kind][key] +
+            re.sub(r"L([^;]+);", relocated, signature))
+
+
+def assemble(profile, relations, observation, digests, contract):
+    require(profile.get("unresolved") == {}, "static report has unresolved bindings")
+    for kind in ("classes", "methods", "fields"):
+        bindings = profile[kind]
+        require(isinstance(bindings, dict) and set(bindings) == set(contract[kind]),
+                f"static report does not cover this module's {kind}")
+        require(all(isinstance(v, str) and v and not v.isspace() for v in bindings.values()),
+                f"invalid name in {kind}")
+        require(set(profile["evidence"][kind]) == set(bindings), f"incomplete {kind} evidence")
+    classes = profile["classes"]
+    require(len(classes) == len(set(classes.values())), "two baseline types map to one target")
+
+    hashes = sorted(a["sha256"] for a in profile["target"]["apks"])
+    require(hashes and len(set(hashes)) == len(hashes) and
+            all(re.fullmatch(r"[a-f0-9]{64}", h) for h in hashes), "invalid APK digests")
+    require(relations.get("apk_sha256") == hashes, "DEX paths describe a different APK set")
+    require(relations.get("status") == "complete" and relations.get("issues") == []
+            and relations.get("adapter_issues") == [],
+            "recent-search and title paths are incomplete")
+    for name, (chain, key, signature) in ROLES.items():
+        role = relations["roles"].get(name)
+        require(role == role_descriptor(key, signature, profile) and role in relations["chains"][chain],
+                f"independent {name} disagrees with adapter mapping")
+
+    for name in ("list_model_update", "list_render"):
+        require(relations["roles"].get(name) in relations["chains"]["delivery"],
+                f"missing {name} in result delivery")
+    require(observation.get("target") == profile["target"] and
+            observation.get("profileSha256") == digests["profile"], "observation targets a different profile")
+    keyword = observation.get("keyword")
+    require(keyword in ("广州塔", "星巴克"), "expected a fixed public keyword")
+    require(observation.get("passed") is True, "native controls did not pass")
+    for phase in PHASES:
+        item = observation["phases"][phase]
+        require(item.get("keyword") == keyword, "mixed control keywords")
+        if phase == "place" and item["ui"].get("featureIdentityConfirmed"):
+            from lsposed_trial import feature_symbols
+            from probe_ui import confirm_feature_identity
+            require(observation.get("featureRelationsSha256") == digests["relations"] and
+                    bool(feature_symbols(relations)) and confirm_feature_identity(item["ui"], item["trace"]),
+                    "uncorroborated native place identity")
+        require(item.get("passed") is True and observe_passed(phase, item["ui"], item["trace"]),
+                f"incomplete {phase} control")
+    code = observation["versionCode"]
+    require(type(code) is int and 0 < code <= 0x7fffffffffffffff, "invalid installed Maps versionCode")
+    return {"schema": 1, "versionCode": code, "apkSha256": hashes, "evidenceSha256": digests,
+            **{kind: profile[kind] for kind in ("classes", "methods", "fields")}}
+
+
+def bind_install_identities(asset, identities):
+    """Each signing-block identity and its full-file digest come from the same open APK."""
+    require(sorted(identities) == asset["apkSha256"], "APK inputs differ from the observed installation")
+    tokens = list(identities.values())
+    require(all(t is None or isinstance(t, str) and re.fullmatch(r"[1-9][0-9]*:[a-f0-9]{64}", t)
+                for t in tokens), "invalid APK signing-block identity")
+    if None not in tokens:
+        asset["apkInstallIdentity"] = sorted(tokens)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("profile", "relations", "observation"):
+        parser.add_argument("--" + name, required=True, type=Path)
+    parser.add_argument("--apks", nargs="+", type=Path, required=True,
+                        help="the exact target APK set, as files or a directory")
+    parser.add_argument("--output-dir", type=Path, default=ASSETS,
+                        help="default: module's verified profile asset directory")
+    args = parser.parse_args()
+    profile, profile_hash = read_report(args.profile)
+    relations, relations_hash = read_report(args.relations)
+    observation, observation_hash = read_report(args.observation)
+    asset = assemble(profile, relations, observation, {
+        "profile": profile_hash, "relations": relations_hash, "observation": observation_hash,
+    }, json.loads((HERE / "contract.json").read_text()))
+    bind_install_identities(asset, read_install_identities(apk_paths(args.apks)))
+    target = args.output_dir / f"{asset['versionCode']}.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=target.parent, delete=False) as out:
+        json.dump(asset, out, sort_keys=True, indent=2)
+        out.write("\n")
+    Path(out.name).replace(target)
+    print(target)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as error:
+        sys.exit(f"Could not package Maps profile: {error}")

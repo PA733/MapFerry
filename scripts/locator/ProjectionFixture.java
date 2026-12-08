@@ -1,0 +1,142 @@
+package cn.mapsbridge.hook;
+
+import android.os.Build;
+import android.os.Looper;
+import dalvik.system.PathClassLoader;
+import org.json.JSONObject;
+
+import cn.mapsbridge.ipc.SearchClient;
+
+import java.io.FileInputStream;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** Run with app_process as shell. Loads the archive only into this short-lived process. */
+public final class ProjectionFixture {
+    public static void main(String[] args) {
+        try {
+            run(args);
+        } catch (Throwable failure) {
+            // A plain app_process routes uncaught exceptions to logcat before killing itself.
+            // Keep this fixture's error on its own terminal, since logcat can contain personal data.
+            failure.printStackTrace(System.err);
+            System.exit(1);
+        }
+    }
+
+    private static void run(String[] args) throws Exception {
+        if (args.length < 2) throw new IllegalArgumentException("Expected report.json and APK paths");
+        JSONObject profile = new JSONObject(new String(Files.readAllBytes(Paths.get(args[0])), StandardCharsets.UTF_8));
+        List<String> archives = new ArrayList<>();
+        List<String> digests = new ArrayList<>();
+        for (int i = 1; i < args.length; i++) {
+            archives.add(args[i]);
+            MessageDigest sha = MessageDigest.getInstance("SHA-256");
+            try (FileInputStream in = new FileInputStream(args[i])) {
+                byte[] block = new byte[65536];
+                for (int n; (n = in.read(block)) > 0;) sha.update(block, 0, n);
+            }
+            StringBuilder hex = new StringBuilder(64);
+            for (byte b : sha.digest()) hex.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
+            digests.add(hex.toString());
+        }
+        List<String> expected = new ArrayList<>();
+        org.json.JSONArray entries = profile.getJSONObject("target").getJSONArray("apks");
+        for (int i = 0; i < entries.length(); i++) expected.add(entries.getJSONObject(i).getString("sha256"));
+        Collections.sort(expected);
+        Collections.sort(digests);
+        if (!expected.equals(digests)) throw new IllegalArgumentException("APK set differs from static report");
+        System.out.println("SDK " + Build.VERSION.SDK_INT + ", APK SHA-256 " + digests);
+        ClassLoader host = new PathClassLoader(String.join(":", archives), ProjectionFixture.class.getClassLoader());
+        HostSymbols symbols = new HostSymbols(host, profile);
+        Class<?> encoder = symbols.type("cndb");
+        System.out.println("Coordinate encoder has (double,double,int)=" + constructorExists(encoder, double.class, double.class, int.class)
+                + ", (double,double)=" + constructorExists(encoder, double.class, double.class));
+        SearchClient.Result sample = new SearchClient.Result("fixture", "广州塔", "阅江西路", 23.106, 113.325, Double.NaN);
+        HostProjectionCheck.verifySuggestions(symbols, sample);
+        System.out.println("PASS independent native suggestion text, display title, icon and search modes");
+        verify(host, profile);
+        System.out.println("PASS native response row, title, address, latitude/longitude, end-of-list, submit modes and suggestion fields");
+        bindAdapters(symbols);
+        System.out.println("PASS query, suggestion, pin renderer, map coordinate, pin selection adapters constructed");
+        verifyCard(symbols);
+        System.out.println("PASS decoded place model exposes the expected sheet title and toolbar title");
+        // Deliberately bind the title reader to the *address* field, keeping the same APK and types.
+        JSONObject wrong = new JSONObject(profile.toString());
+        JSONObject fields = wrong.getJSONObject("fields");
+        fields.put("cqyu#l", fields.getString("cqyu#s"));
+        try {
+            verify(host, wrong);
+        } catch (ReflectiveOperationException expectedFailure) {
+            System.out.println("PASS incompatible row title mapping rejected");
+            return;
+        }
+        throw new AssertionError("Incompatible row mapping passed the runtime preflight");
+    }
+
+    private static boolean constructorExists(Class<?> type, Class<?>... parameters) {
+        try {
+            type.getDeclaredConstructor(parameters);
+            return true;
+        } catch (NoSuchMethodException missing) {
+            return false;
+        }
+    }
+
+    private static void bindAdapters(HostSymbols symbols) throws ReflectiveOperationException {
+        if (Looper.getMainLooper() == null) Looper.prepareMainLooper();
+        // Constructors bind methods, fields, enum constants and renderer metadata. They register no hooks.
+        construct(NativeQueryExecution.class, symbols, NativeQueryExecution.Delegate.class);
+        construct(NativeSuggestions.class, symbols, NativeSuggestions.Delegate.class);
+        construct(NativeResultPins.class, symbols, null);
+        construct(NativeMapCoordinates.class, symbols, java.util.function.Consumer.class);
+        construct(NativePinSelection.class, symbols, NativePinSelection.Opener.class);
+    }
+
+    private static void construct(Class<?> type, HostSymbols symbols, Class<?> delegateType) throws ReflectiveOperationException {
+        Class<?>[] types = delegateType == null ? new Class<?>[]{HostSymbols.class} : new Class<?>[]{HostSymbols.class, delegateType};
+        Constructor<?> constructor = type.getDeclaredConstructor(types);
+        constructor.setAccessible(true);
+        constructor.newInstance(delegateType == null ? new Object[]{symbols} : new Object[]{symbols, null});
+    }
+
+    private static void verifyCard(HostSymbols symbols) throws ReflectiveOperationException {
+        SearchClient.Result place = new SearchClient.Result("fixture", "广州塔（测试入口）", "阅江西路", 23.106, 113.325, Double.NaN);
+        Object response = new NativePlaceResponse(symbols).build("广州塔", Collections.singletonList(place), 0, 0, false);
+        Object row = ((List<?>) symbols.field(symbols.type("crbs"), "d").get(response)).get(0);
+        Class<?> rowType = symbols.type("cqyu"), builderType = symbols.type("ool"), placeType = symbols.type("ooi");
+        Method decode = symbols.declaredMethod(symbols.type("awms"), "ao", rowType, String.class, symbols.type("ckas"));
+        decode.setAccessible(true);
+        Object builder = decode.invoke(null, row, "", null);
+        String nativeTitle = (String) symbols.field(rowType, "l").get(row);
+        symbols.field(builderType, "w").set(builder, nativeTitle);
+        symbols.field(builderType, "x").set(builder, nativeTitle);
+        // The place builder commits its state via its sole argument-free method returning a place.
+        Method build = null;
+        for (Method method : builderType.getDeclaredMethods()) {
+            if (!Modifier.isStatic(method.getModifiers()) && method.getReturnType() == placeType && method.getParameterCount() == 0) {
+                if (build != null) throw new NoSuchMethodException("Ambiguous place builder");
+                build = method;
+            }
+        }
+        if (build == null) throw new NoSuchMethodException("Missing place builder");
+        Object model = build.invoke(builder);
+        if (!place.name.equals(symbols.method(placeType, "aQ").invoke(model))
+                || !place.name.equals(symbols.method(placeType, "bq", boolean.class).invoke(model, true))) {
+            throw new AssertionError("Place card model returned the wrong title");
+        }
+    }
+
+    private static void verify(ClassLoader host, JSONObject profile) throws ReflectiveOperationException, org.json.JSONException {
+        HostSymbols symbols = new HostSymbols(host, profile);
+        HostProjectionCheck.verify(symbols, new NativePlaceResponse(symbols));
+    }
+}

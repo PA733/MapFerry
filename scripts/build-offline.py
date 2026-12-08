@@ -68,7 +68,8 @@ def build(tmp, output):
         subprocess.run(args, cwd=tmp, check=True)
 
     run(bt / "aapt2", "compile", "--dir", MAIN / "res", "-o", "res.zip")
-    run(bt / "aapt2", "link", "-I", platform, "--manifest", "AndroidManifest.xml",
+    assets = ["-A", MAIN / "assets"] if (MAIN / "assets").is_dir() else []
+    run(bt / "aapt2", "link", "-I", platform, "--manifest", "AndroidManifest.xml", *assets,
         "--java", generated, "--debug-mode", "--min-sdk-version", CONFIG["mapsMinSdk"],
         "--target-sdk-version", CONFIG["mapsTargetSdk"], "--version-code", CONFIG["mapsVersionCode"],
         "--version-name", CONFIG["mapsVersionName"], "-o", "resources.apk", "res.zip")

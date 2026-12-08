@@ -1,0 +1,128 @@
+{
+  "adapter_issues": [],
+  "apk_sha256": [
+    "168edec531222cc303cc10faab6d60e1986de7a33e6a1c6444e3e70de7e2b29d"
+  ],
+  "chains": {
+    "card": [
+      "Lasyr;->T()Ljava/lang/String;",
+      "Looa;->aQ()Ljava/lang/String;",
+      "Looa;->M:Ljava/lang/String;",
+      "Looa;->bA()Ljava/lang/String;",
+      "Lcqwf;->l:Ljava/lang/String;",
+      "Lojc;->j(Lbjzi;)Ljava/lang/String;",
+      "Looa;->bq(Z)Ljava/lang/String;",
+      "Looa;->N:Ljava/lang/String;",
+      "Looa;->m()Lood;",
+      "Lood;->w:Ljava/lang/String;",
+      "Lood;->x:Ljava/lang/String;"
+    ],
+    "delivery": [
+      "Laykb;->b(Laymz;Lbdly;)V",
+      "Lawky;->e(Lawjt;)V",
+      "Lawjt;->d()Lcqyz;",
+      "Lawky;->k:Lawjt;",
+      "Lawky;->c(Lcqzd;Lio/grpc/Status$Code;Z)V",
+      "Lawky;->d(Lcqzd;Lio/grpc/Status$Code;ZLawjt;)V",
+      "Lawky;->f(Lawjt;Lcqzd;)V",
+      "Lawjt;->f(Lcqzd;Landroid/app/Application;Laxja;)V",
+      "Lawjx;->ak(Lcqzd;Landroid/app/Application;ILaxja;Ljava/lang/String;I)V",
+      "Lawcy;->aX(Lawjx;)V",
+      "Lawcy;->aZ()Landroid/support/v7/widget/RecyclerView;"
+    ],
+    "identity": [
+      "Ladro;->toString()Ljava/lang/String;",
+      "Ladqn;->a()Ljava/lang/Object;",
+      "Ladro;->c:Lcclg;",
+      "Ladro;->b:Lbjzi;",
+      "Lcnaq;-><init>(DDI)V",
+      "Lcnaq;->a()Lcnap;",
+      "Lcnna;->toByteArray()[B"
+    ],
+    "place_identity": [
+      "Laypv;->V()Lbjzb;",
+      "Laypv;->g:Laynr;",
+      "Laynr;->c:Lcqzh;",
+      "Lcqzh;->h:Lcfrd;",
+      "Lcfrd;->d:Ljava/lang/String;",
+      "Lbjzb;->f(Ljava/lang/String;)Lbjzb;",
+      "Lbjzb;->s(Lbjzb;)Z",
+      "Lbjzb;->equals(Ljava/lang/Object;)Z",
+      "Lasyr;->T()Ljava/lang/String;",
+      "Lasyr;->b:Looa;",
+      "Looa;-><init>(Lcqwf;Lons;Lcfqa;ZZZZZLcom/google/common/collect/ImmutableList;ZZZLjava/lang/String;Ljava/lang/String;Lbyjb;Ljava/lang/String;Ljava/lang/String;Lbdml;Lcjtu;Looa;ZLjava/lang/Long;Ljava/util/List;ZZILcedu;Ljava/util/List;Lluj;Lcjud;Lckcs;Lcbwb;Lccdt;Lbjzb;Lbjzi;Lbjzi;IZLcieu;Lont;ZLcjyi;Lbbku;Ljava/lang/String;ZZZLjava/lang/Float;)V",
+      "Looa;->H:Lbjzb;",
+      "Looa;->t()Lbjzb;",
+      "Lonw;->a(Lckvm;)Lonw;"
+    ],
+    "plain_text": [
+      "Lawjt;->h()Z"
+    ],
+    "recent": [
+      "Layvv;->n(Lbdly;)V",
+      "Layog;->c(Ljava/lang/String;Ljava/lang/String;Lbdly;)V",
+      "Layog;->f(Ljava/lang/String;Ljava/lang/String;Lcjtu;Lciyw;)V",
+      "Lcqyz;->w:Lciyw;",
+      "Lawyl;-><init>(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;I)V",
+      "Lawyl;->b:Ljava/lang/Object;",
+      "Lawyl;->run()V",
+      "Lawdq;->Z(Lcwtc;Loqp;)V",
+      "Lawdh;->Z(Lcwtc;Loqp;)V",
+      "Lawdh;->ac(Lcwtc;Loqp;Lawjs;IZ)V",
+      "Lawdh;->ap(Lcqyz;Loqp;Lawjs;I)V",
+      "Lawky;->e(Lawjt;)V"
+    ]
+  },
+  "issues": [],
+  "resource_references": {
+    "id/business_place_card": [
+      "Laelp;->bm()Landroid/view/View;",
+      "Lasxs;->a()Lbhzf;",
+      "Lylb;->a(Landroid/app/Activity;)I"
+    ],
+    "id/search_list_layout": [
+      "Lawcy;->aZ()Landroid/support/v7/widget/RecyclerView;",
+      "Lawek;->d(Lpio;)V",
+      "Lawjd;->a()Lbhzf;"
+    ],
+    "id/search_omnibox_edit_text": [
+      "Lojm;->h()Lbhzj;",
+      "Lvyz;->aj()V",
+      "Lvyz;->d()V"
+    ],
+    "id/typed_suggest_container": [
+      "Laylv;->a()Lbhzf;"
+    ]
+  },
+  "roles": {
+    "active_request": "Lawky;->k:Lawjt;",
+    "card_builder_field": "Lood;->w:Ljava/lang/String;",
+    "card_title": "Looa;->aQ()Ljava/lang/String;",
+    "complete": "Lawky;->c(Lcqzd;Lio/grpc/Status$Code;Z)V",
+    "coordinate_identity_ctor": "Lcnaq;-><init>(DDI)V",
+    "execute": "Lawky;->e(Lawjt;)V",
+    "keyboard_submit": "Laykb;->b(Laymz;Lbdly;)V",
+    "list_model_update": "Lawjx;->ak(Lcqzd;Landroid/app/Application;ILaxja;Ljava/lang/String;I)V",
+    "list_render": "Lawcy;->aX(Lawjx;)V",
+    "place_feature_equals": "Lbjzb;->equals(Ljava/lang/Object;)Z",
+    "place_feature_parse": "Lbjzb;->f(Ljava/lang/String;)Lbjzb;",
+    "place_feature_valid": "Lbjzb;->s(Lbjzb;)Z",
+    "place_header_model": "Lasyr;->b:Looa;",
+    "place_header_title": "Lasyr;->T()Ljava/lang/String;",
+    "place_model_feature": "Looa;->H:Lbjzb;",
+    "place_payload_template": "Lcqzh;->h:Lcfrd;",
+    "place_presenter_row": "Laypv;->g:Laynr;",
+    "place_row_payload": "Laynr;->c:Lcqzh;",
+    "place_template_feature": "Lcfrd;->d:Ljava/lang/String;",
+    "plain_text_predicate": "Lawjt;->h()Z",
+    "recent_click": "Layvv;->n(Lbdly;)V",
+    "recent_dispatch": "Layog;->f(Ljava/lang/String;Ljava/lang/String;Lcjtu;Lciyw;)V",
+    "request_origin": "Lcqyz;->w:Lciyw;",
+    "request_proto": "Lawjt;->d()Lcqyz;",
+    "row_title": "Lcqwf;->l:Ljava/lang/String;",
+    "toolbar_builder_field": "Lood;->x:Ljava/lang/String;",
+    "toolbar_title": "Looa;->bq(Z)Ljava/lang/String;"
+  },
+  "schema": 1,
+  "status": "complete"
+}

@@ -13,7 +13,6 @@ import java.util.List;
 
 import cn.mapsbridge.ipc.SearchClient;
 import dev.mapsbridge.core.Coordinates;
-import io.github.libxposed.api.XposedModule;
 
 /** Typed autocomplete for the supported Maps build. All editing state belongs to the UI thread. */
 final class NativeSuggestions {
@@ -40,40 +39,40 @@ final class NativeSuggestions {
     private NativeSuggestionsModel.Page displayed;
     private String displayedText;
 
-    static NativeSuggestions install(XposedModule module, ClassLoader loader, Delegate delegate)
+    static NativeSuggestions install(HostHooks hooks, HostSymbols symbols, Delegate delegate)
             throws ReflectiveOperationException {
-        NativeSuggestions bridge = new NativeSuggestions(loader, delegate);
-        bridge.hook(module);
+        NativeSuggestions bridge = new NativeSuggestions(symbols, delegate);
+        bridge.hook(hooks);
         return bridge;
     }
 
-    private NativeSuggestions(ClassLoader loader, Delegate delegate) throws ReflectiveOperationException {
+    private NativeSuggestions(HostSymbols symbols, Delegate delegate) throws ReflectiveOperationException {
         this.delegate = delegate;
-        projection = new NativeSuggestionsModel(loader);
-        Class<?> controller = loader.loadClass("aymz");
-        Class<?> fetcher = loader.loadClass("aymw");
-        Class<?> model = loader.loadClass("aypp");
-        Class<?> mode = loader.loadClass("aypz");
-        Class<?> typed = loader.loadClass("aypy");
-        Class<?> response = loader.loadClass("ayod");
-        Class<?> presenter = loader.loadClass("aysq");
+        projection = new NativeSuggestionsModel(symbols);
+        Class<?> controller = symbols.type("aymz");
+        Class<?> fetcher = symbols.type("aymw");
+        Class<?> model = symbols.type("aypp");
+        Class<?> mode = symbols.type("aypz");
+        Class<?> typed = symbols.type("aypy");
+        Class<?> response = symbols.type("ayod");
+        Class<?> presenter = symbols.type("aysq");
 
-        edit = controller.getDeclaredMethod("e", String.class, int.class);
-        fetch = fetcher.getDeclaredMethod("b", mode, typed, loader.loadClass("ceft"),
-                loader.loadClass("bkau"), loader.loadClass("cjnq"), loader.loadClass("aypx"),
-                loader.loadClass("crby"), loader.loadClass("aynj"));
-        render = controller.getDeclaredMethod("d", response);
-        click = presenter.getDeclaredMethod("f", loader.loadClass("bdor"));
-        controllerModel = field(controller, "b", model);
-        controllerFetcher = field(controller, "v", fetcher);
-        requestText = field(typed, "a", String.class);
-        responseSource = field(response, "a", mode);
-        presenterRow = field(presenter, "g", loader.loadClass("ayqj"));
-        presenterIndex = field(presenter, "h", int.class);
-        presenterModel = field(presenter, "f", model);
-        source = model.getMethod("f");
-        modelText = model.getMethod("r");
-        displayedRows = model.getMethod("i");
+        edit = symbols.declaredMethod(controller, "e", String.class, int.class);
+        fetch = symbols.declaredMethod(fetcher, "b", mode, typed, symbols.type("ceft"),
+                symbols.type("bkau"), symbols.type("cjnq"), symbols.type("aypx"),
+                symbols.type("crby"), symbols.type("aynj"));
+        render = symbols.declaredMethod(controller, "d", response);
+        click = symbols.declaredMethod(presenter, "f", symbols.type("bdor"));
+        controllerModel = checkedField(symbols, controller, "b", model);
+        controllerFetcher = checkedField(symbols, controller, "v", fetcher);
+        requestText = checkedField(symbols, typed, "a", String.class);
+        responseSource = checkedField(symbols, response, "a", mode);
+        presenterRow = checkedField(symbols, presenter, "g", symbols.type("ayqj"));
+        presenterIndex = checkedField(symbols, presenter, "h", int.class);
+        presenterModel = checkedField(symbols, presenter, "f", model);
+        source = symbols.method(model, "f");
+        modelText = symbols.method(model, "r");
+        displayedRows = symbols.method(model, "i");
         if (source.getReturnType() != mode || !mode.isEnum() || modelText.getReturnType() != String.class
                 || !List.class.isAssignableFrom(displayedRows.getReturnType())
                 || edit.getReturnType() != void.class || fetch.getReturnType() != void.class
@@ -83,15 +82,16 @@ final class NativeSuggestions {
         for (Method m : new Method[]{source, modelText, displayedRows, fetch, render}) m.setAccessible(true);
     }
 
-    private static Field field(Class<?> owner, String name, Class<?> expected) throws ReflectiveOperationException {
-        Field f = owner.getDeclaredField(name);
+    private static Field checkedField(HostSymbols symbols, Class<?> owner, String name, Class<?> expected)
+            throws ReflectiveOperationException {
+        Field f = symbols.declaredField(owner, name);
         if (f.getType() != expected) throw new NoSuchFieldException("Unexpected Maps autocomplete field");
         f.setAccessible(true);
         return f;
     }
 
-    private void hook(XposedModule module) {
-        module.hook(fetch).setId("place-suggest-fetch").intercept(chain -> {
+    private void hook(HostHooks hooks) {
+        hooks.add(fetch, "place-suggest-fetch", chain -> {
             Edit current = onMain() ? issuing : null;
             if (current != null && current.fetcher == chain.getThisObject() && current.mode == chain.getArg(0)
                     && current.text.equals(requestText.get(chain.getArg(1)))) {
@@ -102,7 +102,7 @@ final class NativeSuggestions {
             }
             return chain.proceed();
         });
-        module.hook(render).setId("place-suggest-render").intercept(chain -> {
+        hooks.add(render, "place-suggest-render", chain -> {
             Object callback = chain.getArg(0);
             Edit current = onMain() ? active : null;
             if (current != null && callback != injected && current.controller == chain.getThisObject()
@@ -112,7 +112,7 @@ final class NativeSuggestions {
             }
             return chain.proceed();
         });
-        module.hook(click).setId("place-suggest-select").intercept(chain -> {
+        hooks.add(click, "place-suggest-select", chain -> {
             if (onMain() && displayed != null) {
                 Object presenter = chain.getThisObject();
                 SearchClient.Result place = displayed.places.get(presenterRow.get(presenter));
@@ -136,7 +136,7 @@ final class NativeSuggestions {
             return chain.proceed();
         });
         // Arm the fetch replacement last. Without all other hooks the renderer stays native.
-        module.hook(edit).setId("place-suggest-edit").intercept(chain -> {
+        hooks.add(edit, "place-suggest-edit", chain -> {
             if (!onMain()) return chain.proceed();
             String text = (String) chain.getArg(0);
             Object controller = chain.getThisObject();

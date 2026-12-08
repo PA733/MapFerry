@@ -6,6 +6,7 @@ import android.os.Looper;
 import android.util.Log;
 import android.view.View;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -15,12 +16,12 @@ import java.util.WeakHashMap;
 import java.util.function.Consumer;
 
 import dev.mapsbridge.core.Coordinates;
-import io.github.libxposed.api.XposedModule;
 
 /** Selects the display coordinates of verified mainland provider results on Maps 26.49. */
 final class NativeMapCoordinates {
     private static final String TAG = "MapsBridgeQuery";
     private final Map<Activity, Boolean> roadMaps = new WeakHashMap<>();
+    private volatile WeakReference<Activity> alreadyResumed = new WeakReference<>(null);
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Consumer<Activity> redraw;
     private final Method resume, pause, changed, activeLayers, current, mapView;
@@ -28,37 +29,37 @@ final class NativeMapCoordinates {
     private final Constructor<?> point;
     private final Object satellite, terrain, unknown;
 
-    private NativeMapCoordinates(ClassLoader loader, Consumer<Activity> redraw)
+    private NativeMapCoordinates(HostSymbols symbols, Consumer<Activity> redraw)
             throws ReflectiveOperationException {
         this.redraw = redraw;
-        Class<?> layers = loader.loadClass("ajnt");
-        Class<?> updates = loader.loadClass("ajns");
-        resume = layers.getMethod("mV");
-        pause = layers.getMethod("c");
-        changed = updates.getMethod("a", Set.class, Set.class, boolean.class);
-        controller = updates.getDeclaredField("a");
+        Class<?> layers = symbols.type("ajnt");
+        Class<?> updates = symbols.type("ajns");
+        resume = symbols.method(layers, "mV");
+        pause = symbols.method(layers, "c");
+        changed = symbols.method(updates, "a", Set.class, Set.class, boolean.class);
+        controller = symbols.declaredField(updates, "a");
         controller.setAccessible(true);
-        source = layers.getField("f");
-        activeLayers = loader.loadClass("ajny").getMethod("b");
-        current = loader.loadClass("bntn").getMethod("c");
-        holder = layers.getDeclaredField("z");
+        source = symbols.field(layers, "f");
+        activeLayers = symbols.method(symbols.type("ajny"), "b");
+        current = symbols.method(symbols.type("bntn"), "c");
+        holder = symbols.declaredField(layers, "z");
         holder.setAccessible(true);
-        activity = loader.loadClass("ouj").getField("a");
-        Class<?> layerKind = loader.loadClass("ajnv");
-        satellite = layerKind.getField("d").get(null);
-        terrain = layerKind.getField("e").get(null);
-        unknown = layerKind.getField("k").get(null);
-        mapView = loader.loadClass("bkhv").getMethod("b");
-        Class<?> coordinates = loader.loadClass("bkas");
-        latitude = coordinates.getField("a");
-        longitude = coordinates.getField("b");
-        point = coordinates.getConstructor(double.class, double.class);
+        activity = symbols.field(symbols.type("ouj"), "a");
+        Class<?> layerKind = symbols.type("ajnv");
+        satellite = symbols.field(layerKind, "d").get(null);
+        terrain = symbols.field(layerKind, "e").get(null);
+        unknown = symbols.field(layerKind, "k").get(null);
+        mapView = symbols.method(symbols.type("bkhv"), "b");
+        Class<?> coordinates = symbols.type("bkas");
+        latitude = symbols.field(coordinates, "a");
+        longitude = symbols.field(coordinates, "b");
+        point = symbols.constructor(coordinates, double.class, double.class);
     }
 
-    static NativeMapCoordinates install(XposedModule module, ClassLoader loader, Consumer<Activity> redraw)
+    static NativeMapCoordinates install(HostHooks hooks, HostSymbols symbols, Consumer<Activity> redraw)
             throws ReflectiveOperationException {
-        NativeMapCoordinates geometry = new NativeMapCoordinates(loader, redraw);
-        module.hook(geometry.resume).setId("place-map-coordinates-resume").intercept(chain -> {
+        NativeMapCoordinates geometry = new NativeMapCoordinates(symbols, redraw);
+        hooks.add(geometry.resume, "place-map-coordinates-resume", chain -> {
             Object result = chain.proceed();
             try {
                 Object layers = chain.getThisObject();
@@ -69,7 +70,7 @@ final class NativeMapCoordinates {
             }
             return result;
         });
-        module.hook(geometry.changed).setId("place-map-coordinates-change").intercept(chain -> {
+        hooks.add(geometry.changed, "place-map-coordinates-change", chain -> {
             Object result = chain.proceed();
             try {
                 // ajns receives both the changed layers and the complete new active set.
@@ -80,10 +81,12 @@ final class NativeMapCoordinates {
             }
             return result;
         });
-        module.hook(geometry.pause).setId("place-map-coordinates-pause").intercept(chain -> {
+        hooks.add(geometry.pause, "place-map-coordinates-pause", chain -> {
             try {
                 synchronized (geometry.roadMaps) {
-                    geometry.roadMaps.remove(geometry.owner(chain.getThisObject()));
+                    Activity owner = geometry.owner(chain.getThisObject());
+                    geometry.roadMaps.remove(owner);
+                    if (geometry.alreadyResumed.get() == owner) geometry.alreadyResumed.clear();
                 }
             } catch (ReflectiveOperationException | RuntimeException incompatible) {
                 // A released activity is also weakly held by the map.
@@ -100,7 +103,8 @@ final class NativeMapCoordinates {
     private void record(Activity owner, Set<?> layers, boolean resumed) {
         boolean road = !layers.contains(satellite) && !layers.contains(terrain) && !layers.contains(unknown);
         synchronized (roadMaps) {
-            if (!resumed && !roadMaps.containsKey(owner)) return;
+            if (!resumed && !roadMaps.containsKey(owner) && alreadyResumed.get() != owner) return;
+            if (alreadyResumed.get() == owner) alreadyResumed.clear();
             if (Boolean.valueOf(road).equals(roadMaps.put(owner, road))) return;
         }
         if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "provider-map-road=" + road);
@@ -110,6 +114,21 @@ final class NativeMapCoordinates {
             }
             if (!owner.isDestroyed() && !owner.isFinishing()) redraw.accept(owner);
         });
+    }
+
+    void attachedAfterResume(Activity owner) {
+        synchronized (roadMaps) {
+            if (!roadMaps.containsKey(owner)) alreadyResumed = new WeakReference<>(owner);
+        }
+    }
+
+    boolean awaitingMapMode(Activity owner) {
+        return owner != null && owner == alreadyResumed.get();
+    }
+
+    boolean awaitingMapMode(Object map) {
+        Activity owner = alreadyResumed.get();
+        return owner != null && belongsTo(map, owner);
     }
 
     boolean usesRoadCoordinates(Activity owner) {

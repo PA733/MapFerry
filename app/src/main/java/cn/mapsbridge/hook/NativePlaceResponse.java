@@ -21,15 +21,14 @@ final class NativePlaceResponse {
     private final Method decodeLocationCode;
     private final Method serializeLocation;
 
-    NativePlaceResponse(ClassLoader loader) throws ReflectiveOperationException {
-        Class<?> response = Class.forName("crbs", false, loader);
-        Class<?> message = Class.forName("cnrh", false, loader);
-        defaultResponse = response.getField("a").get(null);
-        parse = message.getMethod("parseFrom", message, byte[].class);
-        openLocationCode = Class.forName("cndb", false, loader)
-                .getConstructor(double.class, double.class, int.class);
-        decodeLocationCode = Class.forName("cdso", false, loader).getMethod("a", String.class);
-        serializeLocation = message.getMethod("toByteArray");
+    NativePlaceResponse(HostSymbols symbols) throws ReflectiveOperationException {
+        Class<?> response = symbols.type("crbs");
+        Class<?> message = symbols.type("cnrh");
+        defaultResponse = symbols.field(response, "a").get(null);
+        parse = symbols.method(message, "parseFrom", message, byte[].class);
+        openLocationCode = symbols.constructor(symbols.type("cndb"), double.class, double.class, int.class);
+        decodeLocationCode = symbols.method(symbols.type("cdso"), "a", String.class);
+        serializeLocation = symbols.method(message, "toByteArray");
     }
 
     Object build(String keyword, List<SearchClient.Result> places, int width, int height,

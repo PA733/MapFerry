@@ -17,7 +17,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import dev.mapsbridge.core.Coordinates;
-import io.github.libxposed.api.XposedModule;
 
 /** Native typed place search contract for Maps 26.49.00.1032234246. Caller pins the version. */
 final class NativeQueryExecution {
@@ -53,6 +52,7 @@ final class NativeQueryExecution {
     private final ThreadLocal<Object> clickedDispatcher = new ThreadLocal<>();
     private final Field selectedPayload, selectedDescriptor, selectedQuery, selectedPlace, selectedKind;
     private final Method[] launch;
+    private final Method decodeResponse;
     private final Field editModel, activeRequest, activeHandle;
     private final Class<?> responseClass;
 
@@ -88,56 +88,57 @@ final class NativeQueryExecution {
         }
     }
 
-    private NativeQueryExecution(ClassLoader loader, Delegate delegate) throws ReflectiveOperationException {
+    private NativeQueryExecution(HostSymbols symbols, Delegate delegate) throws ReflectiveOperationException {
         this.delegate = delegate;
-        Class<?> editor = loader.loadClass("aymz");
-        Class<?> model = loader.loadClass("aypp");
-        Class<?> reason = loader.loadClass("ayps");
-        Class<?> manager = loader.loadClass("awnr");
-        Class<?> request = loader.loadClass("awmp");
-        Class<?> handle = loader.loadClass("axma");
-        Class<?> standard = loader.loadClass("awnt");
-        Class<?> enroute = loader.loadClass("awnp");
-        Class<?> suggestion = loader.loadClass("ayqj");
-        Class<?> payload = loader.loadClass("crbw");
-        Class<?> descriptor = loader.loadClass("crgd");
-        Class<?> recent = loader.loadClass("ayyp");
-        Class<?> historyContext = loader.loadClass("ayxr");
-        Class<?> historyPage = loader.loadClass("aypo");
-        Class<?> dispatcher = loader.loadClass("ayqz");
-        Class<?> event = loader.loadClass("bdor");
-        Class<?> origin = loader.loadClass("cjbm");
-        Class<?> proto = loader.loadClass("crbo");
-        recentClick = recent.getDeclaredMethod("n", event);
-        rowContext = recent.getDeclaredField("b");
-        recentPage = historyContext.getField("c");
-        rowDispatcher = recent.getDeclaredField("i");
-        recentActivity = dispatcher.getField("a");
-        dispatchRecent = dispatcher.getDeclaredMethod("f", String.class, String.class, loader.loadClass("cjwe"), origin);
-        requestProto = request.getDeclaredMethod("d");
-        requestOrigin = proto.getField("w");
-        searchSelectedText = loader.loadClass("awgb").getDeclaredMethod("O",
-                suggestion, loader.loadClass("cjbm"), loader.loadClass("bdqt"), loader.loadClass("oqy"));
-        selectedPayload = suggestion.getField("c");
-        selectedDescriptor = payload.getField("c");
-        selectedPlace = payload.getField("h");
-        selectedQuery = descriptor.getField("d");
-        selectedKind = descriptor.getField("h");
-        responseClass = loader.loadClass("crbs");
-        submit = editor.getDeclaredMethod("b", reason, loader.loadClass("bdor"));
-        editModel = editor.getDeclaredField("b");
-        currentText = model.getMethod("r");
-        execute = manager.getDeclaredMethod("e", request);
-        activeRequest = manager.getDeclaredField("k");
-        activeHandle = manager.getDeclaredField("j");
-        requestText = request.getDeclaredMethod("e");
-        plainText = request.getDeclaredMethod("h");
-        canceled = request.getMethod("l");
-        cancelRequest = manager.getDeclaredMethod("a", request);
-        complete = manager.getDeclaredMethod("c", responseClass, loader.loadClass("io.grpc.Status$Code"), boolean.class);
-        launch = new Method[]{standard.getDeclaredMethod("c"), enroute.getDeclaredMethod("c")};
+        Class<?> editor = symbols.type("aymz");
+        Class<?> model = symbols.type("aypp");
+        Class<?> reason = symbols.type("ayps");
+        Class<?> manager = symbols.type("awnr");
+        Class<?> request = symbols.type("awmp");
+        Class<?> handle = symbols.type("axma");
+        Class<?> standard = symbols.type("awnt");
+        Class<?> enroute = symbols.type("awnp");
+        Class<?> suggestion = symbols.type("ayqj");
+        Class<?> payload = symbols.type("crbw");
+        Class<?> descriptor = symbols.type("crgd");
+        Class<?> recent = symbols.type("ayyp");
+        Class<?> historyContext = symbols.type("ayxr");
+        Class<?> historyPage = symbols.type("aypo");
+        Class<?> dispatcher = symbols.type("ayqz");
+        Class<?> event = symbols.type("bdor");
+        Class<?> origin = symbols.type("cjbm");
+        Class<?> proto = symbols.type("crbo");
+        recentClick = symbols.declaredMethod(recent, "n", event);
+        rowContext = symbols.declaredField(recent, "b");
+        recentPage = symbols.field(historyContext, "c");
+        rowDispatcher = symbols.declaredField(recent, "i");
+        recentActivity = symbols.field(dispatcher, "a");
+        dispatchRecent = symbols.declaredMethod(dispatcher, "f", String.class, String.class, symbols.type("cjwe"), origin);
+        decodeResponse = symbols.declaredMethod(request, "f", symbols.type("crbs"), android.app.Application.class, symbols.type("axlv"));
+        requestProto = symbols.declaredMethod(request, "d");
+        requestOrigin = symbols.field(proto, "w");
+        searchSelectedText = symbols.declaredMethod(symbols.type("awgb"), "O",
+                suggestion, symbols.type("cjbm"), symbols.type("bdqt"), symbols.type("oqy"));
+        selectedPayload = symbols.field(suggestion, "c");
+        selectedDescriptor = symbols.field(payload, "c");
+        selectedPlace = symbols.field(payload, "h");
+        selectedQuery = symbols.field(descriptor, "d");
+        selectedKind = symbols.field(descriptor, "h");
+        responseClass = symbols.type("crbs");
+        submit = symbols.declaredMethod(editor, "b", reason, symbols.type("bdor"));
+        editModel = symbols.declaredField(editor, "b");
+        currentText = symbols.method(model, "r");
+        execute = symbols.declaredMethod(manager, "e", request);
+        activeRequest = symbols.declaredField(manager, "k");
+        activeHandle = symbols.declaredField(manager, "j");
+        requestText = symbols.declaredMethod(request, "e");
+        plainText = symbols.declaredMethod(request, "h");
+        canceled = symbols.method(request, "l");
+        cancelRequest = symbols.declaredMethod(manager, "a", request);
+        complete = symbols.declaredMethod(manager, "c", responseClass, symbols.type("io.grpc.Status$Code"), boolean.class);
+        launch = new Method[]{symbols.declaredMethod(standard, "c"), symbols.declaredMethod(enroute, "c")};
         if (searchSelectedText.getReturnType() != void.class || selectedPayload.getType() != payload
-                || selectedDescriptor.getType() != descriptor || selectedPlace.getType() != loader.loadClass("cfts")
+                || selectedDescriptor.getType() != descriptor || selectedPlace.getType() != symbols.type("cfts")
                 || selectedKind.getType() != int.class || selectedQuery.getType() != String.class
                 || recentClick.getReturnType() != void.class || rowContext.getType() != historyContext
                 || recentPage.getType() != historyPage || !historyPage.isEnum() || rowDispatcher.getType() != dispatcher
@@ -164,10 +165,10 @@ final class NativeQueryExecution {
         }
     }
 
-    static NativeQueryExecution install(XposedModule module, ClassLoader loader, Delegate delegate)
+    static NativeQueryExecution install(HostHooks hooks, HostSymbols symbols, Delegate delegate)
             throws ReflectiveOperationException {
-        NativeQueryExecution bridge = new NativeQueryExecution(loader, delegate);
-        bridge.installHooks(module);
+        NativeQueryExecution bridge = new NativeQueryExecution(symbols, delegate);
+        bridge.installHooks(hooks);
         return bridge;
     }
 
@@ -183,9 +184,9 @@ final class NativeQueryExecution {
         return text == null ? "" : text.toString().trim();
     }
 
-    private void installHooks(XposedModule module) {
+    private void installHooks(HostHooks hooks) {
         // Install the submit observer last. Partial installation cannot arm a search.
-        module.hook(cancelRequest).setId("place-query-cancel").intercept(chain -> {
+        hooks.add(cancelRequest, "place-query-cancel", chain -> {
             Object result = chain.proceed();
             for (Pending pending : pendingRequests) {
                 if (pending.flight.owner == chain.getThisObject() && pending.flight.request == chain.getArg(0)) {
@@ -195,8 +196,7 @@ final class NativeQueryExecution {
             return result;
         });
         for (Method method : launch) {
-            module.hook(method).setId("place-query-start-" + method.getDeclaringClass().getName())
-                    .intercept(chain -> {
+            hooks.add(method, "place-query-start-" + method.getDeclaringClass().getName(), chain -> {
                         Flight flight = launching.get();
                         Object handle = chain.getThisObject();
                         if (flight != null && activeHandle.get(flight.owner) == handle
@@ -212,7 +212,7 @@ final class NativeQueryExecution {
                         return chain.proceed();
                     });
         }
-        module.hook(execute).setId("place-query-execute").intercept(chain -> {
+        hooks.add(execute, "place-query-execute", chain -> {
             Ticket ticket = next.get();
             Object req = chain.getArg(0);
             boolean matched = false;
@@ -241,7 +241,7 @@ final class NativeQueryExecution {
         });
         // Search-history rows reach the request manager through an executor. The host puts
         // the click's unique cjbm object on crbo.w before scheduling the native request.
-        module.hook(dispatchRecent).setId("recent-text-request").intercept(chain -> {
+        hooks.add(dispatchRecent, "recent-text-request", chain -> {
             Object dispatcher = chain.getThisObject();
             if (dispatcher == clickedDispatcher.get() && chain.getArg(2) == null && chain.getArg(3) != null) {
                 try {
@@ -264,7 +264,7 @@ final class NativeQueryExecution {
         });
         // ayyp is the SEARCH history subtype. Place cards, delete, fill, route destinations,
         // calendar events and Ask Maps each miss at least one of these two entry points.
-        module.hook(recentClick).setId("recent-text-click").intercept(chain -> {
+        hooks.add(recentClick, "recent-text-click", chain -> {
             if (Looper.myLooper() != Looper.getMainLooper()) return chain.proceed();
             next.set(null);
             lastSubmission = null;
@@ -286,7 +286,7 @@ final class NativeQueryExecution {
         // In this build SearchSuggestFragment sends only a search action here. Opening an
         // embedded place card, using the fill-arrow, or tapping the mic follows other paths.
         // O -> P -> ap -> awnr.e is synchronous, so this ticket can only match that action.
-        module.hook(searchSelectedText).setId("place-completion-query").intercept(chain -> {
+        hooks.add(searchSelectedText, "place-completion-query", chain -> {
             if (Looper.myLooper() != Looper.getMainLooper()) return chain.proceed();
             next.set(null);
             lastSubmission = null;
@@ -304,7 +304,7 @@ final class NativeQueryExecution {
                 next.compareAndSet(ticket, null);
             }
         });
-        module.hook(submit).setId("place-query-commit").intercept(chain -> {
+        hooks.add(submit, "place-query-commit", chain -> {
             boolean armed = false;
             String reason = ((Enum<?>) chain.getArg(0)).name();
             if (Looper.myLooper() == Looper.getMainLooper()
@@ -467,7 +467,8 @@ final class NativeQueryExecution {
                 boolean decoderFailed = false;
                 if (cause instanceof RuntimeException) {
                     for (StackTraceElement frame : cause.getStackTrace()) {
-                        if ("awmp".equals(frame.getClassName()) && "f".equals(frame.getMethodName())) {
+                        if (decodeResponse.getDeclaringClass().getName().equals(frame.getClassName())
+                                && decodeResponse.getName().equals(frame.getMethodName())) {
                             decoderFailed = true;
                             break;
                         }

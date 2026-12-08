@@ -13,8 +13,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
-import io.github.libxposed.api.XposedModule;
-
 /** Associates the renderer's local marker handles with the provider results that created them. */
 final class NativePinSelection {
     interface Opener {
@@ -40,12 +38,12 @@ final class NativePinSelection {
         }
     }
 
-    static NativePinSelection install(XposedModule module, ClassLoader loader, Opener opener)
+    static NativePinSelection install(HostHooks hooks, HostSymbols symbols, Opener opener)
             throws ReflectiveOperationException {
-        NativePinSelection selection = new NativePinSelection(loader, opener);
-        Class<?> renderer = loader.loadClass("awnc");
-        Field handles = renderer.getField("e");
-        module.hook(renderer.getMethod("c")).setId("provider-pin-listener-cleanup").intercept(chain -> {
+        NativePinSelection selection = new NativePinSelection(symbols, opener);
+        Class<?> renderer = symbols.type("awnc");
+        Field handles = symbols.field(renderer, "e");
+        hooks.add(symbols.method(renderer, "c"), "provider-pin-listener-cleanup", chain -> {
             try {
                 selection.release((List<?>) handles.get(chain.getThisObject()));
             } catch (ReflectiveOperationException | RuntimeException unavailable) {
@@ -56,41 +54,41 @@ final class NativePinSelection {
         return selection;
     }
 
-    private NativePinSelection(ClassLoader loader, Opener opener) throws ReflectiveOperationException {
+    private NativePinSelection(HostSymbols symbols, Opener opener) throws ReflectiveOperationException {
         this.opener = opener;
-        Class<?> map = loader.loadClass("bkhv");
-        mapInput = map.getMethod("h");
-        mapView = map.getMethod("b");
-        source = loader.loadClass("blqy").getDeclaredField("d");
+        Class<?> map = symbols.type("bkhv");
+        mapInput = symbols.method(map, "h");
+        mapView = symbols.method(map, "b");
+        source = symbols.declaredField(symbols.type("blqy"), "d");
         source.setAccessible(true);
-        get = loader.loadClass("crko").getMethod("a");
-        gestures = loader.loadClass("bktt").getField("e");
-        attached = loader.loadClass("bkts").getField("a");
-        Class<?> optional = loader.loadClass("bwsl");
-        present = optional.getMethod("i");
-        unwrap = optional.getMethod("d");
-        link = loader.loadClass("blqx");
-        owner = link.getField("a");
-        dispatcher = link.getField("b");
-        inputGestures = loader.loadClass("blrd").getDeclaredField("c");
+        get = symbols.method(symbols.type("crko"), "a");
+        gestures = symbols.field(symbols.type("bktt"), "e");
+        attached = symbols.field(symbols.type("bkts"), "a");
+        Class<?> optional = symbols.type("bwsl");
+        present = symbols.method(optional, "i");
+        unwrap = symbols.method(optional, "d");
+        link = symbols.type("blqx");
+        owner = symbols.field(link, "a");
+        dispatcher = symbols.field(link, "b");
+        inputGestures = symbols.declaredField(symbols.type("blrd"), "c");
         inputGestures.setAccessible(true);
-        currentDispatcher = loader.loadClass("blrf").getField("e");
-        listener = loader.loadClass("aimn");
-        Class<?> event = loader.loadClass("aimm");
-        receive = listener.getMethod("a", event);
-        Class<?> input = loader.loadClass("aiml");
-        Class<?> marker = loader.loadClass("bpkl");
-        register = input.getMethod("h", marker, listener);
-        unregister = input.getMethod("g", marker);
-        normal = input.getField("b");
-        Class<?> coordinate = loader.loadClass("bkas");
-        latitude = coordinate.getField("a");
-        longitude = coordinate.getField("b");
-        feature = event.getField("a");
-        kind = event.getField("d");
-        point = event.getField("b");
-        tracking = event.getField("c");
-        forward = loader.loadClass("aimo").getMethod("e", feature.getType(), int.class, coordinate, tracking.getType());
+        currentDispatcher = symbols.field(symbols.type("blrf"), "e");
+        listener = symbols.type("aimn");
+        Class<?> event = symbols.type("aimm");
+        receive = symbols.method(listener, "a", event);
+        Class<?> input = symbols.type("aiml");
+        Class<?> marker = symbols.type("bpkl");
+        register = symbols.method(input, "h", marker, listener);
+        unregister = symbols.method(input, "g", marker);
+        normal = symbols.field(input, "b");
+        Class<?> coordinate = symbols.type("bkas");
+        latitude = symbols.field(coordinate, "a");
+        longitude = symbols.field(coordinate, "b");
+        feature = symbols.field(event, "a");
+        kind = symbols.field(event, "d");
+        point = symbols.field(event, "b");
+        tracking = symbols.field(event, "c");
+        forward = symbols.method(symbols.type("aimo"), "e", feature.getType(), int.class, coordinate, tracking.getType());
     }
 
     boolean bind(Object map, Object marker, Object wgs, String name) {

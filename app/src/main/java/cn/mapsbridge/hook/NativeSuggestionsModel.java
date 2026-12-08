@@ -11,9 +11,7 @@ import cn.mapsbridge.ipc.SearchClient;
 
 /** Projects provider suggestions into the 26.49.00 typed-suggest renderer. */
 final class NativeSuggestionsModel {
-    // cooh.PLACE_PIN in Maps 26.49.00. The presenter maps this semantic icon to its
-    // own themed drawable. All entries in this projection are selectable provider POIs.
-    private static final int PLACE_PIN = 12;
+    final int placePin;
 
     static final class Page {
         final Object response;
@@ -30,15 +28,18 @@ final class NativeSuggestionsModel {
     private final Method immutableCopy;
     private final Constructor<?> update;
 
-    NativeSuggestionsModel(ClassLoader loader) throws ReflectiveOperationException {
-        Class<?> row = loader.loadClass("ayqj");
-        Class<?> message = loader.loadClass("cnrh");
-        Class<?> list = loader.loadClass("com.google.common.collect.ImmutableList");
-        emptyRow = row.getField("a").get(null);
-        parseRow = message.getMethod("parseFrom", message, byte[].class);
-        immutableCopy = list.getMethod("copyOf", Collection.class);
-        update = loader.loadClass("ayod").getConstructor(loader.loadClass("aypz"), String.class,
-                list, loader.loadClass("aypx"), boolean.class, loader.loadClass("clbv"));
+    NativeSuggestionsModel(HostSymbols symbols) throws ReflectiveOperationException {
+        Class<?> row = symbols.type("ayqj");
+        Class<?> message = symbols.type("cnrh");
+        Class<?> list = symbols.type("com.google.common.collect.ImmutableList");
+        Object icon = symbols.enumValue("cooh", "PLACE_PIN");
+        placePin = (int) symbols.method(symbols.type("cooh"), "getNumber").invoke(icon);
+        if (placePin <= 0) throw new ReflectiveOperationException("Unsupported Maps suggestion icon");
+        emptyRow = symbols.field(row, "a").get(null);
+        parseRow = symbols.method(message, "parseFrom", message, byte[].class);
+        immutableCopy = symbols.method(list, "copyOf", Collection.class);
+        update = symbols.constructor(symbols.type("ayod"), symbols.type("aypz"), String.class,
+                list, symbols.type("aypx"), boolean.class, symbols.type("clbv"));
     }
 
     Page build(Object source, String query, List<SearchClient.Result> suggestions)
@@ -51,7 +52,7 @@ final class NativeSuggestionsModel {
             text.text(1, item.name); // crgd.d: query text, also used by the native fill-in arrow
             text.text(2, item.name); // crgd.e: primary display text
             if (item.address != null && !item.address.isEmpty()) text.text(15, item.address);
-            text.integer(19, PLACE_PIN); // crgd.l: native leading icon
+            text.integer(19, placePin);
             NativePlaceResponse.Wire suggestion = new NativePlaceResponse.Wire();
             suggestion.message(1, text); // crbw.c
             NativePlaceResponse.Wire row = new NativePlaceResponse.Wire();

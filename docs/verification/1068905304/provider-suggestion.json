@@ -1,0 +1,13 @@
+{
+  "optInAlreadyEnabled": true,
+  "delivered": true,
+  "count": 10,
+  "selected": "星巴克(广州南沙万达广场店)",
+  "selectionObserved": true,
+  "businessCard": true,
+  "cardHeaderEqualsSelected": true,
+  "searchBoxFound": true,
+  "searchBoxEqualsSelected": false,
+  "searchBoxEqualsQuery": false,
+  "searchBoxContentKind": "hint"
+}
