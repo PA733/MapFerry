@@ -16,12 +16,14 @@ if __package__:
     from .plain_request import request_predicate
     from .coordinate_identity import identity_context
     from .place_identity import place_identity
+    from .selected_pin import selected_pin
 else:
     from dex import apk_paths, iter_classes
     from resources import resource_names
     from plain_request import request_predicate
     from coordinate_identity import identity_context
     from place_identity import place_identity
+    from selected_pin import selected_pin
 
 STRING = "Ljava/lang/String;"
 EXECUTE = ("Ljava/util/concurrent/Executor;", "execute", ("Ljava/lang/Runnable;",), "V")
@@ -375,7 +377,7 @@ def analyze(paths):
             digests.append(digest.hexdigest())
     report = {"schema": 1, "apk_sha256": sorted(digests),
               "roles": {}, "chains": {}, "resource_references": {}, "issues": [], "adapter_issues": []}
-    for name, fn in (("recent", recent), ("card", card)):
+    for name, fn in (("recent", recent), ("card", card), ("selected_pin", selected_pin)):
         try:
             roles, chain = fn(index)
             if name == "recent":
@@ -435,6 +437,8 @@ def main():
 
 
 if __name__ == "__main__":
+    # Helpers importing the shared DEX definitions must raise this module's MissingEvidence.
+    sys.modules.setdefault("relations", sys.modules[__name__])
     try:
         raise SystemExit(main())
     except (OSError, ValueError, zipfile.BadZipFile) as error:

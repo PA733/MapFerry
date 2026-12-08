@@ -1,0 +1,261 @@
+{
+  "baseSha256": "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b",
+  "mapsVersionCode": 1068916962,
+  "directCefuFieldsInPlacemark": [
+    "g"
+  ],
+  "evidence": {
+    "searchResponseRows": {
+      "method": "Lawms;->ap(Lcrbs;Landroid/app/Application;Ljava/lang/String;Laxlv;)Lawmq;",
+      "orderedReferences": [
+        {
+          "dexCodeUnit": 309,
+          "member": "Lcrbs;->d:Lcnry;"
+        },
+        {
+          "dexCodeUnit": 329,
+          "member": "Ljava/util/Iterator;->next()Ljava/lang/Object;"
+        },
+        {
+          "dexCodeUnit": 341,
+          "member": "Lawms;->an(Lcqyu;Landroid/app/Application;Ljava/lang/String;Lckas;)Looi;"
+        }
+      ]
+    },
+    "searchRowDecode": {
+      "method": "Lawms;->an(Lcqyu;Landroid/app/Application;Ljava/lang/String;Lckas;)Looi;",
+      "orderedReferences": [
+        {
+          "dexCodeUnit": 0,
+          "member": "Lawms;->ao(Lcqyu;Ljava/lang/String;Lckas;)Lool;"
+        },
+        {
+          "dexCodeUnit": 4,
+          "member": "Lool;->a()Looi;"
+        }
+      ]
+    },
+    "searchModelLoad": {
+      "method": "Lawms;->ao(Lcqyu;Ljava/lang/String;Lckas;)Lool;",
+      "orderedReferences": [
+        {
+          "dexCodeUnit": 5,
+          "member": "Lool;->N(Lcqyu;)V"
+        }
+      ]
+    },
+    "detailsResponseLoad": {
+      "method": "Latlq;->b(Lcftt;)Looi;",
+      "orderedReferences": [
+        {
+          "dexCodeUnit": 38,
+          "member": "Lcftt;->c:Lcqyu;"
+        },
+        {
+          "dexCodeUnit": 44,
+          "member": "Lool;->N(Lcqyu;)V"
+        },
+        {
+          "dexCodeUnit": 196,
+          "member": "Lool;->a()Looi;"
+        }
+      ]
+    },
+    "sharedPlaceBuilder": {
+      "method": "Lool;->N(Lcqyu;)V",
+      "orderedReferences": [
+        {
+          "dexCodeUnit": 5,
+          "member": "Looz;->S:Lcqyu;"
+        }
+      ]
+    },
+    "primaryPoint": {
+      "method": "Looi;->u()Lbkas;",
+      "orderedReferences": [
+        {
+          "dexCodeUnit": 0,
+          "member": "Looi;->af:Lbkas;"
+        },
+        {
+          "dexCodeUnit": 4,
+          "member": "Looi;->ay()Lcqyu;"
+        },
+        {
+          "dexCodeUnit": 18,
+          "member": "Lcqyu;->g:Lcefu;"
+        },
+        {
+          "dexCodeUnit": 27,
+          "member": "Lbkas;->e(Lcefu;)Lbkas;"
+        },
+        {
+          "dexCodeUnit": 31,
+          "member": "Looi;->af:Lbkas;"
+        }
+      ]
+    },
+    "decodeDegrees": {
+      "method": "Lbkas;->e(Lcefu;)Lbkas;",
+      "orderedReferences": [
+        {
+          "dexCodeUnit": 6,
+          "member": "Lcefu;->d:D"
+        },
+        {
+          "dexCodeUnit": 8,
+          "member": "Lcefu;->c:D"
+        },
+        {
+          "dexCodeUnit": 10,
+          "member": "Lbkas;-><init>(DD)V"
+        }
+      ]
+    },
+    "recentPlaceWrite": {
+      "method": "Lbbiw;->i(Looi;I)V",
+      "orderedReferences": [
+        {
+          "dexCodeUnit": 933,
+          "member": "Looi;->u()Lbkas;"
+        },
+        {
+          "dexCodeUnit": 943,
+          "member": "Lbkas;->p()Lcjzf;"
+        },
+        {
+          "dexCodeUnit": 957,
+          "member": "Lcjza;->h:Lcjzf;"
+        }
+      ]
+    },
+    "distancePredicate": {
+      "method": "Lmet;->b(Looi;)Z",
+      "orderedReferences": [
+        {
+          "dexCodeUnit": 0,
+          "member": "Looi;->u()Lbkas;"
+        },
+        {
+          "dexCodeUnit": 19,
+          "member": "Lajua;->p()Lbkas;"
+        },
+        {
+          "dexCodeUnit": 23,
+          "member": "Lbkaq;->c(Lbkas;Lbkas;)D"
+        }
+      ]
+    },
+    "nativeWaypoint": {
+      "method": "Lrkh;->j()Lbkas;",
+      "orderedReferences": [
+        {
+          "dexCodeUnit": 4,
+          "member": "Looi;->u()Lbkas;"
+        },
+        {
+          "dexCodeUnit": 17,
+          "member": "Lyjm;->m()Lbkas;"
+        }
+      ]
+    },
+    "waypointBuilder": {
+      "method": "Lojk;->N(Looi;Lyjm;)Lyjm;",
+      "orderedReferences": [
+        {
+          "dexCodeUnit": 184,
+          "member": "Looi;->s:Lbkas;"
+        },
+        {
+          "dexCodeUnit": 196,
+          "member": "Looi;->u()Lbkas;"
+        },
+        {
+          "dexCodeUnit": 200,
+          "member": "Lyjl;->e:Lbkas;"
+        }
+      ]
+    },
+    "activeCardPoint": {
+      "method": "Lasnx;->bE(Z)V",
+      "orderedReferences": [
+        {
+          "dexCodeUnit": 14,
+          "member": "Looi;->u()Lbkas;"
+        },
+        {
+          "dexCodeUnit": 38,
+          "member": "Lasnx;->dq:Lbkas;"
+        },
+        {
+          "dexCodeUnit": 146,
+          "member": "Lasnf;->b(Looi;Lbkas;Z)V"
+        }
+      ]
+    },
+    "shareUri": {
+      "method": "Laenh;->y(Looi;)V",
+      "orderedReferences": [
+        {
+          "dexCodeUnit": 22,
+          "member": "Looi;->u()Lbkas;"
+        },
+        {
+          "dexCodeUnit": 33,
+          "member": "geo:"
+        },
+        {
+          "dexCodeUnit": 37,
+          "member": "Looi;->u()Lbkas;"
+        }
+      ]
+    },
+    "coordinateIdentity": {
+      "method": "Looe;->d()Ljava/lang/String;",
+      "orderedReferences": [
+        {
+          "dexCodeUnit": 10,
+          "member": "Lccnl;->g:Ljava/lang/String;"
+        },
+        {
+          "dexCodeUnit": 12,
+          "member": "Ljava/lang/String;->isEmpty()Z"
+        },
+        {
+          "dexCodeUnit": 28,
+          "member": "Lccnl;->g:Ljava/lang/String;"
+        }
+      ]
+    },
+    "detailsCoordinateIdentity": {
+      "method": "Latlq;-><init>(Lazce;Lazce;Llug;Lbwsl;Lbdhp;Looi;Ljava/lang/String;Looe;Lcazu;Lbwsl;Lcjdt;Lcjbm;Lasto;ZZLlvo;ZLcqyy;ZLcjeu;Ljava/lang/String;Lccec;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lckyq;Lccgw;Lccfy;ZZ)V",
+      "orderedReferences": [
+        {
+          "dexCodeUnit": 278,
+          "member": "Lcqxf;->x:Z"
+        },
+        {
+          "dexCodeUnit": 297,
+          "member": "Lccnl;->g:Ljava/lang/String;"
+        },
+        {
+          "dexCodeUnit": 299,
+          "member": "Lccnl;->g:Ljava/lang/String;"
+        },
+        {
+          "dexCodeUnit": 340,
+          "member": "Lcfts;->f:Lckxw;"
+        },
+        {
+          "dexCodeUnit": 358,
+          "member": "Lccnl;->g:Ljava/lang/String;"
+        },
+        {
+          "dexCodeUnit": 376,
+          "member": "Lcfts;->e:Ljava/lang/String;"
+        }
+      ]
+    }
+  },
+  "scope": "Static instructions of the selected original APK. No device or network."
+}

@@ -40,6 +40,14 @@ ROLES = {
     "card_builder_field": ("card", "ool#w", ":Ljava/lang/String;"),
     "toolbar_builder_field": ("card", "ool#x", ":Ljava/lang/String;"),
     "row_title": ("card", "cqyu#l", ":Ljava/lang/String;"),
+    "selected_activate": ("selected_pin", "asnx#bE(boolean)", "(Z)V"),
+    "selected_place": ("selected_pin", "asnx#h()", "()Looi;"),
+    "selected_cache": ("selected_pin", "asnx#dq", ":Lbkas;"),
+    "selected_controller": ("selected_pin", "asnx#bx", ":Lasnd;"),
+    "selected_layer": ("selected_pin", "asnd#c", ":Lasnf;"),
+    "selected_map": ("selected_pin", "asnf#h", ":Lbkhv;"),
+    "selected_active": ("selected_pin", "nzg#aO", ":Z"),
+    "selected_view": ("selected_pin", "ai#Q", ":Landroid/view/View;"),
 }
 
 

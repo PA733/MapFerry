@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "apks": [
+    {
+      "name": "archive.apk",
+      "sha256": "168edec531222cc303cc10faab6d60e1986de7a33e6a1c6444e3e70de7e2b29d"
+    }
+  ],
+  "searchResultClick": "Lawdh;->aj(Looa;Lasql;Z)V",
+  "recentPlaceClick": "Layog;->b(Lcjwq;Lbdly;Lbyih;)V",
+  "via": "Laskl;->x(Lasql;Z)V",
+  "searchDisplayDirect": "Lawdh;->k(Lawdm;Laybp;)V",
+  "commonCardEntry": "Laskl;->q(Lasql;ZLnzv;Z)V",
+  "selectedHolder": "Lasql;->q:Laybp;",
+  "currentSheetHolder": "Laslg;->bG:Laybp;",
+  "selectedModelCastPC": 135,
+  "currentCardComparisonPC": 457,
+  "modelFeature": "Looa;->t()Lbjzb;",
+  "exactFeatureEquality": "Lbjzb;->equals(Ljava/lang/Object;)Z",
+  "exactFeatureHalves": [
+    "Lbjzb;->b:J",
+    "Lbjzb;->c:J"
+  ],
+  "sameCardFeatureBranch": [
+    "Looa;->cC(Looa;)Z",
+    "Lonw;->f(Lonw;)Z",
+    "Lbjzb;->q(Lbjzb;)Z"
+  ],
+  "sameCardFeatureHalf": "Lbjzb;->c:J",
+  "detailTransport": {
+    "fetch": "Lasvj;->f(Laspz;)Z",
+    "normalStart": "Latiz;->c()V",
+    "directFetch": "Lasvj;->a(Lasqv;Laspz;)Latiw;",
+    "sharedOnlineStart": "Latiw;->c()V"
+  }
+}

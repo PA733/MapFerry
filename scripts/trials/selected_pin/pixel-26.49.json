@@ -1,0 +1,87 @@
+{
+  "host": {
+    "mapsVersionCode": 1068916962,
+    "mapsVersionName": "26.49.00.1032234246",
+    "androidApi": 37,
+    "device": "Pixel 11 Pro XL",
+    "locale": "en-US"
+  },
+  "publicTrials": {
+    "scenarios": [
+      "landmark result list",
+      "one selected branch in a multi-result chain search"
+    ]
+  },
+  "originalProductionModuleSha256": "9d409dad3a0a4d342717ac07579e11923e0839ebce5398a5047ae218be12a939",
+  "probeApkSha256": "a969f791ccef5e661f1e39e632b4be964c21f85187937dce3cc64116c30e7f13",
+  "baselineUI": {
+    "additionalTeardropNorthwestOfOldMarkers": true,
+    "branchVisualEvidence": "The original result marker and the selected teardrop appeared separately in the same map frame next to the tested branch label.",
+    "separateTapOnLabeledOriginalRingOpenedSameBranch": true,
+    "ringTapHadTwoIndependentMarkerAnchorsVisible": false,
+    "landmarkSelectionOpenedMatchingNativeCard": true,
+    "landmarkRoadResultMarkersStayedVisibleAfterSheetWasCollapsed": true,
+    "nativeResultListObserved": true
+  },
+  "rendererMeasurement": {
+    "reference": "Final E7 anchor packed into the corresponding list feature",
+    "observedSelectedSetter": "bkaa.o",
+    "subtract": "selected minus list",
+    "sharedImmutableProviderLocationConfirmed": true,
+    "roadListDisplacedFromModel": true,
+    "selectedMinusList": {
+      "originalRoad": {
+        "distanceGreaterThanMetres": 500,
+        "modelDifferenceMetres": 0
+      },
+      "originalSatellite": {
+        "distanceMetres": 0.01,
+        "modelDifferenceMetres": 0
+      },
+      "fixedRoad": {
+        "distanceMetres": 0.01,
+        "modelDifferenceMetres": 0
+      },
+      "fixedSatellite": {
+        "distanceMetres": 0.01,
+        "modelDifferenceMetres": 0
+      }
+    }
+  },
+  "sameOpenCard": {
+    "stages": [
+      "road",
+      "satellite",
+      "road"
+    ],
+    "observedSettledOverlappingBranchIconAtEachStage": true,
+    "probeTiming": "On road to satellite the selected setter ran before the replacement list feature was packed. The intermediate sample had listRoad=true and selectedRoad=false. Matching-mode pairs above come from independent selections after packing.",
+    "nativeModelCoordinatesUnchanged": true
+  },
+  "ordinaryGoogleControl": {
+    "publicGooglePlaceId": "ChIJE_JfjHH_AjQRDzxsbbRCH4g",
+    "nativeCard": true,
+    "publicMainHeader": "Guangzhou New Television Tower",
+    "providerOwnedSelectionsObserved": 0
+  },
+  "nonDiagnosticFixedApkUI": {
+    "matchedPublicBranchHeaderFromOriginalList": true,
+    "sameCardOverlappingMarkersOnRoad": true,
+    "sameCardOverlappingMarkersOnSatellite": true,
+    "stillOverlappingAfterReturnToRoad": true
+  },
+  "installedAndRestored": {
+    "mapsSplitApksMatchOriginal": 5,
+    "installedFinalModuleSha256": "6b2df2a49ebe957fa3a418e851de9eb619c5fc0a4b3b881f028a6b9d49c2320c",
+    "installedVersionName": "0.6.0-pin-alignment",
+    "twoPrivateDataArchivesByteIdenticalImmediatelyBeforeFinalStartup": true,
+    "checksCoveredSettingsAndHistory": true,
+    "testPropertyRestored": true,
+    "deviceHelpersRemoved": true,
+    "hostPrivatePretestBackupRetained": true,
+    "foregroundMapsAfterOneNormalLaunch": true,
+    "resubmittedQueryAfterDataVerification": false,
+    "originalPublicResultsScreenReopenedAutomatically": false,
+    "user": 0
+  }
+}

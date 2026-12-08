@@ -1,0 +1,100 @@
+{
+  "mapsVersionCode": 1068916962,
+  "baseSha256": "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b",
+  "androidApi": 37,
+  "processes": {
+    "write": {
+      "pid": 27928,
+      "cases": [
+        {
+          "alias": false,
+          "historyExclusionFlag": false,
+          "historyExclusionType": false,
+          "nonemptyHistoryLabel": true,
+          "writerSubmitted": true,
+          "initialFeature": "0x0:0x0",
+          "initialAddressLinesMatch": true,
+          "initialToolbarTitleKind": "coordinates"
+        },
+        {
+          "alias": true,
+          "historyExclusionFlag": false,
+          "historyExclusionType": false,
+          "nonemptyHistoryLabel": true,
+          "writerSubmitted": true,
+          "initialFeature": "0xfff58d2a808794f5:0xffffffffffffffff",
+          "initialAddressLinesMatch": true,
+          "initialToolbarTitleKind": "fixture name"
+        },
+        {
+          "alias": true,
+          "historyExclusionFlag": true,
+          "historyExclusionType": false,
+          "nonemptyHistoryLabel": true,
+          "writerSubmitted": false
+        }
+      ]
+    },
+    "reopen": {
+      "pid": 27943,
+      "cases": [
+        {
+          "alias": false,
+          "reparsedNativePlaceHistory": true,
+          "nativeCardDispatch": true,
+          "historyFeature": "0x0:0x0",
+          "cardFeature": "0x0:0x0",
+          "hasNonzeroFeature": false,
+          "latDeltaDegrees": 1.521696546546991e-08,
+          "lonDeltaDegrees": 1.1622906015418266e-07,
+          "sheetTitleMatches": true,
+          "toolbarTitleMatches": false,
+          "addressLinesPreserved": false,
+          "detailRequest": {
+            "cftsRootIdPresent": true,
+            "cftsRootId": "0x0:0x0",
+            "cftsNestedIdPresent": false
+          },
+          "cardToolbarTitleKind": "coordinates",
+          "cardSheetTitleKind": "fixture name"
+        },
+        {
+          "alias": true,
+          "reparsedNativePlaceHistory": true,
+          "nativeCardDispatch": true,
+          "historyFeature": "0xfff58d2a808794f5:0xffffffffffffffff",
+          "cardFeature": "0xfff58d2a808794f5:0xffffffffffffffff",
+          "hasNonzeroFeature": true,
+          "latDeltaDegrees": 1.521696546546991e-08,
+          "lonDeltaDegrees": 1.1622906015418266e-07,
+          "sheetTitleMatches": true,
+          "toolbarTitleMatches": true,
+          "addressLinesPreserved": false,
+          "detailRequest": {
+            "cftsRootIdPresent": true,
+            "cftsRootId": "0xfff58d2a808794f5:0xffffffffffffffff",
+            "cftsNestedIdPresent": true,
+            "cftsNestedId": "0xfff58d2a808794f5:0xffffffffffffffff"
+          },
+          "resolvedProvider": "AMAP",
+          "resolvedPoiId": "fixture-amap",
+          "cardToolbarTitleKind": "fixture name",
+          "cardSheetTitleKind": "fixture name"
+        }
+      ]
+    }
+  },
+  "originalHostPaths": [
+    "bbiw.i(ooi,int) creates cjza and cjyz",
+    "cnrh.toByteArray / parseFrom(cjyz)",
+    "ayqz.b(cjza,bdor,bykh) constructs ool then ooi and calls aste.b before asmz.x",
+    "atlq 30-argument details constructor from reopened ooi, then cnrh.toByteArray / parseFrom(cfts)"
+  ],
+  "substitutedBoundaries": [
+    "ayth.g(cjyz) captures cache submission before any account/profile filters or host storage",
+    "asmz.x(aste,boolean) captures card launch arguments before screen or network activity",
+    "bdhp.e supplies an empty real cfts builder in place of the common context/display header"
+  ],
+  "substitutionMethod": "Three fixture classes first on the shell process classpath. The installed APK is read-only.",
+  "storage": "Native protobuf bytes and the production alias database in a fresh temporary shell directory."
+}

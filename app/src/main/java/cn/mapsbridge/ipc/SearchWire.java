@@ -1,5 +1,9 @@
 package cn.mapsbridge.ipc;
 
+import android.os.Bundle;
+
+import dev.mapsbridge.core.Provider;
+
 final class SearchWire {
     static final int QUERY = 1;
     static final int RESULTS = 2;
@@ -10,6 +14,11 @@ final class SearchWire {
     static final int CHECK_SUGGESTIONS = 7;
     static final int REQUEST_SUGGESTION_TEXT = 8;
     static final int SUGGEST = 9;
+    static final int RESOLVE_ALIAS = 10;
+    static final int ALIAS_RESOLUTION = 11;
+    static final int FETCH_ALIAS_DETAILS = 12;
+    static final int PLACE_DETAILS = 13;
+    static final int ALIAS_MISSING = 14;
     static final String MODULE = "cn.mapsbridge";
     static final String SERVICE = "cn.mapsbridge.ipc.SearchService";
     static final String MAPS = "com.google.android.apps.maps";
@@ -20,6 +29,9 @@ final class SearchWire {
     static final String NAME = "name";
     static final String ADDRESS = "address";
     static final String ID = "id";
+    static final String WANT_ALIASES = "wantPlaceAliases";
+    static final String ALIAS_HIGH = "placeAliasHigh";
+    static final String ALIAS_LOW = "placeAliasLow";
     static final String LATITUDE = "wgs84Latitude";
     static final String LONGITUDE = "wgs84Longitude";
     static final String CENTER_AVAILABLE = "hasWgs84Center";
@@ -30,6 +42,55 @@ final class SearchWire {
     static final String MESSAGE = "message";
     static final String SETTINGS = "settings";
     static final int MAX_CHARS = 80;
+    static final int MAX_ID_CHARS = 200;
+
+    static boolean completeId(String id) {
+        return id != null && id.length() <= MAX_ID_CHARS && !id.trim().isEmpty();
+    }
+
+    static void putPlaceId(Bundle data, Provider provider, String id, PlaceAliasStore store) {
+        if (id == null) id = "";
+        if (store == null) {
+            data.putString(ID, id.substring(0, Math.min(id.length(), MAX_ID_CHARS)));
+        } else if (!completeId(id)) {
+            // A prefix is not an identity. Keep unrepresentable rows available by name and coordinates.
+            data.putString(ID, "");
+        } else {
+            data.putString(ID, id);
+            putAlias(data, store.getOrCreate(provider, id));
+        }
+    }
+
+    static void putAlias(Bundle data, PlaceAliasStore.Alias alias) {
+        data.putLong(ALIAS_HIGH, alias.high);
+        data.putLong(ALIAS_LOW, alias.low);
+    }
+
+    static PlaceAliasStore.Alias readAlias(Bundle data) {
+        if (!(data.get(ALIAS_HIGH) instanceof Long high) || !(data.get(ALIAS_LOW) instanceof Long low)
+                || high == 0 || low == 0) return null;
+        return new PlaceAliasStore.Alias(high, low);
+    }
+
+    static Bundle aliasResolution(PlaceAliasStore.PlaceRef place) {
+        Bundle data = new Bundle();
+        if (place != null) {
+            data.putString(PROVIDER, place.provider.name());
+            data.putString(ID, place.poiId);
+        }
+        return data;
+    }
+
+    static PlaceAliasStore.PlaceRef readResolution(Bundle data) {
+        if (data.isEmpty()) return null;
+        String name = data.getString(PROVIDER);
+        String id = data.getString(ID);
+        if ((!Provider.AMAP.name().equals(name) && !Provider.BAIDU.name().equals(name))
+                || id == null || id.trim().isEmpty()) {
+            throw new IllegalArgumentException("Invalid place alias reply");
+        }
+        return new PlaceAliasStore.PlaceRef(Provider.valueOf(name), id);
+    }
 
     private SearchWire() {}
 }

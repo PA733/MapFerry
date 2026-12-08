@@ -1,0 +1,29 @@
+{
+  "cases": 2,
+  "nativeSuccessfulDecodes": 2,
+  "nativeCallbacks": 2,
+  "duplicateDeliveries": 0,
+  "backendLegsStarted": 0,
+  "twoTitlesAddressPointFullAliasAndLoadedFlagMatch": true,
+  "mapsVersionCode": 1068916962,
+  "baseSha256": "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b",
+  "trialApkSha256": "7d9402950735314354e78497964e93c0663d4832ae1cc9fd7a965ca8064c0a19",
+  "androidApi": 37,
+  "environment": "shell ART",
+  "nativeResponsePath": [
+    "NativeDetailTransport.detailResponse",
+    "atlm.a",
+    "atlo.b",
+    "atlo.a",
+    "bvzz.e",
+    "atlq.b",
+    "asto.a"
+  ],
+  "substitutes": [
+    "two local provider rows",
+    "application graph supplies decode timing with optional app services absent",
+    "terminal place model listener"
+  ],
+  "accountDataUsed": false,
+  "networkRequestsSent": 0
+}

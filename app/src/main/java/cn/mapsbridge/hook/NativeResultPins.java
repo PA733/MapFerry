@@ -24,6 +24,7 @@ final class NativeResultPins {
             Collections.newSetFromMap(new WeakHashMap<>()));
     private NativeMapCoordinates geometry;
     private NativePinSelection selection;
+    private NativeSelectedPin selectedPin;
 
     private final Field responseRows, pointProto, model, controller, layerRows, drawnRows, handles, map;
     private final Method modelProto, position, addresses, reset, update, limit;
@@ -86,6 +87,13 @@ final class NativeResultPins {
             if (!symbols.isReferenceBuild()) throw unavailable;
             Log.w(TAG, "Map type unavailable for provider pin alignment");
         }
+        if (pins.geometry != null) {
+            try {
+                pins.selectedPin = NativeSelectedPin.install(hooks, symbols, pins, pins.geometry);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                Log.w(TAG, "Selected place pin alignment unavailable");
+            }
+        }
         try {
             NativePlaceCard.install(hooks, symbols, pins);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
@@ -115,6 +123,7 @@ final class NativeResultPins {
 
     private void mapModeChanged(Activity owner) {
         if (geometry == null) return;
+        if (selectedPin != null) selectedPin.mapModeChanged(owner);
         List<Object> layers;
         synchronized (roadModeByLayer) {
             layers = new ArrayList<>(roadModeByLayer.keySet());

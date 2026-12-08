@@ -15,6 +15,7 @@ public final class PlaceSearchTest {
         checkProvider(Provider.AMAP, "amap-search", "restapi.amap.com", "/v5/place/text");
         checkProvider(Provider.BAIDU, "baidu-search", "api.map.baidu.com", "/place/v3/region");
         checkBaiduSigning();
+        checkPlaceDetail();
         checkMainlandSearch();
         NearbySearchTest.main(args);
         checkCityResolution();
@@ -23,6 +24,58 @@ public final class PlaceSearchTest {
         checkOffline();
         checkEmptyAndErrors();
         System.out.println("PlaceSearchTest, NearbySearchTest, BaiduCitySuggestionTest, PlaceSuggestionTest, CoordinatesTest and MainlandRegionTest passed");
+    }
+
+    private static void checkPlaceDetail() throws Exception {
+        String amapId = "B000TEST01";
+        String amapJson = """
+                {"status":"1","pois":[{"id":"B000TEST01","name":"测试图书馆","address":"测试路",
+                    "location":"116.403672,39.910634","adcode":"110101"}]}
+                """;
+        PlaceSearch amap = new PlaceSearch(url -> {
+            check("https".equals(url.getProtocol()) && "restapi.amap.com".equals(url.getHost()));
+            check("/v5/place/detail".equals(url.getPath()));
+            check(params(url).equals(Map.of("id", amapId, "key", "public fixture")));
+            return amapJson;
+        });
+        Place place = amap.detail(Provider.AMAP, amapId, "public fixture", "unused");
+        check(place.provider == Provider.AMAP && place.id.equals(amapId));
+        check("测试图书馆".equals(place.name) && "测试路".equals(place.address));
+        check(place.coordinates.crs == Coordinates.Crs.GCJ02 && place.coordinates.latitude == 39.910634
+                && place.coordinates.longitude == 116.403672);
+
+        String uid = "fixture-uid";
+        String row = """
+                {"uid":"fixture-uid","name":"测试图书馆","address":"测试路","location":{"lat":39.910634,"lng":116.403672}}
+                """;
+        String baiduJson = "{\"status\":0,\"results\":[" + row + "]}";
+        PlaceSearch baidu = new PlaceSearch(url -> {
+            check("https".equals(url.getProtocol()) && "api.map.baidu.com".equals(url.getHost()));
+            String target = "/place/v3/detail?uid=fixture-uid&ret_coordtype=gcj02ll&extensions_adcode=true"
+                    + "&output=json&ak=public+fixture";
+            check((target + "&sn=" + PlaceSearch.baiduSignature(target, "fixture")).equals(url.getFile()));
+            return baiduJson;
+        });
+        Place baiduPlace = baidu.detail(Provider.BAIDU, uid, "public fixture", "fixture");
+        check(baiduPlace.provider == Provider.BAIDU && uid.equals(baiduPlace.id));
+        check(baiduPlace.coordinates.crs == Coordinates.Crs.GCJ02 && baiduPlace.coordinates.latitude == 39.910634
+                && baiduPlace.coordinates.longitude == 116.403672);
+        check(uid.equals(new PlaceSearch(url -> "{\"status\":0,\"result\":" + row + "}")
+                .detail(Provider.BAIDU, uid, "fixture", null).id));
+
+        for (String invalid : new String[]{"", "a|b", "a,b", "a b", "a\nb", "a".repeat(257)}) {
+            PlaceSearch offline = new PlaceSearch(url -> { throw new AssertionError("Invalid ID reached transport"); });
+            safeError(() -> offline.detail(Provider.AMAP, invalid, "fixture", null), "地点");
+        }
+        for (String rejected : new String[]{amapJson.replace(amapId, "DIFFERENT"),
+                amapJson.replace("110101", "810000"), amapJson.replace("116.403672,39.910634", "0,0"),
+                amapJson.replace("116.403672,39.910634", "200,400"), "{\"status\":1,\"pois\":[]}"}) {
+            safeError(() -> new PlaceSearch(url -> rejected).detail(Provider.AMAP, amapId, "fixture", null), "地点");
+        }
+        String offshore = baiduJson.replace("39.910634", "22.28").replace("116.403672", "114.16");
+        safeError(() -> new PlaceSearch(url -> offshore).detail(Provider.BAIDU, uid, "fixture", null), "大陆");
+        PlaceSearch failure = new PlaceSearch(url -> { throw new IOException(url.toString()); });
+        safeError(() -> failure.detail(Provider.BAIDU, uid, "SECRET", "SECRET"), "连接");
     }
 
     private static void checkCityResolution() throws Exception {

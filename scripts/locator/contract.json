@@ -1,6 +1,7 @@
 {
   "classes": [
     "a",
+    "ai",
     "aiml",
     "aimm",
     "aimn",
@@ -11,6 +12,9 @@
     "ajny",
     "akvv",
     "alwk",
+    "asnd",
+    "asnf",
+    "asnx",
     "awgb",
     "awmp",
     "awms",
@@ -92,6 +96,7 @@
     "crgd",
     "crko",
     "io.grpc.Status$Code",
+    "nzg",
     "ooi",
     "ool",
     "oqy",
@@ -110,6 +115,8 @@
     "akvv#dH(java.lang.String,java.lang.String,cnrb)",
     "alwk#Y()",
     "alwk#Z(java.util.List)",
+    "asnx#bE(boolean)",
+    "asnx#h()",
     "awgb#O(ayqj,cjbm,bdqt,oqy)",
     "awmp#d()",
     "awmp#e()",
@@ -171,6 +178,7 @@
     "ooi#u()"
   ],
   "fields": [
+    "ai#Q",
     "aiml#b",
     "aimm#a",
     "aimm#b",
@@ -185,6 +193,10 @@
     "alwk#a",
     "alwk#b",
     "alwk#c",
+    "asnd#c",
+    "asnf#h",
+    "asnx#bx",
+    "asnx#dq",
     "awnc#a",
     "awnc#e",
     "awnc#f",
@@ -243,6 +255,7 @@
     "crgd#e",
     "crgd#h",
     "crgd#l",
+    "nzg#aO",
     "ool#w",
     "ool#x",
     "ouj#a"

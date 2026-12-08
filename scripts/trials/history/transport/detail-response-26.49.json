@@ -1,0 +1,34 @@
+{
+  "baseSha256": "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b",
+  "wireFields": {
+    "1": "Lcftt;->c:Lcqyu;",
+    "1.16": "Lcqyu;->S:Z"
+  },
+  "receive": "Latlm;->a(Lcftt;Lio/grpc/Status$Code;)V",
+  "finish": "Latlo;->b()V",
+  "finishCallsInOrder": [
+    "Latlo;->a()V",
+    "Lbvzz;->e(Lcftt;Lio/grpc/Status$Code;Z)V"
+  ],
+  "forwardCallsInOrder": [
+    "Latlq;->b(Lcftt;)Looi;",
+    "Looi;->m()Lool;",
+    "Lool;->a()Looi;",
+    "Lasto;->a(Looi;)V"
+  ],
+  "completeFlag": [
+    "Lcqyu;->S:Z",
+    "Lool;->g:Z",
+    "Looi;->c:Z"
+  ],
+  "publicationAfterStart": {
+    "factory": "Lasyb;->h(Looi;Lcabb;Lasto;Latlq;Lasss;)Latlo;",
+    "map": "Lasyb;->f(Lasss;)Z",
+    "attached": [
+      "Lasyb;->b(Lasto;Lasss;)Latlq;",
+      "Lasyb;->g(Lcabb;Lasto;Lasss;)V"
+    ],
+    "attachmentSetter": "Latlq;->d(Laxma;)V",
+    "mapRemoval": "Lasya;->c()V"
+  }
+}

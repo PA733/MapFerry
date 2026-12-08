@@ -1,0 +1,17 @@
+{
+  "apkSha256": [
+    "168edec531222cc303cc10faab6d60e1986de7a33e6a1c6444e3e70de7e2b29d"
+  ],
+  "standardStart": "Lawla;->c()V",
+  "modeField": "Lawla;->G:I",
+  "onlineGateField": "Lawla;->d:Laxhi;",
+  "onlineGateMethod": "Laxhi;->q()Z",
+  "stoppedField": "Lawla;->l:Z",
+  "listenerField": "Lawjt;->h:Lawjs;",
+  "presentationActivity": "Lawdf;->i:Lnzx;",
+  "primarySlot": "Lnzs;->a:Lnzs;",
+  "primaryFragment": "Lnzx;->Q(Lnzs;)Lai;",
+  "loadingRequestRef": "Lawde;->ap:Laybp;",
+  "readRequestRef": "Laybp;->a()Ljava/io/Serializable;",
+  "heldRequestValue": "Laybp;->c:Ljava/io/Serializable;"
+}

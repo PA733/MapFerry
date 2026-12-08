@@ -35,6 +35,7 @@ public final class SearchService extends Service {
     // Slow autocomplete must not delay an explicit submit. Each queue coalesces edits per client.
     private final RequestQueue submissions = new RequestQueue();
     private final RequestQueue suggestions = new RequestQueue();
+    private final RequestQueue aliasLookups = new RequestQueue();
     // Each edit may bind a new service instance. Cache just one approximate cell in the
     // module process so consecutive edits need not repeat the reverse geocoding call.
     private static volatile CityHint lastCity;
@@ -93,6 +94,12 @@ public final class SearchService extends Service {
         if (msg.what == SearchWire.CANCEL) {
             submissions.cancel(client, request);
             suggestions.cancel(client, request);
+            aliasLookups.cancel(client, request);
+            return true;
+        }
+        if (msg.what == SearchWire.RESOLVE_ALIAS || msg.what == SearchWire.FETCH_ALIAS_DETAILS) {
+            RequestQueue queue = msg.what == SearchWire.RESOLVE_ALIAS ? aliasLookups : submissions;
+            queue.enqueue(client, new Request(reply, request, "", msg.getData(), msg.what));
             return true;
         }
         boolean suggesting = msg.what == SearchWire.CHECK_SUGGESTIONS || msg.what == SearchWire.SUGGEST;
@@ -171,6 +178,26 @@ public final class SearchService extends Service {
         int request = job.id;
         String query = job.query;
         Bundle input = job.input;
+        if (job.kind == SearchWire.RESOLVE_ALIAS || job.kind == SearchWire.FETCH_ALIAS_DETAILS) {
+            PlaceAliasStore.Alias alias = SearchWire.readAlias(input);
+            if (alias == null) {
+                send(reply, request, SearchWire.ERROR, new Bundle());
+                return;
+            }
+            PlaceAliasStore.PlaceRef ref;
+            try (PlaceAliasStore store = new PlaceAliasStore(this)) {
+                ref = store.resolve(alias.high, alias.low);
+            }
+            if (job.stopped()) return;
+            if (job.kind == SearchWire.RESOLVE_ALIAS) {
+                send(reply, request, SearchWire.ALIAS_RESOLUTION, SearchWire.aliasResolution(ref));
+            } else if (ref == null) {
+                send(reply, request, SearchWire.ALIAS_MISSING, new Bundle());
+            } else {
+                fetchDetails(job, alias, ref);
+            }
+            return;
+        }
         SearchSettings settings = new SearchSettings(this);
         boolean suggesting = job.kind == SearchWire.CHECK_SUGGESTIONS || job.kind == SearchWire.SUGGEST;
         if (suggesting && !settings.suggestionsEnabled()) {
@@ -266,19 +293,21 @@ public final class SearchService extends Service {
             }
             if (job.stopped()) return;
             ArrayList<Bundle> rows = new ArrayList<>();
-            for (Place place : places) {
-                Bundle row = new Bundle();
-                row.putString(SearchWire.ID, limit(place.id, 200));
-                // The native row computes distance from Android's geographic fix.
-                Coordinates geographic = place.coordinates.toWgs84();
-                row.putDouble(SearchWire.LATITUDE, geographic.latitude);
-                row.putDouble(SearchWire.LONGITUDE, geographic.longitude);
-                row.putString(SearchWire.NAME, limit(place.name, 256));
-                row.putString(SearchWire.ADDRESS, limit(place.address, 512));
-                if (scope == SearchClient.Scope.NEARBY) row.putDouble(SearchWire.DISTANCE, place.distanceMeters);
-                rows.add(row);
-                if (rows.size() == 10) break;
+            List<Place> page = places.subList(0, Math.min(10, places.size()));
+            boolean wantAliases = !suggesting && !query.isEmpty()
+                    && (provider == Provider.AMAP || provider == Provider.BAIDU)
+                    && input.getBoolean(SearchWire.WANT_ALIASES);
+            boolean needStore = wantAliases && page.stream().anyMatch(p -> SearchWire.completeId(p.id));
+            try (PlaceAliasStore store = needStore ? new PlaceAliasStore(this) : null) {
+                for (Place place : page) {
+                    if (job.stopped()) return;
+                    Bundle row = placeRow(place);
+                    if (scope == SearchClient.Scope.NEARBY) row.putDouble(SearchWire.DISTANCE, place.distanceMeters);
+                    SearchWire.putPlaceId(row, place.provider, wantAliases && !needStore ? "" : place.id, store);
+                    rows.add(row);
+                }
             }
+            if (job.stopped()) return;
             Bundle result = new Bundle();
             String region = city.isEmpty() ? "中国大陆" : city;
             if (scope == SearchClient.Scope.NEARBY) region = "附近";
@@ -295,6 +324,43 @@ public final class SearchService extends Service {
         } catch (IOException | IllegalArgumentException failure) {
             error(reply, request, "暂时无法搜索地点，请重试。", false);
         }
+    }
+
+    private void fetchDetails(Request job, PlaceAliasStore.Alias alias, PlaceAliasStore.PlaceRef ref) {
+        SearchSettings settings = new SearchSettings(this);
+        try {
+            SearchSettings.Profile profile = settings.load(ref.provider);
+            if (profile == null || profile.key.isEmpty()) {
+                send(job.reply, job.id, SearchWire.ERROR, new Bundle());
+                return;
+            }
+            if (job.stopped()) return;
+            Place place = new PlaceSearch().detail(ref.provider, ref.poiId, profile.key, profile.signingKey);
+            if (job.stopped()) return;
+            // Forgetting this source while HTTPS is in flight must also stop delivery.
+            SearchSettings.Profile current = settings.load(ref.provider);
+            if (current == null || !profile.key.equals(current.key) || !profile.signingKey.equals(current.signingKey)
+                    || place.provider != ref.provider || !ref.poiId.equals(place.id)) {
+                send(job.reply, job.id, SearchWire.ERROR, new Bundle());
+                return;
+            }
+            Bundle row = placeRow(place);
+            row.putString(SearchWire.ID, ref.poiId);
+            SearchWire.putAlias(row, alias);
+            if (!job.stopped()) send(job.reply, job.id, SearchWire.PLACE_DETAILS, row);
+        } catch (IOException unavailable) {
+            if (!job.stopped()) send(job.reply, job.id, SearchWire.ERROR, new Bundle());
+        }
+    }
+
+    private static Bundle placeRow(Place place) {
+        Bundle row = new Bundle();
+        Coordinates geographic = place.coordinates.toWgs84();
+        row.putDouble(SearchWire.LATITUDE, geographic.latitude);
+        row.putDouble(SearchWire.LONGITUDE, geographic.longitude);
+        row.putString(SearchWire.NAME, limit(place.name, 256));
+        row.putString(SearchWire.ADDRESS, limit(place.address, 512));
+        return row;
     }
 
     private static String suggestionCity(PlaceSearch search, Provider provider, Coordinates center,
@@ -376,6 +442,7 @@ public final class SearchService extends Service {
     @Override public void onDestroy() {
         submissions.close();
         suggestions.close();
+        aliasLookups.close();
         super.onDestroy();
     }
 }

@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "apks": [
+    {
+      "name": "archive.apk",
+      "sha256": "168edec531222cc303cc10faab6d60e1986de7a33e6a1c6444e3e70de7e2b29d"
+    }
+  ],
+  "write": {
+    "cache": "new_recent_history_cache_search",
+    "placeVariant": 4,
+    "queryVariant": 5,
+    "featureStorePC": 114,
+    "placeFeatureField": "Lcjwq;->f:Ljava/lang/String;",
+    "textWriter": "Lbaoi;->d(Ljava/lang/String;Ljava/lang/String;)V",
+    "chain": [
+      "Lbaoi;->f(Looa;I)V",
+      "Looa;->t()Lbjzb;",
+      "Lbjzb;->m()Ljava/lang/String;",
+      "Lcjwq;->f:Ljava/lang/String;",
+      "Lcjwp;->d:Ljava/lang/Object;",
+      "Lcjwp;->c:I",
+      "Layql;->f(Lcjwp;)V",
+      "Layql;->g(Lcjwp;)V",
+      "Layqk;->h(Lcjwp;)V",
+      "Layqk;->i(Lcjwp;)V",
+      "Layqk;->h:Ljava/util/ArrayDeque;",
+      "Layqk;->o()V",
+      "Laybj;->h(Lcom/google/protobuf/MessageLite;)V",
+      "Lapev;-><init>(Ljava/lang/Object;Ljava/lang/Object;II[B)V",
+      "Laybj;->k(Lcom/google/protobuf/MessageLite;I)Z",
+      "Laybj;->l(Lcom/google/protobuf/MessageLite;I)Z",
+      "Lcom/google/protobuf/MessageLite;->writeTo(Ljava/io/OutputStream;)V"
+    ]
+  },
+  "read": {
+    "concreteHistoryClick": "Layvu;->n(Lbdly;)V",
+    "placeDispatch": "Layog;->b(Lcjwq;Lbdly;Lbyih;)V",
+    "placeRecordUnion": "Lcjwp;->d:Ljava/lang/Object;",
+    "historyFeatureString": "Lcjwq;->f:Ljava/lang/String;",
+    "featureParser": "Lbjzb;->f(Ljava/lang/String;)Lbjzb;",
+    "restoreFeatureOnBuilder": "Lood;->n(Ljava/lang/String;)V",
+    "buildHistoryPlace": "Lood;->a()Looa;",
+    "setCardPlace": "Lasql;->b(Looa;)V",
+    "showPlaceCard": "Laskl;->x(Lasql;Z)V",
+    "recentDedupe": "Layqk;->u(Lcjwp;)Ljava/lang/String;",
+    "dedupeFeatureHalf": "Lbjzb;->c:J",
+    "textHistoryClick": "Layvv;->n(Lbdly;)V",
+    "textDispatch": "Layog;->c(Ljava/lang/String;Ljava/lang/String;Lbdly;)V",
+    "cacheParserFactory": "Layql;->h(Lbhiq;Ljava/lang/String;)Laybj;",
+    "cacheRead": "Layqk;->w(Z)V",
+    "cacheReadContinuation": "Lakkb;->accept(Ljava/lang/Object;)V"
+  }
+}

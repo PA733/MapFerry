@@ -1,0 +1,57 @@
+{
+  "mapsVersionCode": 1068916962,
+  "baseSha256": "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b",
+  "androidApi": 37,
+  "fixtureDexSha256": "05be595d79e1e82bcbef93a9649caec6a38e7b1b041ddf7a06ee457dda3fc0e5",
+  "aliasSchemaVersion": 2,
+  "concurrentFirstOpen": true,
+  "separateWriteReadProcesses": true,
+  "firstUnsignedLows": [
+    "ffffffffffffffff",
+    "fffffffffffffffe",
+    "fffffffffffffffd"
+  ],
+  "transactionRollbackAfterInsert": true,
+  "signedBoundaryCrossed": true,
+  "exhaustionSurvivesRestart": true,
+  "existingMappingsUsableAfterExhaustion": true,
+  "resetV1BindingsAndNamespace": true,
+  "preservedUnrelatedTableOnReset": true,
+  "distinctInstallNamespacesWithSameFirstLow": true,
+  "otherInstallationMiss": true,
+  "unallocatedTaggedPairAndPublicGooglePairMiss": true,
+  "syntheticPlaceRows": 2,
+  "reopenedViaNativeModel": 2,
+  "resolverMatches": 2,
+  "nativeHistoryDedupeKeys": 2,
+  "stableAliasesAfterRestart": 2,
+  "exactPairRequired": true,
+  "textRecentRoundTrip": true,
+  "colocatedStores": true,
+  "parcelledAliasAndResolution": true,
+  "unrequestedAndOversizeIdsUnaliased": true,
+  "wireHalves": {
+    "nonzeroSignedBitPatternsRoundTrip": true,
+    "zeroAndWrongTypeRejected": true
+  },
+  "inProcessMessenger": {
+    "found": true,
+    "missing": true,
+    "unavailable": true,
+    "canceledLateReplyIgnored": true,
+    "silentPeerTimeout": true,
+    "oneReleasePerCase": true
+  },
+  "detailMessenger": {
+    "onlyFullPairInRequest": true,
+    "matchedRow": true,
+    "missing": true,
+    "unavailable": true,
+    "wrongPairRejected": true,
+    "samePrefixWrongHighRejected": true,
+    "wrongLowRejected": true,
+    "canceledLateReplyIgnored": true,
+    "silentPeerTimeout": true,
+    "oneReleasePerCase": true
+  }
+}

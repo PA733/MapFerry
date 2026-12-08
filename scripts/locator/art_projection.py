@@ -36,6 +36,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--profile", required=True, type=Path, help="static report for the supplied archive")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--payload-only", action="store_const", const="--payload-only", dest="scope",
+                       help="read two unmodified host place models and marker keys")
+    scope.add_argument("--selected-pin-only", action="store_const", const="--selected-pin-only", dest="scope",
+                       help="bind the selected placemark adapter to the supplied archive")
     parser.add_argument("device_apks", nargs="+", help="existing read-only Maps APK paths on the device")
     args = parser.parse_args()
     adb = ["adb", "-s", args.serial]
@@ -55,7 +60,8 @@ def main():
             subprocess.run([*adb, "push", args.profile, profile], check=True)
             shell("chmod", "444", program, check=True)
             shell("env", "CLASSPATH=" + program, "app_process", "/system/bin",
-                  "cn.mapsbridge.hook.ProjectionFixture", profile, *args.device_apks, check=True)
+                  "cn.mapsbridge.hook.ProjectionFixture", profile, *([args.scope] if args.scope else []),
+                  *args.device_apks, check=True)
         finally:
             shell("rm", "-f", program, profile)
             shell("rmdir", directory)

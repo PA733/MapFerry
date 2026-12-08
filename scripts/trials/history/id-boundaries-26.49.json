@@ -1,0 +1,415 @@
+{
+  "summary": {
+    "formatterParserExactPairs": 13,
+    "nativeNonzeroLowsPreservedThroughDetails": 11,
+    "nativeZeroLows": 2,
+    "pairsAcceptedByBothProductionSqlChecks": 3,
+    "rawParserAccepted": 6,
+    "rawParserRejected": 5
+  },
+  "pairs": [
+    {
+      "case": "eighteen decimal nines",
+      "highUnsignedDecimal": "999999999999999999",
+      "lowUnsignedDecimal": "999999999999999999",
+      "canonical": "0xde0b6b3a763ffff:0xde0b6b3a763ffff",
+      "nativeLowNonzero": true,
+      "history": "0xde0b6b3a763ffff:0xde0b6b3a763ffff",
+      "historyKey": "i:PLACE_ENTRY:de0b6b3a763ffff",
+      "card": "0xde0b6b3a763ffff:0xde0b6b3a763ffff",
+      "details": {
+        "cftsRootIdPresent": true,
+        "cftsRootId": "0xde0b6b3a763ffff:0xde0b6b3a763ffff",
+        "cftsNestedIdPresent": true,
+        "cftsNestedId": "0xde0b6b3a763ffff:0xde0b6b3a763ffff"
+      },
+      "sqliteHighAccepted": true,
+      "sqliteLowAccepted": true
+    },
+    {
+      "case": "nineteen decimal nines",
+      "highUnsignedDecimal": "9999999999999999999",
+      "lowUnsignedDecimal": "9999999999999999999",
+      "canonical": "0x8ac7230489e7ffff:0x8ac7230489e7ffff",
+      "nativeLowNonzero": true,
+      "history": "0x8ac7230489e7ffff:0x8ac7230489e7ffff",
+      "historyKey": "i:PLACE_ENTRY:8ac7230489e7ffff",
+      "card": "0x8ac7230489e7ffff:0x8ac7230489e7ffff",
+      "details": {
+        "cftsRootIdPresent": true,
+        "cftsRootId": "0x8ac7230489e7ffff:0x8ac7230489e7ffff",
+        "cftsNestedIdPresent": true,
+        "cftsNestedId": "0x8ac7230489e7ffff:0x8ac7230489e7ffff"
+      },
+      "sqliteHighAccepted": false,
+      "sqliteLowAccepted": false
+    },
+    {
+      "case": "signed maximum",
+      "highUnsignedDecimal": "9223372036854775807",
+      "lowUnsignedDecimal": "9223372036854775807",
+      "canonical": "0x7fffffffffffffff:0x7fffffffffffffff",
+      "nativeLowNonzero": true,
+      "history": "0x7fffffffffffffff:0x7fffffffffffffff",
+      "historyKey": "i:PLACE_ENTRY:7fffffffffffffff",
+      "card": "0x7fffffffffffffff:0x7fffffffffffffff",
+      "details": {
+        "cftsRootIdPresent": true,
+        "cftsRootId": "0x7fffffffffffffff:0x7fffffffffffffff",
+        "cftsNestedIdPresent": true,
+        "cftsNestedId": "0x7fffffffffffffff:0x7fffffffffffffff"
+      },
+      "sqliteHighAccepted": true,
+      "sqliteLowAccepted": true
+    },
+    {
+      "case": "signed maximum low minus one",
+      "highUnsignedDecimal": "9223372036854775807",
+      "lowUnsignedDecimal": "9223372036854775806",
+      "canonical": "0x7fffffffffffffff:0x7ffffffffffffffe",
+      "nativeLowNonzero": true,
+      "history": "0x7fffffffffffffff:0x7ffffffffffffffe",
+      "historyKey": "i:PLACE_ENTRY:7ffffffffffffffe",
+      "card": "0x7fffffffffffffff:0x7ffffffffffffffe",
+      "details": {
+        "cftsRootIdPresent": true,
+        "cftsRootId": "0x7fffffffffffffff:0x7ffffffffffffffe",
+        "cftsNestedIdPresent": true,
+        "cftsNestedId": "0x7fffffffffffffff:0x7ffffffffffffffe"
+      },
+      "sqliteHighAccepted": true,
+      "sqliteLowAccepted": true
+    },
+    {
+      "case": "first unsigned value above signed maximum",
+      "highUnsignedDecimal": "9223372036854775808",
+      "lowUnsignedDecimal": "9223372036854775808",
+      "canonical": "0x8000000000000000:0x8000000000000000",
+      "nativeLowNonzero": true,
+      "history": "0x8000000000000000:0x8000000000000000",
+      "historyKey": "i:PLACE_ENTRY:8000000000000000",
+      "card": "0x8000000000000000:0x8000000000000000",
+      "details": {
+        "cftsRootIdPresent": true,
+        "cftsRootId": "0x8000000000000000:0x8000000000000000",
+        "cftsNestedIdPresent": true,
+        "cftsNestedId": "0x8000000000000000:0x8000000000000000"
+      },
+      "sqliteHighAccepted": false,
+      "sqliteLowAccepted": false
+    },
+    {
+      "case": "sixteen hexadecimal nines",
+      "highUnsignedDecimal": "11068046444225730969",
+      "lowUnsignedDecimal": "11068046444225730969",
+      "canonical": "0x9999999999999999:0x9999999999999999",
+      "nativeLowNonzero": true,
+      "history": "0x9999999999999999:0x9999999999999999",
+      "historyKey": "i:PLACE_ENTRY:9999999999999999",
+      "card": "0x9999999999999999:0x9999999999999999",
+      "details": {
+        "cftsRootIdPresent": true,
+        "cftsRootId": "0x9999999999999999:0x9999999999999999",
+        "cftsNestedIdPresent": true,
+        "cftsNestedId": "0x9999999999999999:0x9999999999999999"
+      },
+      "sqliteHighAccepted": false,
+      "sqliteLowAccepted": false
+    },
+    {
+      "case": "unsigned maximum",
+      "highUnsignedDecimal": "18446744073709551615",
+      "lowUnsignedDecimal": "18446744073709551615",
+      "canonical": "0xffffffffffffffff:0xffffffffffffffff",
+      "nativeLowNonzero": true,
+      "history": "0xffffffffffffffff:0xffffffffffffffff",
+      "historyKey": "i:PLACE_ENTRY:ffffffffffffffff",
+      "card": "0xffffffffffffffff:0xffffffffffffffff",
+      "details": {
+        "cftsRootIdPresent": true,
+        "cftsRootId": "0xffffffffffffffff:0xffffffffffffffff",
+        "cftsNestedIdPresent": true,
+        "cftsNestedId": "0xffffffffffffffff:0xffffffffffffffff"
+      },
+      "sqliteHighAccepted": false,
+      "sqliteLowAccepted": false
+    },
+    {
+      "case": "unsigned maximum low minus one",
+      "highUnsignedDecimal": "18446744073709551615",
+      "lowUnsignedDecimal": "18446744073709551614",
+      "canonical": "0xffffffffffffffff:0xfffffffffffffffe",
+      "nativeLowNonzero": true,
+      "history": "0xffffffffffffffff:0xfffffffffffffffe",
+      "historyKey": "i:PLACE_ENTRY:fffffffffffffffe",
+      "card": "0xffffffffffffffff:0xfffffffffffffffe",
+      "details": {
+        "cftsRootIdPresent": true,
+        "cftsRootId": "0xffffffffffffffff:0xfffffffffffffffe",
+        "cftsNestedIdPresent": true,
+        "cftsNestedId": "0xffffffffffffffff:0xfffffffffffffffe"
+      },
+      "sqliteHighAccepted": false,
+      "sqliteLowAccepted": false
+    },
+    {
+      "case": "unsigned maximum high, zero low",
+      "highUnsignedDecimal": "18446744073709551615",
+      "lowUnsignedDecimal": "0",
+      "canonical": "0xffffffffffffffff:0x0",
+      "nativeLowNonzero": false,
+      "history": "0x0:0x0",
+      "historyKey": "i:PLACE_ENTRY:0",
+      "card": "0x0:0x0",
+      "details": {
+        "cftsRootIdPresent": true,
+        "cftsRootId": "0x0:0x0",
+        "cftsNestedIdPresent": false
+      },
+      "sqliteHighAccepted": false,
+      "sqliteLowAccepted": false
+    },
+    {
+      "case": "both zero",
+      "highUnsignedDecimal": "0",
+      "lowUnsignedDecimal": "0",
+      "canonical": "0x0:0x0",
+      "nativeLowNonzero": false,
+      "history": "0x0:0x0",
+      "historyKey": "i:PLACE_ENTRY:0",
+      "card": "0x0:0x0",
+      "details": {
+        "cftsRootIdPresent": true,
+        "cftsRootId": "0x0:0x0",
+        "cftsNestedIdPresent": false
+      },
+      "sqliteHighAccepted": false,
+      "sqliteLowAccepted": false
+    },
+    {
+      "case": "public Guangzhou tower",
+      "highUnsignedDecimal": "3747838703077159443",
+      "lowUnsignedDecimal": "9808631856133585935",
+      "canonical": "0x3402ff718c5ff213:0x881f42b46d6c3c0f",
+      "nativeLowNonzero": true,
+      "history": "0x3402ff718c5ff213:0x881f42b46d6c3c0f",
+      "historyKey": "i:PLACE_ENTRY:881f42b46d6c3c0f",
+      "card": "0x3402ff718c5ff213:0x881f42b46d6c3c0f",
+      "details": {
+        "cftsRootIdPresent": true,
+        "cftsRootId": "0x3402ff718c5ff213:0x881f42b46d6c3c0f",
+        "cftsNestedIdPresent": true,
+        "cftsNestedId": "0x3402ff718c5ff213:0x881f42b46d6c3c0f"
+      },
+      "sqliteHighAccepted": true,
+      "sqliteLowAccepted": false
+    },
+    {
+      "case": "signed-maximum high, same public low",
+      "highUnsignedDecimal": "9223372036854775807",
+      "lowUnsignedDecimal": "9808631856133585935",
+      "canonical": "0x7fffffffffffffff:0x881f42b46d6c3c0f",
+      "nativeLowNonzero": true,
+      "history": "0x7fffffffffffffff:0x881f42b46d6c3c0f",
+      "historyKey": "i:PLACE_ENTRY:881f42b46d6c3c0f",
+      "card": "0x7fffffffffffffff:0x881f42b46d6c3c0f",
+      "details": {
+        "cftsRootIdPresent": true,
+        "cftsRootId": "0x7fffffffffffffff:0x881f42b46d6c3c0f",
+        "cftsNestedIdPresent": true,
+        "cftsNestedId": "0x7fffffffffffffff:0x881f42b46d6c3c0f"
+      },
+      "sqliteHighAccepted": true,
+      "sqliteLowAccepted": false
+    },
+    {
+      "case": "signed-maximum high, adjacent public low",
+      "highUnsignedDecimal": "9223372036854775807",
+      "lowUnsignedDecimal": "9808631856133585934",
+      "canonical": "0x7fffffffffffffff:0x881f42b46d6c3c0e",
+      "nativeLowNonzero": true,
+      "history": "0x7fffffffffffffff:0x881f42b46d6c3c0e",
+      "historyKey": "i:PLACE_ENTRY:881f42b46d6c3c0e",
+      "card": "0x7fffffffffffffff:0x881f42b46d6c3c0e",
+      "details": {
+        "cftsRootIdPresent": true,
+        "cftsRootId": "0x7fffffffffffffff:0x881f42b46d6c3c0e",
+        "cftsNestedIdPresent": true,
+        "cftsNestedId": "0x7fffffffffffffff:0x881f42b46d6c3c0e"
+      },
+      "sqliteHighAccepted": true,
+      "sqliteLowAccepted": false
+    }
+  ],
+  "rawParserInputs": [
+    {
+      "case": "standalone decimal eighteen nines",
+      "raw": "999999999999999999",
+      "canonical": "0x0:0xde0b6b3a763ffff"
+    },
+    {
+      "case": "standalone decimal nineteen nines",
+      "raw": "9999999999999999999",
+      "canonical": "0x0:0x8ac7230489e7ffff"
+    },
+    {
+      "case": "standalone unsigned maximum",
+      "raw": "18446744073709551615",
+      "canonical": "0x0:0xffffffffffffffff"
+    },
+    {
+      "case": "standalone signed minus one",
+      "raw": "-1",
+      "canonical": "0x0:0xffffffffffffffff"
+    },
+    {
+      "case": "standalone decimal sixty-four nines",
+      "raw": "9999999999999999999999999999999999999999999999999999999999999999",
+      "canonical": null
+    },
+    {
+      "case": "decimal high and low without hex prefixes",
+      "raw": "999999999999999999:1",
+      "canonical": null
+    },
+    {
+      "case": "sixty-four decimal nines as unprefixed high",
+      "raw": "9999999999999999999999999999999999999999999999999999999999999999:1",
+      "canonical": null
+    },
+    {
+      "case": "sixty-four hexadecimal nines as high",
+      "raw": "0x9999999999999999999999999999999999999999999999999999999999999999:0x1",
+      "canonical": null
+    },
+    {
+      "case": "sixty-four hexadecimal nines as low",
+      "raw": "0x1:0x9999999999999999999999999999999999999999999999999999999999999999",
+      "canonical": null
+    },
+    {
+      "case": "external decimal modulo 2^64, then formatted",
+      "raw": "0xffffffffffffffff:0x1",
+      "canonical": "0xffffffffffffffff:0x1"
+    },
+    {
+      "case": "external hexadecimal modulo 2^64, then formatted",
+      "raw": "0x9999999999999999:0x1",
+      "canonical": "0x9999999999999999:0x1"
+    }
+  ],
+  "publicLowCollision": {
+    "insertedInOrder": [
+      "0x3402ff718c5ff213:0x881f42b46d6c3c0f",
+      "0x7fffffffffffffff:0x881f42b46d6c3c0f",
+      "0x7fffffffffffffff:0x881f42b46d6c3c0e"
+    ],
+    "nativeHistoryKeys": [
+      "i:PLACE_ENTRY:881f42b46d6c3c0f",
+      "i:PLACE_ENTRY:881f42b46d6c3c0f",
+      "i:PLACE_ENTRY:881f42b46d6c3c0e"
+    ],
+    "nativeCacheSizeAfterEachInsert": [
+      1,
+      1,
+      2
+    ],
+    "nativeHistoryFeaturesAfterEachInsert": [
+      [
+        "0x3402ff718c5ff213:0x881f42b46d6c3c0f"
+      ],
+      [
+        "0x7fffffffffffffff:0x881f42b46d6c3c0f"
+      ],
+      [
+        "0x7fffffffffffffff:0x881f42b46d6c3c0e",
+        "0x7fffffffffffffff:0x881f42b46d6c3c0f"
+      ]
+    ]
+  },
+  "signedMaxLowCountdown": {
+    "insertedInOrder": [
+      "0x7fffffffffffffff:0x7fffffffffffffff",
+      "0x7fffffffffffffff:0x7ffffffffffffffe",
+      "0x7fffffffffffffff:0x7ffffffffffffffd",
+      "0x7fffffffffffffff:0x7ffffffffffffffc"
+    ],
+    "nativeHistoryKeys": [
+      "i:PLACE_ENTRY:7fffffffffffffff",
+      "i:PLACE_ENTRY:7ffffffffffffffe",
+      "i:PLACE_ENTRY:7ffffffffffffffd",
+      "i:PLACE_ENTRY:7ffffffffffffffc"
+    ],
+    "nativeCacheSizeAfterEachInsert": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "nativeHistoryFeaturesAfterEachInsert": [
+      [
+        "0x7fffffffffffffff:0x7fffffffffffffff"
+      ],
+      [
+        "0x7fffffffffffffff:0x7ffffffffffffffe",
+        "0x7fffffffffffffff:0x7fffffffffffffff"
+      ],
+      [
+        "0x7fffffffffffffff:0x7ffffffffffffffd",
+        "0x7fffffffffffffff:0x7ffffffffffffffe",
+        "0x7fffffffffffffff:0x7fffffffffffffff"
+      ],
+      [
+        "0x7fffffffffffffff:0x7ffffffffffffffc",
+        "0x7fffffffffffffff:0x7ffffffffffffffd",
+        "0x7fffffffffffffff:0x7ffffffffffffffe",
+        "0x7fffffffffffffff:0x7fffffffffffffff"
+      ]
+    ]
+  },
+  "unsignedMaxLowCountdown": {
+    "insertedInOrder": [
+      "0x7fffffffffffffff:0xffffffffffffffff",
+      "0x7fffffffffffffff:0xfffffffffffffffe",
+      "0x7fffffffffffffff:0xfffffffffffffffd",
+      "0x7fffffffffffffff:0xfffffffffffffffc"
+    ],
+    "nativeHistoryKeys": [
+      "i:PLACE_ENTRY:ffffffffffffffff",
+      "i:PLACE_ENTRY:fffffffffffffffe",
+      "i:PLACE_ENTRY:fffffffffffffffd",
+      "i:PLACE_ENTRY:fffffffffffffffc"
+    ],
+    "nativeCacheSizeAfterEachInsert": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "nativeHistoryFeaturesAfterEachInsert": [
+      [
+        "0x7fffffffffffffff:0xffffffffffffffff"
+      ],
+      [
+        "0x7fffffffffffffff:0xfffffffffffffffe",
+        "0x7fffffffffffffff:0xffffffffffffffff"
+      ],
+      [
+        "0x7fffffffffffffff:0xfffffffffffffffd",
+        "0x7fffffffffffffff:0xfffffffffffffffe",
+        "0x7fffffffffffffff:0xffffffffffffffff"
+      ],
+      [
+        "0x7fffffffffffffff:0xfffffffffffffffc",
+        "0x7fffffffffffffff:0xfffffffffffffffd",
+        "0x7fffffffffffffff:0xfffffffffffffffe",
+        "0x7fffffffffffffff:0xffffffffffffffff"
+      ]
+    ]
+  },
+  "pid": 29009,
+  "mapsVersionCode": 1068916962,
+  "baseSha256": "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b",
+  "androidApi": 37,
+  "environment": "Fresh shell process and temporary production-schema SQLite file. Native aytg.h inserts into a local NO_ACCOUNT cache. Storage submission, card launch and common detail headers have the same isolated substitutes as the history dispatch trial. No network request is sent."
+}

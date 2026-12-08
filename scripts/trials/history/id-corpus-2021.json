@@ -1,0 +1,79 @@
+{
+  "dataset": "UCSD Google Local Data (2021), US business metadata through September 2021",
+  "catalog": "https://mcauleylab.ucsd.edu/public_datasets/gdrive/googlelocal/",
+  "download_date_utc": "2026-12-08",
+  "files": [
+    {
+      "url": "https://mcauleylab.ucsd.edu/public_datasets/gdrive/googlelocal/meta-Alaska.json.gz",
+      "gzip_sha256": "b419e3ddb968409aceef95d76c4598849ce7a91af424b09a8d312b44d9f45106",
+      "rows": 12774,
+      "malformed_rows": 0,
+      "unique_pairs": 12689,
+      "duplicate_valid_rows_within_file": 85,
+      "unique_pairs_in_prior_files": 0
+    },
+    {
+      "url": "https://mcauleylab.ucsd.edu/public_datasets/gdrive/googlelocal/meta-Hawaii.json.gz",
+      "gzip_sha256": "13d5da25fc3113fb7134e276f6feaa9b51fa562f5619b62c05f4d11b6b13f78a",
+      "rows": 21507,
+      "malformed_rows": 0,
+      "unique_pairs": 21421,
+      "duplicate_valid_rows_within_file": 86,
+      "unique_pairs_in_prior_files": 0
+    },
+    {
+      "url": "https://mcauleylab.ucsd.edu/public_datasets/gdrive/googlelocal/meta-Wyoming.json.gz",
+      "gzip_sha256": "73a443142cb65166c6f946d04b829615c1f10451d97b23838e0923f2c057ffbd",
+      "rows": 12088,
+      "malformed_rows": 0,
+      "unique_pairs": 12016,
+      "duplicate_valid_rows_within_file": 72,
+      "unique_pairs_in_prior_files": 0
+    }
+  ],
+  "rows": 46369,
+  "unique_pairs": 46126,
+  "counting_unit": "Distinct numeric (high, low) pairs in gmap_id across all files",
+  "candidates": [
+    {
+      "hex": "0xffffffffffffffff",
+      "decimal": "18446744073709551615",
+      "high_matches": 0,
+      "low_matches": 0,
+      "low_in_first_descending_million_inclusive": 0
+    },
+    {
+      "hex": "0x9999999999999999",
+      "decimal": "11068046444225730969",
+      "high_matches": 0,
+      "low_matches": 0,
+      "low_in_first_descending_million_inclusive": 0
+    },
+    {
+      "hex": "0x0de0b6b3a763ffff",
+      "decimal": "999999999999999999",
+      "high_matches": 0,
+      "low_matches": 0,
+      "low_in_first_descending_million_inclusive": 0
+    },
+    {
+      "hex": "0x8ac7230489e7ffff",
+      "decimal": "9999999999999999999",
+      "high_matches": 0,
+      "low_matches": 0,
+      "low_in_first_descending_million_inclusive": 0
+    },
+    {
+      "hex": "0x7fffffffffffffff",
+      "decimal": "9223372036854775807",
+      "high_matches": 0,
+      "low_matches": 0,
+      "low_in_first_descending_million_inclusive": 0
+    }
+  ],
+  "high_sign_bit_set": 7559,
+  "low_sign_bit_set": 23153,
+  "low_in_top_one_percent": 443,
+  "maximum_low_hex": "0xfffee1e1a1e0c9f1",
+  "unsigned_max_minus_maximum_low_decimal": "314590753666574"
+}

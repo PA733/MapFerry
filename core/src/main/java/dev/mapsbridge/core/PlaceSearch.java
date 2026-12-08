@@ -166,6 +166,50 @@ public final class PlaceSearch {
         return searchWithScope(provider, null, null, query, key, signingKey);
     }
 
+    /** Opens one saved provider POI by its exact ID, without a keyword or device location. */
+    public Place detail(Provider provider, String poiId, String key, String signingKey) throws IOException {
+        if (provider != Provider.AMAP && provider != Provider.BAIDU) throw new SearchException("无法识别地点来源。");
+        // The two detail APIs also accept batches. A saved identity must address exactly one POI.
+        if (poiId == null || poiId.isEmpty() || poiId.length() > 256 || poiId.indexOf('|') >= 0
+                || poiId.indexOf(',') >= 0 || poiId.chars().anyMatch(c -> Character.isWhitespace(c)
+                        || Character.isISOControl(c))) {
+            throw new SearchException("无法识别这个地点。");
+        }
+        if (key == null || key.trim().isEmpty()) throw new SearchException("请先设置这个地点来源的密钥。");
+        boolean amap = provider == Provider.AMAP;
+        String url = amap
+                ? "https://restapi.amap.com/v5/place/detail?id=" + encode(poiId) + "&key=" + encode(key.trim())
+                : baiduSignedUrl("/place/v3/detail?uid=" + encode(poiId)
+                        + "&ret_coordtype=gcj02ll&extensions_adcode=true&output=json&ak=" + encode(key.trim()), signingKey);
+        String body = fetch(url);
+        try {
+            JSONObject response = new JSONObject(body);
+            checkStatus(response, amap);
+            JSONArray rows = response.optJSONArray(amap ? "pois" : "results");
+            JSONObject row = null;
+            if (rows != null && rows.length() == 1) row = rows.optJSONObject(0);
+            else if (rows == null && !amap) row = response.optJSONObject("result");
+            if (row == null || !poiId.equals(row.opt(amap ? "id" : "uid")) || string(row, "name").isEmpty()) {
+                throw new SearchException("找不到这个地点。");
+            }
+            Coordinates point = amap ? amapPoint(row) : baiduPoint(row);
+            if (point.latitude == 0 || point.longitude == 0) throw new SearchException("无法确定这个地点的位置。");
+            if (!mainlandDetail(row, point)) throw new SearchException("无法确认这个地点位于大陆。");
+            return new Place(provider, poiId, string(row, "name"), string(row, "address"), point);
+        } catch (JSONException | IllegalArgumentException malformed) {
+            throw new SearchException("无法读取地图服务返回的地点详情。");
+        }
+    }
+
+    private static boolean mainlandDetail(JSONObject row, Coordinates point) {
+        String code = row.isNull("adcode") ? "" : row.optString("adcode");
+        JSONArray array = row.optJSONArray("adcode");
+        if (!code.isEmpty() && !(array != null && array.length() == 0)) return MAINLAND_ADCODE.matcher(code).matches();
+        // Some detail records omit the code (or use an empty array). Check the actual POI on the offline outline.
+        Coordinates wgs84 = point.toWgs84();
+        return MainlandRegion.containsLocation(wgs84.latitude, wgs84.longitude, 1);
+    }
+
     /**
      * Up to ten nearby matches from the provider's first page, sorted by straight-line distance.
      * Caller supplies a confirmed mainland search center. An empty list leaves fallback to the caller.
@@ -339,13 +383,7 @@ public final class PlaceSearch {
         try {
             JSONObject response = new JSONObject(json);
             boolean amap = provider == Provider.AMAP;
-            String status = response.getString("status");
-            if (!(amap ? "1" : "0").equals(status)) {
-                String code = amap ? response.optString("infocode") : status;
-                String label = amap ? "高德" : "百度";
-                String suffix = code.matches("[0-9]{1,6}") ? "（错误码 " + code + "）" : "";
-                throw new SearchException(label + "未能完成搜索" + suffix + "。");
-            }
+            checkStatus(response, amap);
             if (!amap && "city_type".equals(response.optString("result_type"))) {
                 if (kind != ResponseKind.SEARCH) return Collections.emptyList();
                 throw new SearchException("请在地点名称前加上城市名，再试一次。");
@@ -381,6 +419,15 @@ public final class PlaceSearch {
         } catch (JSONException malformed) {
             throw new SearchException("无法读取地图服务返回的搜索结果。");
         }
+    }
+
+    private static void checkStatus(JSONObject response, boolean amap) throws JSONException, SearchException {
+        String status = response.getString("status");
+        if ((amap ? "1" : "0").equals(status)) return;
+        String code = amap ? response.optString("infocode") : status;
+        String label = amap ? "高德" : "百度";
+        String suffix = code.matches("[0-9]{1,6}") ? "（错误码 " + code + "）" : "";
+        throw new SearchException(label + "未能完成搜索" + suffix + "。");
     }
 
     private static List<Place> closestMatches(Coordinates center, List<Place> matches) {

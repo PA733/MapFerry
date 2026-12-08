@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "apks": [
+    {
+      "name": "base.apk",
+      "sha256": "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b"
+    }
+  ],
+  "write": {
+    "cache": "new_recent_history_cache_search",
+    "placeVariant": 4,
+    "queryVariant": 5,
+    "featureStorePC": 114,
+    "placeFeatureField": "Lcjza;->f:Ljava/lang/String;",
+    "textWriter": "Lbbiw;->g(Ljava/lang/String;Ljava/lang/String;)V",
+    "chain": [
+      "Lbbiw;->i(Looi;I)V",
+      "Looi;->t()Lbkal;",
+      "Lbkal;->m()Ljava/lang/String;",
+      "Lcjza;->f:Ljava/lang/String;",
+      "Lcjyz;->d:Ljava/lang/Object;",
+      "Lcjyz;->c:I",
+      "Layth;->g(Lcjyz;)V",
+      "Layth;->h(Lcjyz;)V",
+      "Laytg;->g(Lcjyz;)V",
+      "Laytg;->h(Lcjyz;)V",
+      "Laytg;->i:Ljava/util/ArrayDeque;",
+      "Laytg;->n()V",
+      "Layed;->h(Lcom/google/protobuf/MessageLite;)V",
+      "Lapgt;-><init>(Ljava/lang/Object;Ljava/lang/Object;II[B)V",
+      "Layed;->k(Lcom/google/protobuf/MessageLite;I)Z",
+      "Layed;->l(Lcom/google/protobuf/MessageLite;I)Z",
+      "Lcom/google/protobuf/MessageLite;->writeTo(Ljava/io/OutputStream;)V"
+    ]
+  },
+  "read": {
+    "concreteHistoryClick": "Layyo;->n(Lbdor;)V",
+    "placeDispatch": "Layqz;->b(Lcjza;Lbdor;Lbykh;)V",
+    "placeRecordUnion": "Lcjyz;->d:Ljava/lang/Object;",
+    "historyFeatureString": "Lcjza;->f:Ljava/lang/String;",
+    "featureParser": "Lbkal;->f(Ljava/lang/String;)Lbkal;",
+    "restoreFeatureOnBuilder": "Lool;->n(Ljava/lang/String;)V",
+    "buildHistoryPlace": "Lool;->a()Looi;",
+    "setCardPlace": "Laste;->b(Looi;)V",
+    "showPlaceCard": "Lasmz;->x(Laste;Z)V",
+    "recentDedupe": "Laytg;->w(Lcjyz;)Ljava/lang/String;",
+    "dedupeFeatureHalf": "Lbkal;->c:J",
+    "textHistoryClick": "Layyp;->n(Lbdor;)V",
+    "textDispatch": "Layqz;->c(Ljava/lang/String;Ljava/lang/String;Lbdor;)V",
+    "cacheParserFactory": "Layth;->i(Lbejq;Ljava/lang/String;)Layed;",
+    "cacheRead": "Laytg;->y(Z)V",
+    "cacheReadContinuation": "Lakmf;->accept(Ljava/lang/Object;)V"
+  }
+}

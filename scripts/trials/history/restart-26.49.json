@@ -1,0 +1,36 @@
+{
+  "mapsVersionCode": 1068916962,
+  "baseSha256": "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b",
+  "androidApi": 37,
+  "fixtureDexSha256": "7a49cf1b12ba94b51970d4671148369e3cdefe2a3fa35287f60c54b6b9b0988e",
+  "concurrentFirstOpen": true,
+  "separateWriteReadProcesses": true,
+  "syntheticPlaceRows": 2,
+  "reopenedViaNativeModel": 2,
+  "resolverMatches": 2,
+  "nativeHistoryDedupeKeys": 2,
+  "stableAliasesAfterRestart": 2,
+  "exactPairRequired": true,
+  "textRecentRoundTrip": true,
+  "colocatedStores": true,
+  "parcelledAliasAndResolution": true,
+  "unrequestedAndOversizeIdsUnaliased": true,
+  "inProcessMessenger": {
+    "found": true,
+    "missing": true,
+    "unavailable": true,
+    "canceledLateReplyIgnored": true,
+    "silentPeerTimeout": true,
+    "oneReleasePerCase": true
+  },
+  "detailMessenger": {
+    "onlyFullPairInRequest": true,
+    "matchedRow": true,
+    "missing": true,
+    "unavailable": true,
+    "wrongPairRejected": true,
+    "canceledLateReplyIgnored": true,
+    "silentPeerTimeout": true,
+    "oneReleasePerCase": true
+  }
+}

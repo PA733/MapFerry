@@ -1,0 +1,329 @@
+package cn.mapsbridge.hook;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
+
+import cn.mapsbridge.ipc.PlaceAliasStore;
+import cn.mapsbridge.ipc.SearchClient;
+
+/** Opt-in 26.49 ordinary-place transport experiment. Installs one hook, on the handle's start. */
+final class NativeDetailTransport {
+    private static final String TAG = "MapsBridgeDetail";
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ThreadLocal<Object> nativeStart = new ThreadLocal<>();
+    private final Map<Object, Pending> pending = new IdentityHashMap<>();
+    private final Context context;
+    private final BooleanSupplier mainlandForeground;
+    private final NativeDetailIdentity identity;
+    private final NativePlaceResponse responses;
+    private final Method start, stop, finish, allowsOnline, encode, parse, accept, detach;
+    private final Constructor<?> nativeOnlineCallback;
+    private final Field request, terminal, onlinePolicy, callback, sink, decoder, manager, key,
+            registered, attached, onlineLeg, localLeg, status, rows, responseRow, detailBits, completeRow;
+    private final Object defaultDetail, unavailable;
+    private final Method loadRow, model, title, toolbar, address, position, feature;
+    private final Constructor<?> builder;
+    private final Field latitude, longitude, high, low;
+
+    private NativeDetailTransport(HostSymbols s, Context context, NativePlaceResponse responses,
+                                  BooleanSupplier mainlandForeground) throws ReflectiveOperationException {
+        if (!s.isReferenceBuild()) throw new IllegalArgumentException("Details trial requires Maps 26.49");
+        this.context = context.getApplicationContext();
+        this.mainlandForeground = mainlandForeground;
+        this.responses = responses;
+        Class<?> handle = s.type("atlo"), req = s.type("cfts"), detail = s.type("cftt");
+        Class<?> code = s.type("io.grpc.Status$Code"), online = s.type("atlm"), delegate = s.type("bvzz");
+        Class<?> row = s.type("cqyu"), place = s.type("ooi"), placeBuilder = s.type("ool");
+        Class<?> proto = s.type("cnrh"), point = s.type("bkas"), pair = s.type("bkal");
+        identity = new NativeDetailIdentity(handle.getClassLoader());
+        request = accessible(handle, "m");
+        terminal = handle.getField("i");
+        onlinePolicy = accessible(handle, "l");
+        allowsOnline = onlinePolicy.getType().getMethod("q");
+        callback = handle.getField("j");
+        sink = delegate.getField("b");
+        decoder = delegate.getField("c");
+        Class<?> subscriber = s.type("asya");
+        manager = subscriber.getField("c");
+        key = subscriber.getField("a");
+        registered = s.type("asyb").getField("g");
+        detach = subscriber.getMethod("c");
+        attached = accessible(s.type("atlq"), "e");
+        onlineLeg = accessible(handle, "p");
+        localLeg = accessible(handle, "q");
+        status = handle.getField("f");
+        start = handle.getMethod("c");
+        stop = handle.getMethod("a");
+        finish = handle.getMethod("b");
+        nativeOnlineCallback = online.getConstructor(handle);
+        accept = online.getMethod("a", detail, code);
+        unavailable = s.enumValue("io.grpc.Status$Code", "UNAVAILABLE");
+        rows = s.type("crbs").getField("d");
+        defaultDetail = detail.getField("a").get(null);
+        detailBits = detail.getField("b");
+        responseRow = detail.getField("c");
+        completeRow = row.getField("S");
+        encode = proto.getMethod("toByteArray");
+        parse = proto.getMethod("parseFrom", proto, byte[].class);
+        builder = placeBuilder.getConstructor();
+        loadRow = placeBuilder.getMethod("N", row);
+        model = placeBuilder.getMethod("a");
+        title = place.getMethod("aQ");
+        toolbar = place.getMethod("bq", boolean.class);
+        address = place.getMethod("bF");
+        position = place.getMethod("u");
+        latitude = point.getField("a");
+        longitude = point.getField("b");
+        feature = place.getMethod("t");
+        high = pair.getField("b");
+        low = pair.getField("c");
+        if (request.getType() != req || callback.getType() != delegate || status.getType() != code
+                || responseRow.getType() != row || allowsOnline.getReturnType() != boolean.class) {
+            throw new NoSuchFieldException("Unexpected ordinary details transport");
+        }
+    }
+
+    private static Field accessible(Class<?> owner, String name) throws NoSuchFieldException {
+        Field f = owner.getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
+    }
+
+    static NativeDetailTransport install(HostHooks hooks, HostSymbols symbols, Context context,
+                                         NativePlaceResponse responses, BooleanSupplier mainlandForeground)
+            throws ReflectiveOperationException {
+        NativeDetailTransport bridge = new NativeDetailTransport(symbols, context, responses, mainlandForeground);
+        hooks.add(bridge.start, "ordinary-place-detail-transport", chain ->
+                bridge.divert(chain.getThisObject()) ? null : chain.proceed());
+        return bridge;
+    }
+
+    private boolean divert(Object handle) throws ReflectiveOperationException {
+        if (nativeStart.get() == handle) return false;
+        Object proto = request.get(handle);
+        if (!identity.requiresDispatch(proto)) return false;
+        // The host can start a handle on a worker. Never acquire the manager monitor at this hook.
+        synchronized (pending) {
+            if (pending.containsKey(handle)) return true;
+            Pending job = new Pending(handle, proto);
+            pending.put(handle, job);
+            if (main.post(job::begin)) return true;
+            pending.remove(handle);
+        }
+        stop.invoke(handle);
+        return true;
+    }
+
+    /** Called on the main looper when the foreground Maps activity pauses. */
+    void clear() {
+        for (Pending job : jobs()) job.cancel();
+    }
+
+    private Pending[] jobs() {
+        synchronized (pending) { return pending.values().toArray(new Pending[0]); }
+    }
+
+    /** Build a fresh immutable cftt. The trial's search row encoder writes the issued feature pair. */
+    Object detailResponse(SearchClient.Result place) throws ReflectiveOperationException {
+        if (place.alias == null) throw new IllegalArgumentException("Missing issued alias");
+        Object search = responses.build(place.name, Collections.singletonList(place), 0, 0, false);
+        Object source = ((List<?>) rows.get(search)).get(0);
+        byte[] encoded = (byte[]) encode.invoke(source);
+        NativePlaceResponse.Wire row = new NativePlaceResponse.Wire();
+        row.write(encoded, 0, encoded.length);
+        row.integer(16, 1);  // cqyu.S -> ool.g -> ooi.c (details already present)
+        NativePlaceResponse.Wire message = new NativePlaceResponse.Wire();
+        message.message(1, row);
+        Object result = parse.invoke(null, defaultDetail, message.toByteArray());
+        Object decoded = responseRow.get(result);
+        if ((detailBits.getInt(result) & 1) == 0 || decoded == null || !completeRow.getBoolean(decoded)) {
+            throw new IllegalStateException("No native detail row");
+        }
+        Object b = builder.newInstance();
+        loadRow.invoke(b, decoded);  // Same placemark load used by atlq.b(cftt).
+        Object placeModel = model.invoke(b);
+        Object id = feature.invoke(placeModel), geo = position.invoke(placeModel);
+        List<String> lines = place.address == null || place.address.isEmpty()
+                ? Collections.emptyList() : Collections.singletonList(place.address);
+        if (id == null || high.getLong(id) != place.alias.high || low.getLong(id) != place.alias.low
+                || !place.name.equals(title.invoke(placeModel)) || !place.name.equals(toolbar.invoke(placeModel, true))
+                || !lines.equals(address.invoke(placeModel)) || geo == null
+                // Submeter tolerance includes native point normalization at the antimeridian.
+                || !(Math.abs(latitude.getDouble(geo) - place.latitude) <= 1e-6)
+                || !(Math.abs(Math.IEEEremainder(longitude.getDouble(geo) - place.longitude, 360)) <= 1e-6)) {
+            throw new IllegalStateException("Native detail model did not preserve the provider row");
+        }
+        return result;
+    }
+
+    private final class Pending implements NativeDetailIdentity.Lookup, NativeDetailIdentity.Callback {
+        final Object handle, proto, subscriber, publicationLock, publicationKey;
+        final boolean indexed;
+        final long deadline = SystemClock.uptimeMillis() + 25_000;
+        final Runnable watch = this::check;
+        boolean fetchingOnline, closed, sawPublication;
+        Runnable routerCancel;
+
+        Pending(Object handle, Object proto) throws IllegalAccessException {
+            this.handle = handle;
+            this.proto = proto;
+            Object delegate = callback.get(handle);
+            subscriber = sink.get(delegate);
+            indexed = manager.getDeclaringClass().isInstance(subscriber);
+            publicationLock = indexed ? manager.get(subscriber) : decoder.get(delegate);
+            publicationKey = indexed ? key.get(subscriber) : null;
+        }
+
+        boolean published() throws IllegalAccessException {
+            return indexed ? ((Map<?, ?>) registered.get(publicationLock)).get(publicationKey) == handle
+                    : attached.get(publicationLock) == handle;
+        }
+
+        boolean eligible() throws ReflectiveOperationException {
+            return mainlandForeground.getAsBoolean() && (boolean) allowsOnline.invoke(onlinePolicy.get(handle));
+        }
+
+        void begin() {
+            if (closed) return;
+            try {
+                synchronized (publicationLock) {
+                    synchronized (handle) {
+                        if (terminal.getBoolean(handle) || onlineLeg.get(handle) != null || localLeg.get(handle) != null) {
+                            close();
+                            return;
+                        }
+                        if (!published()) {
+                            // asyb.h calls start before f publishes to its map or g attaches the handle.
+                            // f holds this same manager lock during publication, so a missing indexed
+                            // handle here has already been replaced. g publishes under the decoder lock.
+                            if (indexed || SystemClock.uptimeMillis() >= deadline) cancel();
+                            else main.postDelayed(this::begin, 25);
+                            return;
+                        }
+                        sawPublication = true;
+                    }
+                }
+                main.postDelayed(watch, 200);
+                routerCancel = identity.dispatch(proto, this, this);
+            } catch (ReflectiveOperationException | RuntimeException failure) {
+                Log.w(TAG, "detail-start-failed " + failure.getClass().getSimpleName());
+                onUnavailable();
+            }
+        }
+
+        void check() {
+            if (closed) return;
+            try {
+                synchronized (publicationLock) {
+                    synchronized (handle) {
+                        if (terminal.getBoolean(handle) || !published()) { cancel(); return; }
+                    }
+                }
+                if (SystemClock.uptimeMillis() >= deadline) { onUnavailable(); return; }
+                if (fetchingOnline && !eligible()) {
+                    // Stop the supplier call. Recheck the candidate locally so a genuine miss
+                    // can still use Maps' own offline backend.
+                    if (routerCancel != null) routerCancel.run();
+                    routerCancel = identity.dispatch(proto, this, this);
+                }
+                if (!closed) main.postDelayed(watch, 200);
+            } catch (ReflectiveOperationException | RuntimeException failure) {
+                onUnavailable();
+            }
+        }
+
+        @Override public Runnable resolve(long h, long l, SearchClient.AliasListener cb) {
+            return SearchClient.resolveAlias(context, h, l, cb);
+        }
+
+        @Override public Runnable fetch(long h, long l, SearchClient.DetailListener cb) {
+            try {
+                fetchingOnline = eligible();
+            } catch (ReflectiveOperationException | RuntimeException unavailablePolicy) {
+                fetchingOnline = false;
+            }
+            if (fetchingOnline) return SearchClient.fetchAliasDetails(context, h, l, cb);
+            return resolve(h, l, new SearchClient.AliasListener() {
+                public void onUnavailable() { cb.onUnavailable(); }
+                public void onResolved(PlaceAliasStore.PlaceRef ref) {
+                    if (ref == null) cb.onMissing();
+                    else cb.onUnavailable();
+                }
+            });
+        }
+
+        void close() {
+            if (closed) return;
+            closed = true;
+            synchronized (pending) { pending.remove(handle); }
+            main.removeCallbacks(watch);
+            if (routerCancel != null) routerCancel.run();
+        }
+
+        void cancel() {
+            if (closed) return;
+            close();
+            try {
+                synchronized (publicationLock) {
+                    synchronized (handle) {
+                        stop.invoke(handle);
+                        if (indexed && published()) detach.invoke(subscriber);
+                    }
+                }
+            } catch (ReflectiveOperationException | RuntimeException failure) {
+                Log.w(TAG, "detail-cancel-failed " + failure.getClass().getSimpleName());
+            }
+        }
+
+        @Override public void onPassThrough() { deliver(null, true); }
+        @Override public void onUnavailable() { deliver(null, false); }
+        @Override public void onOwned(SearchClient.Result row) {
+            if (closed) return;
+            try { deliver(eligible() ? detailResponse(row) : null, false); }
+            catch (ReflectiveOperationException | RuntimeException failure) {
+                Log.w(TAG, "detail-response-invalid " + failure.getClass().getSimpleName());
+                onUnavailable();
+            }
+        }
+
+        void deliver(Object result, boolean resume) {
+            if (closed) return;
+            close();
+            try {
+                synchronized (publicationLock) {
+                    synchronized (handle) {
+                        if (terminal.getBoolean(handle)) return;
+                        if (!sawPublication || !published()) { stop.invoke(handle); return; }
+                        if (resume) {
+                            nativeStart.set(handle);
+                            try { start.invoke(handle); }
+                            finally { nativeStart.remove(); }
+                        } else if (result != null) {
+                            // atlm.a(cftt,null) -> atlo.e / b() -> a() latches terminal, then bvzz.e.
+                            accept.invoke(nativeOnlineCallback.newInstance(handle), result, null);
+                        } else {
+                            // No backend leg started. Complete the host's error branch immediately.
+                            status.set(handle, unavailable);
+                            finish.invoke(handle);
+                        }
+                    }
+                }
+            } catch (ReflectiveOperationException | RuntimeException failure) {
+                // The native consumer may already have entered its callback. Never replay it.
+                Log.w(TAG, "detail-completion-failed " + failure.getClass().getSimpleName());
+            }
+        }
+    }
+}

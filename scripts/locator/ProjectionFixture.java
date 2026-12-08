@@ -9,6 +9,7 @@ import cn.mapsbridge.ipc.SearchClient;
 
 import java.io.FileInputStream;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
@@ -16,8 +17,11 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Run with app_process as shell. Loads the archive only into this short-lived process. */
 public final class ProjectionFixture {
@@ -37,7 +41,9 @@ public final class ProjectionFixture {
         JSONObject profile = new JSONObject(new String(Files.readAllBytes(Paths.get(args[0])), StandardCharsets.UTF_8));
         List<String> archives = new ArrayList<>();
         List<String> digests = new ArrayList<>();
-        for (int i = 1; i < args.length; i++) {
+        boolean payloadOnly = "--payload-only".equals(args[1]);
+        boolean selectedPinOnly = "--selected-pin-only".equals(args[1]);
+        for (int i = payloadOnly || selectedPinOnly ? 2 : 1; i < args.length; i++) {
             archives.add(args[i]);
             MessageDigest sha = MessageDigest.getInstance("SHA-256");
             try (FileInputStream in = new FileInputStream(args[i])) {
@@ -57,6 +63,15 @@ public final class ProjectionFixture {
         System.out.println("SDK " + Build.VERSION.SDK_INT + ", APK SHA-256 " + digests);
         ClassLoader host = new PathClassLoader(String.join(":", archives), ProjectionFixture.class.getClassLoader());
         HostSymbols symbols = new HostSymbols(host, profile);
+        if (selectedPinOnly) {
+            bindSelectedPin(symbols);
+            System.out.println("PASS selected placemark adapter bound to the supplied APK");
+            return;
+        }
+        if (payloadOnly) {
+            inspectPayload(symbols);
+            return;
+        }
         Class<?> encoder = symbols.type("cndb");
         System.out.println("Coordinate encoder has (double,double,int)=" + constructorExists(encoder, double.class, double.class, int.class)
                 + ", (double,double)=" + constructorExists(encoder, double.class, double.class));
@@ -97,8 +112,16 @@ public final class ProjectionFixture {
         construct(NativeQueryExecution.class, symbols, NativeQueryExecution.Delegate.class);
         construct(NativeSuggestions.class, symbols, NativeSuggestions.Delegate.class);
         construct(NativeResultPins.class, symbols, null);
+        bindSelectedPin(symbols);
         construct(NativeMapCoordinates.class, symbols, java.util.function.Consumer.class);
         construct(NativePinSelection.class, symbols, NativePinSelection.Opener.class);
+    }
+
+    private static void bindSelectedPin(HostSymbols symbols) throws ReflectiveOperationException {
+        Constructor<NativeSelectedPin> selected = NativeSelectedPin.class.getDeclaredConstructor(
+                HostSymbols.class, NativeResultPins.class, NativeMapCoordinates.class);
+        selected.setAccessible(true);
+        selected.newInstance(symbols, null, null);
     }
 
     private static void construct(Class<?> type, HostSymbols symbols, Class<?> delegateType) throws ReflectiveOperationException {
@@ -119,7 +142,14 @@ public final class ProjectionFixture {
         String nativeTitle = (String) symbols.field(rowType, "l").get(row);
         symbols.field(builderType, "w").set(builder, nativeTitle);
         symbols.field(builderType, "x").set(builder, nativeTitle);
-        // The place builder commits its state via its sole argument-free method returning a place.
+        Object model = placeBuilderMethod(builderType, placeType).invoke(builder);
+        if (!place.name.equals(symbols.method(placeType, "aQ").invoke(model))
+                || !place.name.equals(symbols.method(placeType, "bq", boolean.class).invoke(model, true))) {
+            throw new AssertionError("Place card model returned the wrong title");
+        }
+    }
+
+    private static Method placeBuilderMethod(Class<?> builderType, Class<?> placeType) throws NoSuchMethodException {
         Method build = null;
         for (Method method : builderType.getDeclaredMethods()) {
             if (!Modifier.isStatic(method.getModifiers()) && method.getReturnType() == placeType && method.getParameterCount() == 0) {
@@ -128,11 +158,58 @@ public final class ProjectionFixture {
             }
         }
         if (build == null) throw new NoSuchMethodException("Missing place builder");
-        Object model = build.invoke(builder);
-        if (!place.name.equals(symbols.method(placeType, "aQ").invoke(model))
-                || !place.name.equals(symbols.method(placeType, "bq", boolean.class).invoke(model, true))) {
-            throw new AssertionError("Place card model returned the wrong title");
+        return build;
+    }
+
+    /** Exercise the unmodified row decoder and marker ID getter. No setters or hooks run here. */
+    private static void inspectPayload(HostSymbols symbols) throws Exception {
+        List<SearchClient.Result> places = Arrays.asList(
+                new SearchClient.Result("fixture-a", "广州塔（甲入口）", "阅江西路", 23.106, 113.325, Double.NaN),
+                new SearchClient.Result("fixture-b", "广州塔（乙入口）", "阅江西路", 23.108, 113.328, Double.NaN));
+        Object response = new NativePlaceResponse(symbols).build("广州塔", places, 0, 0, false);
+        List<?> rows = (List<?>) symbols.field(symbols.type("crbs"), "d").get(response);
+        if (rows.size() != places.size()) throw new AssertionError("Unexpected row count");
+        Class<?> rowType = symbols.type("cqyu"), placeType = symbols.type("ooi"), markerRow = symbols.type("awnm");
+        Method decode = symbols.declaredMethod(symbols.type("awms"), "ao", rowType, String.class, symbols.type("ckas"));
+        decode.setAccessible(true);
+        Method build = placeBuilderMethod(symbols.type("ool"), placeType);
+        Constructor<?> marker = markerRow.getConstructor(placeType);
+        // awnm's no-arg feature getter returns the two-long ID used by the native result layer.
+        Method feature = null;
+        List<Field> halves = new ArrayList<>();
+        for (Method candidate : markerRow.getDeclaredMethods()) {
+            if (Modifier.isStatic(candidate.getModifiers()) || candidate.getParameterCount() != 0) continue;
+            List<Field> fields = new ArrayList<>();
+            for (Field field : candidate.getReturnType().getDeclaredFields()) {
+                if (!Modifier.isStatic(field.getModifiers())) fields.add(field);
+            }
+            if (fields.size() == 2 && fields.get(0).getType() == long.class && fields.get(1).getType() == long.class) {
+                if (feature != null) throw new NoSuchMethodException("Ambiguous marker feature ID");
+                feature = candidate;
+                halves = fields;
+            }
         }
+        if (feature == null) throw new NoSuchMethodException("Missing marker feature ID");
+        int names = 0, sheet = 0, toolbar = 0, coordinateTitles = 0, zeroPairs = 0;
+        Set<Object> ids = new HashSet<>();
+        for (int i = 0; i < rows.size(); i++) {
+            Object row = rows.get(i);
+            String expected = places.get(i).name;
+            Object model = build.invoke(decode.invoke(null, row, "", null));
+            if (expected.equals(symbols.field(rowType, "l").get(row))) names++;
+            if (expected.equals(symbols.method(placeType, "aQ").invoke(model))) sheet++;
+            String caption = (String) symbols.method(placeType, "bq", boolean.class).invoke(model, true);
+            if (expected.equals(caption)) toolbar++;
+            if (String.format(java.util.Locale.US, "%.6f,%.6f", places.get(i).latitude, places.get(i).longitude)
+                    .equals(caption)) coordinateTitles++;
+            Object id = feature.invoke(marker.newInstance(model));
+            ids.add(id);
+            if (halves.get(0).getLong(id) == 0 && halves.get(1).getLong(id) == 0) zeroPairs++;
+        }
+        System.out.println(new JSONObject().put("rows", rows.size()).put("rowNamesMatch", names)
+                .put("sheetGetterNamesMatch", sheet).put("toolbarGetterNamesMatch", toolbar)
+                .put("toolbarGetterCoordinatesMatch", coordinateTitles)
+                .put("distinctMarkerFeatureIds", ids.size()).put("zeroMarkerFeatureIds", zeroPairs));
     }
 
     private static void verify(ClassLoader host, JSONObject profile) throws ReflectiveOperationException, org.json.JSONException {

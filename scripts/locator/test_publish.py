@@ -20,6 +20,7 @@ class ProfileTest(unittest.TestCase):
         roles = self.relations["roles"]
         roles.update(list_model_update="Lmodel;->update()V", list_render="Llist;->show()V")
         self.relations["chains"] = {
+            "selected_pin": [roles[name] for name in ROLES if name.startswith("selected_")],
             "plain_text": [roles["plain_text_predicate"]],
             "identity": [roles["coordinate_identity_ctor"]],
             "delivery": [roles[name] for name in ("active_request", "complete", "request_proto", "keyboard_submit",

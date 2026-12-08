@@ -1,0 +1,32 @@
+{
+  "apks": [
+    {
+      "name": "archive.apk",
+      "sha256": "168edec531222cc303cc10faab6d60e1986de7a33e6a1c6444e3e70de7e2b29d"
+    }
+  ],
+  "roles": {
+    "selected_activate": "Laslg;->bE(Z)V",
+    "selected_place": "Laslg;->h()Looa;",
+    "selected_cache": "Laslg;->dq:Lbjzi;",
+    "selected_controller": "Laslg;->bx:Laskp;",
+    "selected_layer": "Laskp;->c:Laskq;",
+    "selected_map": "Laskq;->h:Lbkgl;",
+    "selected_active": "Lnyx;->aO:Z",
+    "selected_view": "Lai;->Q:Landroid/view/View;"
+  },
+  "chain": [
+    "Laslg;->bE(Z)V",
+    "Lnyx;->aO:Z",
+    "Laslg;->h()Looa;",
+    "Looa;->u()Lbjzi;",
+    "Laslg;->dq:Lbjzi;",
+    "Laslg;->bx:Laskp;",
+    "Laskp;->c:Laskq;",
+    "Laskq;->b(Looa;Lbjzi;Z)V",
+    "Laskq;->h:Lbkgl;",
+    "Lbkgl;->O(Lbkgj;)V",
+    "Lai;->aE()Z",
+    "Lai;->Q:Landroid/view/View;"
+  ]
+}

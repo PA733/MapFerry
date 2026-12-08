@@ -1,0 +1,140 @@
+// source cfts.java
+public class cfts {
+    public int b;
+    public String d;
+    public ckxw f;
+    public cfts(String text) { b = 1; d = text; }
+}
+// source ckxw.java
+public class ckxw { public int b; public ccnl c; }
+// source ccnl.java
+public class ccnl { public int b; public String c; }
+// source bkal.java
+public class bkal {
+    public long b, c;
+    public bkal(long high, long low) { b = high; c = low; }
+    public static bkal f(String text) {
+        if (text == null || !text.matches("0x[0-9a-f]{1,16}:0x[0-9a-f]{1,16}")) return null;
+        String[] pair = text.split(":");
+        return new bkal(Long.parseUnsignedLong(pair[0].substring(2), 16), Long.parseUnsignedLong(pair[1].substring(2), 16));
+    }
+}
+// source bkas.java
+public class bkas {
+    public double a, b;
+    bkas(double lat, double lon) { a = lat; b = lon; }
+}
+// source crbs.java
+import java.util.List;
+import cn.mapsbridge.ipc.SearchClient;
+public class crbs {
+    public List<cqyu> d;
+    public crbs(SearchClient.Result result) { d = List.of(new cqyu(result)); }
+}
+// source cnrh.java
+public class cnrh {
+    // Test codec token. Only the production transport state machine and response validation are under test.
+    static cqyu last;
+    public byte[] toByteArray() { last = (cqyu)this; return new byte[]{42}; }
+    public static cnrh parseFrom(cnrh ignored, byte[] payload) {
+        if (!java.util.Arrays.equals(payload, new byte[]{42, 1})) throw new AssertionError("Missing detail marker");
+        cftt result = new cftt();
+        result.b = 1;
+        result.c = last;
+        result.c.S = true;
+        return result;
+    }
+}
+// source cftt.java
+public class cftt extends cnrh { public static final cftt a = new cftt(); public int b; public cqyu c; }
+// source cqyu.java
+import cn.mapsbridge.ipc.SearchClient;
+public class cqyu extends cnrh {
+    public boolean S;
+    public final SearchClient.Result row;
+    cqyu(SearchClient.Result original) { row = original; }
+}
+// source ool.java
+public class ool {
+    cqyu row;
+    public void N(cqyu source) { row = source; }
+    public ooi a() { return new ooi(row); }
+}
+// source ooi.java
+import java.util.List;
+import cn.mapsbridge.ipc.SearchClient;
+public class ooi {
+    final SearchClient.Result row;
+    ooi(cqyu input) { row = input.row; }
+    public String aQ() { return row.name; }
+    public String bq(boolean value) { return row.name; }
+    public List<String> bF() { return row.address.isEmpty() ? List.of() : List.of(row.address); }
+    public bkas u() { return new bkas(row.latitude, row.longitude); }
+    public bkal t() { return new bkal(row.alias.high, row.alias.low); }
+}
+// source atlo.java
+import cn.mapsbridge.hook.TransportHarness;
+import io.grpc.Status.Code;
+public class atlo {
+    public cfts m;
+    public boolean i;
+    public axkb l = new axkb();
+    public bvzz j = new bvzz();
+    public Code f;
+    public Object p, q;
+    public int starts, stops, errors, successes;
+    public String delivered;
+    atlo(String id) { m = new cfts(id); }
+    public void c() { TransportHarness.hooked(this, () -> starts++); }
+    public void a() { if (!i) { i = true; stops++; } }
+    public void b() { if (!i) { errors++; a(); } }
+}
+// source atlm.java
+import io.grpc.Status.Code;
+public class atlm {
+    final atlo target;
+    public atlm(atlo handle) { target = handle; }
+    public void a(cftt result, Code status) {
+        if (target.i || status != null || !result.c.S) throw new AssertionError("Invalid native completion");
+        target.successes++;
+        target.delivered = result.c.row.id;
+        target.a();
+    }
+}
+// source axkb.java
+public class axkb { public boolean online = true; public boolean q() { return online; } }
+// source bvzz.java
+public class bvzz { public Object b; public atlq c = new atlq(); }
+// source atlq.java
+public class atlq { public atlo e; }
+// source asyb.java
+import java.util.HashMap;
+import java.util.Map;
+public class asyb { public Map<Object, atlo> g = new HashMap<>(); }
+// source asya.java
+public class asya {
+    public asyb c;
+    public Object a;
+    public int detached;
+    asya(asyb owner, Object key) { c = owner; a = key; }
+    public void c() { detached++; c.g.remove(a); }
+}
+// source io/grpc/Status.java
+package io.grpc;
+public class Status { public enum Code { UNAVAILABLE } }
+// source android/os/Looper.java
+package android.os;
+public class Looper { static final Looper MAIN = new Looper(); public static Looper getMainLooper() { return MAIN; } }
+// source android/os/SystemClock.java
+package android.os;
+public class SystemClock { public static long uptimeMillis() { return Handler.now; } }
+// source android/util/Log.java
+package android.util;
+public class Log { public static int w(String tag, String message) { System.err.println(tag + " " + message); return 0; } }
+// source android/content/Context.java
+package android.content;
+public class Context {
+    public Context getApplicationContext() { return this; }
+    public String getPackageName() { throw new AssertionError("Unexpected package access"); }
+    public java.io.File getNoBackupFilesDir() { throw new AssertionError("Unexpected filesystem access"); }
+}

@@ -1,0 +1,25 @@
+{
+  "environment": "JVM-transport",
+  "passed": 16,
+  "cases": [
+    "public Google request starts without consulting the module",
+    "asynchronous miss re-enters the native start exactly once",
+    "owned response reaches the native result callback exactly once",
+    "provider failure terminates through the native error callback",
+    "wrong high half in a service reply terminates without replay",
+    "foreground teardown cancels IPC and detaches only the active subscriber",
+    "replacement at the same manager key suppresses the stale result",
+    "independent published handles can complete in reverse order",
+    "offline owned place checks local ownership without starting a provider request",
+    "offline unowned candidate resumes the native offline flow",
+    "loss of regional eligibility cancels an active provider request",
+    "unowned place resumes native once when network policy changes mid-request",
+    "host termination cancels pending IPC and suppresses late delivery",
+    "deadline suppresses a late success",
+    "already-started backend leg is left alone",
+    "decoder publication after native start is observed without a second hook"
+  ],
+  "transportSourceSha256": "9fc22866d12331f7ef0ad3da0419a8d86cff8c11ea25346aca64831f3923a49f",
+  "routerSourceSha256": "59ff71fe3b4529dfbad0d2f4936f3957602d6112faa720a94c41ec6dacb49d57",
+  "scope": "Actual NativeDetailTransport.install callback, NativeDetailIdentity and HostSymbols. Simulated main looper, hook interception, Maps models/codec and native terminal callbacks. Deterministic IPC and no network or device access."
+}

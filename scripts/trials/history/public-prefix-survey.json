@@ -1,0 +1,41 @@
+{
+  "observedUtc": "2026-12-08",
+  "question": "Can a public lookup establish that an entire 64-bit high half is available for private Maps feature IDs?",
+  "method": "Run each quoted query separately in the public web search index. Inspect the returned snippets for a complete, colon-separated hexadecimal pair attributed to a named Maps place. Search engines may ignore punctuation. Candidate values were never sent to a place lookup.",
+  "queries": [
+    {
+      "text": "\"0xffffffffffffffff:\" \"Google Maps\"",
+      "observed": "No place pair with this high half in the returned snippets. Matches included an invalid pointer value and unrelated Maps text.",
+      "example": "https://chat.stackexchange.com/transcript/11540?m=51487818"
+    },
+    {
+      "text": "\"0x9999999999999999:\" \"Google Maps\"",
+      "observed": "The search returned no results."
+    },
+    {
+      "text": "\"0x7fffffffffffffff:\" \"Google Maps\"",
+      "observed": "No place pair with this high half in the returned snippets. Matches included a signed integer bound in an App Engine library.",
+      "example": "https://chromium.googlesource.com/external/googleappengine/python/+/98325499ba4e0006cbc07bcceadcc3229027b01c/google/appengine/api/datastore_types.py"
+    },
+    {
+      "text": "\"0x3402ff718c5ff213:\" \"Google Maps\"",
+      "observed": "Positive control. The result identified Guangzhou New Television Tower and included the full pair 0x3402ff718c5ff213:0x881f42b46d6c3c0f.",
+      "example": "https://firsttimechinaguide.com/china-digital-guide/china-coordinate-offset/",
+      "verifiedMapsPlace": "https://maps.google.com/?cid=9808631856133585935&hl=zh-CN"
+    }
+  ],
+  "counterexampleToSignedRange": {
+    "place": "Empire State Building",
+    "placeId": "ChIJaXQRs6lZwokRY6EFpJnhNNE",
+    "feature": "0x89c259a9b3117469:0xd134e199a405a163",
+    "meaning": "An actual landmark has bit 63 set in both halves. This rules out reserving the entire signed-negative range based on the sign bit alone.",
+    "googleExample": "https://developers.google.com/maps/documentation/places/android-sdk/details-place#place-details-example",
+    "independentPairSource": "https://upscrape.com/scrapers/googlemaps/place"
+  },
+  "documentedInterface": {
+    "placeIds": "https://developers.google.com/maps/documentation/places/web-service/place-id#overview",
+    "placeDetails": "https://developers.google.com/maps/documentation/places/web-service/place-details",
+    "scope": "Google describes public Place IDs as strings of variable length and documents detail lookup by complete ID. The reviewed interfaces do not document a high-half occupancy query, a reservation for third-party IDs, or an allocation order."
+  },
+  "interpretation": "For the verified Guangzhou landmark, the decimal CID is its low half. Looking up one CID would not test the 2^64 possible low halves of one fixed high half. The search-index samples do not establish present or future availability. Counting down only determines the order of local allocation."
+}

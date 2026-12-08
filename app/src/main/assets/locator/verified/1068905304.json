@@ -7,6 +7,7 @@
   ],
   "classes": {
     "a": "a",
+    "ai": "ai",
     "aiml": "aikl",
     "aimm": "aikm",
     "aimn": "aikn",
@@ -17,6 +18,9 @@
     "ajny": "ajlz",
     "akvv": "ahnh",
     "alwk": "bads",
+    "asnd": "askp",
+    "asnf": "askq",
+    "asnx": "aslg",
     "awgb": "awdh",
     "awmp": "awjt",
     "awms": "awjx",
@@ -98,6 +102,7 @@
     "crgd": "crdn",
     "crko": "crhy",
     "io.grpc.Status$Code": "io.grpc.Status$Code",
+    "nzg": "nyx",
     "ooi": "ooa",
     "ool": "ood",
     "oqy": "oqp",
@@ -106,9 +111,11 @@
   "evidenceSha256": {
     "observation": "5e1f4e310c606230bfd61622aee1c67a53a47aee55874b7ec51ea60d100b40e6",
     "profile": "70e416168b72bf9fbd2ea59095607f15ba98cb41bd734f2855554a4c94c0cebc",
-    "relations": "b3be4f008d00a41652521ca440fe49796fe22d86003f91f510f85c91a3e4ad73"
+    "relations": "b3be4f008d00a41652521ca440fe49796fe22d86003f91f510f85c91a3e4ad73",
+    "selectedPin": "2ea1acd80613f841b5dd6eadb55b9a4ab144afb6a52094135f0c8d1f67d2723d"
   },
   "fields": {
+    "ai#Q": "Q",
     "aiml#b": "b",
     "aimm#a": "a",
     "aimm#b": "b",
@@ -123,6 +130,10 @@
     "alwk#a": "c",
     "alwk#b": "a",
     "alwk#c": "b",
+    "asnd#c": "c",
+    "asnf#h": "h",
+    "asnx#bx": "bx",
+    "asnx#dq": "dq",
     "awnc#a": "a",
     "awnc#e": "e",
     "awnc#f": "f",
@@ -181,6 +192,7 @@
     "crgd#e": "e",
     "crgd#h": "h",
     "crgd#l": "l",
+    "nzg#aO": "aO",
     "ool#w": "w",
     "ool#x": "x",
     "ouj#a": "a"
@@ -198,6 +210,8 @@
     "akvv#dH(java.lang.String,java.lang.String,cnrb)": "aW",
     "alwk#Y()": "W",
     "alwk#Z(java.util.List)": "X",
+    "asnx#bE(boolean)": "bE",
+    "asnx#h()": "h",
     "awgb#O(ayqj,cjbm,bdqt,oqy)": "O",
     "awmp#d()": "d",
     "awmp#e()": "e",

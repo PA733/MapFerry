@@ -1,0 +1,529 @@
+{
+  "host": "Google Maps 26.49.00.1032234246",
+  "androidApi": 37,
+  "artifacts": [
+    {
+      "apk": "mapsbridge-0.6.0-transport-native-exercise.apk",
+      "sha256": "bf1ae9b25102347200f62f4e81ddc07fb4be52bde716bdd4153813afff4717b1",
+      "hostAdapters": [
+        "NativeQueryExecution"
+      ],
+      "searchHooks": 1,
+      "faultFixtureIncluded": true
+    },
+    {
+      "apk": "mapsbridge-0.6.0-transport-native.apk",
+      "sha256": "207eb2b41a494211b7d8549a15fa0537faf322ceaa7d7d3f251a80a55632aa75",
+      "hostAdapters": [
+        "NativeQueryExecution"
+      ],
+      "searchHooks": 1,
+      "faultFixtureIncluded": false
+    },
+    {
+      "apk": "mapsbridge-0.6.0-transport.apk",
+      "sha256": "8f1bd9ce7c0ba8303dc62103373c1bcdb4323b2fa0c88c9c54d2672d1d3a54ad",
+      "hostAdapters": [
+        "NativeQueryExecution",
+        "NativeResultPins"
+      ],
+      "searchHooks": 1,
+      "faultFixtureIncluded": false
+    }
+  ],
+  "cases": {
+    "pure-cold": {
+      "mapsVersionCode": 1068916962,
+      "moduleSha256": "207eb2b41a494211b7d8549a15fa0537faf322ceaa7d7d3f251a80a55632aa75",
+      "action": "cold",
+      "queryKind": "chain search",
+      "list": true,
+      "card": false,
+      "visibleTitles": 6,
+      "visibleStores": 5,
+      "searchBoxQuery": true,
+      "delivered": true,
+      "provider": "AMAP",
+      "scope": "NEARBY",
+      "rowsDelivered": 6,
+      "pinsCreated": null,
+      "clickablePins": null,
+      "region": null,
+      "mapMode": null,
+      "profileReadyLogObserved": false,
+      "events": {
+        "transport-deferred": 1,
+        "transport-provider-delivered": 1
+      },
+      "selectedStoreLabel": "Store A",
+      "stillListedAfterTap": true,
+      "cardShown": false,
+      "headerIdentified": false,
+      "headerExact": false,
+      "headerCoordinate": false,
+      "searchBoxIsQuery": true,
+      "searchBoxIsStore": false
+    },
+    "pure-recent": {
+      "mapsVersionCode": 1068916962,
+      "moduleSha256": "207eb2b41a494211b7d8549a15fa0537faf322ceaa7d7d3f251a80a55632aa75",
+      "action": "recent",
+      "queryKind": "chain search",
+      "list": true,
+      "card": false,
+      "visibleTitles": 6,
+      "visibleStores": 5,
+      "searchBoxQuery": true,
+      "delivered": true,
+      "provider": "AMAP",
+      "scope": "NEARBY",
+      "rowsDelivered": 6,
+      "pinsCreated": null,
+      "clickablePins": null,
+      "region": null,
+      "mapMode": null,
+      "profileReadyLogObserved": false,
+      "events": {
+        "transport-deferred": 1,
+        "transport-provider-delivered": 1
+      },
+      "selectedStoreLabel": "Store B",
+      "stillListedAfterTap": false,
+      "cardShown": true,
+      "headerIdentified": true,
+      "headerExact": true,
+      "headerCoordinate": false,
+      "searchBoxIsQuery": true,
+      "searchBoxIsStore": false
+    },
+    "pure-pan": {
+      "mapsVersionCode": 1068916962,
+      "moduleSha256": "207eb2b41a494211b7d8549a15fa0537faf322ceaa7d7d3f251a80a55632aa75",
+      "action": "pan",
+      "queryKind": "chain search",
+      "list": true,
+      "card": false,
+      "visibleTitles": 6,
+      "visibleStores": 5,
+      "searchBoxQuery": true,
+      "delivered": true,
+      "provider": "AMAP",
+      "scope": "NEARBY",
+      "rowsDelivered": 6,
+      "pinsCreated": null,
+      "clickablePins": null,
+      "region": null,
+      "mapMode": null,
+      "profileReadyLogObserved": false,
+      "events": {
+        "transport-deferred": 1,
+        "transport-provider-delivered": 1
+      },
+      "screenPan": {
+        "redShapesBefore": 0,
+        "redShapesAfter": 0,
+        "coherentMovingShapes": 0
+      }
+    },
+    "display-cold": {
+      "mapsVersionCode": 1068916962,
+      "moduleSha256": "8f1bd9ce7c0ba8303dc62103373c1bcdb4323b2fa0c88c9c54d2672d1d3a54ad",
+      "action": "cold",
+      "queryKind": "chain search",
+      "list": true,
+      "card": false,
+      "visibleTitles": 7,
+      "visibleStores": 6,
+      "searchBoxQuery": true,
+      "delivered": true,
+      "provider": "AMAP",
+      "scope": "NEARBY",
+      "rowsDelivered": 7,
+      "pinsCreated": 7,
+      "clickablePins": 7,
+      "region": null,
+      "mapMode": null,
+      "profileReadyLogObserved": false,
+      "events": {
+        "transport-deferred": 1,
+        "transport-provider-delivered": 1,
+        "provider-pins-shown": 1,
+        "provider-card-name": 7
+      },
+      "selectedStoreLabel": "Store A",
+      "stillListedAfterTap": false,
+      "cardShown": true,
+      "headerIdentified": true,
+      "headerExact": true,
+      "headerCoordinate": false,
+      "searchBoxIsQuery": true,
+      "searchBoxIsStore": false
+    },
+    "display-recent": {
+      "mapsVersionCode": 1068916962,
+      "moduleSha256": "8f1bd9ce7c0ba8303dc62103373c1bcdb4323b2fa0c88c9c54d2672d1d3a54ad",
+      "action": "recent",
+      "queryKind": "chain search",
+      "list": true,
+      "card": false,
+      "visibleTitles": 6,
+      "visibleStores": 5,
+      "searchBoxQuery": true,
+      "delivered": true,
+      "provider": "AMAP",
+      "scope": "NEARBY",
+      "rowsDelivered": 6,
+      "pinsCreated": 6,
+      "clickablePins": 6,
+      "region": null,
+      "mapMode": null,
+      "profileReadyLogObserved": false,
+      "events": {
+        "transport-deferred": 1,
+        "transport-provider-delivered": 1,
+        "provider-pins-shown": 1,
+        "provider-card-name": 6
+      },
+      "selectedStoreLabel": "Store B",
+      "stillListedAfterTap": false,
+      "cardShown": true,
+      "headerIdentified": true,
+      "headerExact": true,
+      "headerCoordinate": false,
+      "searchBoxIsQuery": true,
+      "searchBoxIsStore": false
+    },
+    "display-pin": {
+      "mapsVersionCode": 1068916962,
+      "moduleSha256": "8f1bd9ce7c0ba8303dc62103373c1bcdb4323b2fa0c88c9c54d2672d1d3a54ad",
+      "action": "pin",
+      "queryKind": "chain search",
+      "list": true,
+      "card": false,
+      "visibleTitles": 6,
+      "visibleStores": 5,
+      "searchBoxQuery": true,
+      "delivered": true,
+      "provider": "AMAP",
+      "scope": "NEARBY",
+      "rowsDelivered": 6,
+      "pinsCreated": 6,
+      "clickablePins": 6,
+      "region": null,
+      "mapMode": null,
+      "profileReadyLogObserved": false,
+      "events": {
+        "transport-deferred": 1,
+        "transport-provider-delivered": 1,
+        "provider-pins-shown": 1,
+        "provider-card-name": 6
+      },
+      "screenPan": {
+        "redShapesBefore": 6,
+        "redShapesAfter": 6,
+        "coherentMovingShapes": 6,
+        "tappedMovingMarker": true,
+        "markerOpenedCard": true,
+        "markerCardNameIsBranch": true,
+        "markerCardNameWasInList": true,
+        "markerCardStoreLabel": "Store C"
+      }
+    },
+    "fault-fallback": {
+      "mapsVersionCode": 1068916962,
+      "moduleSha256": "bf1ae9b25102347200f62f4e81ddc07fb4be52bde716bdd4153813afff4717b1",
+      "queryKind": "fixed public landmark search",
+      "canceledByBack": false,
+      "events": {
+        "transport-deferred": 1,
+        "transport-fixture-error": 1,
+        "transport-google-resumed": 1
+      },
+      "visible": {
+        "list": false,
+        "card": true,
+        "visibleTitles": 0,
+        "visibleStores": 0,
+        "searchBoxQuery": true
+      },
+      "fixturePlaceVisible": false
+    },
+    "back": {
+      "mapsVersionCode": 1068916962,
+      "moduleSha256": "bf1ae9b25102347200f62f4e81ddc07fb4be52bde716bdd4153813afff4717b1",
+      "action": "back",
+      "earlySurface": {
+        "list": false,
+        "card": false,
+        "visibleTitles": 0,
+        "visibleStores": 0,
+        "searchBoxQuery": false,
+        "deviceMsAfterBack": 1952,
+        "resourceIds": [
+          "bottom_nav",
+          "explore_tab_home_title_card",
+          "explore_tab_strip_button",
+          "home_bottom_sheet_container",
+          "search_omnibox_text_box"
+        ],
+        "publicQueryVisible": false,
+        "homeSearchHintVisible": true,
+        "editorFocused": false
+      },
+      "events": {
+        "transport-deferred": 1,
+        "transport-fixture-delay": 1,
+        "transport-stale-discard": 1,
+        "transport-fixture-late-reply": 1
+      },
+      "finalSurface": {
+        "list": false,
+        "card": false,
+        "visibleTitles": 0,
+        "visibleStores": 0,
+        "searchBoxQuery": false
+      },
+      "testLabelVisible": false,
+      "msRelativeToNavigation": [
+        [
+          -1808,
+          "transport-deferred"
+        ],
+        [
+          -1389,
+          "transport-fixture-delay"
+        ],
+        [
+          182,
+          "transport-stale-discard"
+        ],
+        [
+          3614,
+          "transport-fixture-late-reply"
+        ]
+      ],
+      "navigationMs": 107,
+      "businessCard": false,
+      "headerIdentified": false,
+      "headerNamedFixture": false,
+      "headerIsCoordinate": false,
+      "headerMatchesFixedFixture": false,
+      "ownershipAtDiscard": {
+        "activeRequestAndHandleMatch": true,
+        "nativeRequestCanceled": false,
+        "nativeHandleTerminal": false,
+        "listenerUnchanged": true,
+        "listenerPresent": true,
+        "activitySessionUnchanged": true,
+        "destinationWasBoundToRequest": true,
+        "destinationLostRequest": true
+      }
+    },
+    "home": {
+      "mapsVersionCode": 1068916962,
+      "moduleSha256": "bf1ae9b25102347200f62f4e81ddc07fb4be52bde716bdd4153813afff4717b1",
+      "action": "home",
+      "earlySurface": null,
+      "events": {
+        "transport-deferred": 1,
+        "transport-fixture-delay": 1,
+        "transport-canceled": 1,
+        "transport-fixture-late-reply": 1
+      },
+      "mapsLeftForeground": true,
+      "msRelativeToNavigation": [
+        [
+          -1820,
+          "transport-deferred"
+        ],
+        [
+          -1563,
+          "transport-fixture-delay"
+        ],
+        [
+          132,
+          "transport-canceled"
+        ],
+        [
+          3438,
+          "transport-fixture-late-reply"
+        ]
+      ],
+      "navigationMs": 126
+    },
+    "overlap": {
+      "mapsVersionCode": 1068916962,
+      "moduleSha256": "bf1ae9b25102347200f62f4e81ddc07fb4be52bde716bdd4153813afff4717b1",
+      "action": "replace",
+      "earlySurface": {
+        "list": true,
+        "card": false,
+        "visibleTitles": 7,
+        "visibleStores": 6,
+        "searchBoxQuery": false
+      },
+      "events": {
+        "transport-deferred": 2,
+        "transport-fixture-delay": 1,
+        "transport-canceled": 1,
+        "transport-provider-delivered": 1,
+        "transport-fixture-late-reply": 1
+      },
+      "finalSurface": {
+        "list": true,
+        "card": false,
+        "visibleTitles": 7,
+        "visibleStores": 6,
+        "searchBoxQuery": true
+      },
+      "testLabelVisible": false,
+      "msRelativeToNavigation": [
+        [
+          -367,
+          "transport-deferred"
+        ],
+        [
+          -140,
+          "transport-fixture-delay"
+        ],
+        [
+          68,
+          "transport-canceled"
+        ],
+        [
+          139,
+          "transport-deferred"
+        ],
+        [
+          656,
+          "provider=AMAP scope=NEARBY count=7"
+        ],
+        [
+          715,
+          "transport-provider-delivered"
+        ],
+        [
+          4866,
+          "transport-fixture-late-reply"
+        ]
+      ],
+      "navigationMs": 86
+    }
+  },
+  "earlierOwnershipOnlyBack": {
+    "mapsVersionCode": 1068916962,
+    "moduleSha256": "30dfe19716cd5397fdbade3f854569167bd5e820d92f8304eb6485bb8f87d604",
+    "action": "back",
+    "earlySurface": {
+      "list": false,
+      "card": false,
+      "visibleTitles": 0,
+      "visibleStores": 0,
+      "searchBoxQuery": false,
+      "deviceMsAfterBack": 2032,
+      "resourceIds": [
+        "bottom_nav",
+        "explore_tab_home_title_card",
+        "explore_tab_strip_button",
+        "home_bottom_sheet_container",
+        "search_omnibox_text_box"
+      ],
+      "publicQueryVisible": true,
+      "homeSearchHintVisible": true,
+      "editorFocused": false
+    },
+    "events": {
+      "transport-deferred": 1,
+      "transport-fixture-delay": 1,
+      "transport-fixture-late-reply": 1,
+      "transport-provider-delivered": 1
+    },
+    "finalSurface": {
+      "list": false,
+      "card": true,
+      "visibleTitles": 0,
+      "visibleStores": 0,
+      "searchBoxQuery": false
+    },
+    "testLabelVisible": false,
+    "msRelativeToNavigation": [
+      [
+        -1809,
+        "transport-deferred"
+      ],
+      [
+        -1511,
+        "transport-fixture-delay"
+      ],
+      [
+        3495,
+        "transport-fixture-late-reply"
+      ],
+      [
+        3589,
+        "transport-provider-delivered"
+      ]
+    ],
+    "navigationMs": 93,
+    "businessCard": true,
+    "headerIdentified": true,
+    "headerNamedFixture": false,
+    "headerIsCoordinate": true,
+    "headerMatchesFixedFixture": true,
+    "ownershipAtFinish": {
+      "activeRequestAndHandleMatch": true,
+      "nativeRequestCanceled": false,
+      "nativeHandleTerminal": false,
+      "listenerUnchanged": true,
+      "listenerPresent": true,
+      "activitySessionUnchanged": true
+    }
+  },
+  "earlierNativeCard": {
+    "mapsVersionCode": 1068916962,
+    "moduleSha256": "19d0356445324587c6663d10076c1c5f601f9bafdfefdbb63b3c8b5e945b78af",
+    "action": "recent",
+    "queryKind": "chain search",
+    "list": true,
+    "card": false,
+    "visibleTitles": 6,
+    "visibleStores": 5,
+    "searchBoxQuery": true,
+    "delivered": true,
+    "provider": "AMAP",
+    "scope": "NEARBY",
+    "rowsDelivered": 6,
+    "pinsCreated": null,
+    "clickablePins": null,
+    "region": null,
+    "mapMode": null,
+    "profileReadyLogObserved": false,
+    "events": {
+      "transport-deferred": 1,
+      "transport-provider-delivered": 1,
+      "provider-delivered": 1
+    },
+    "selectedStoreLabel": "Store B",
+    "stillListedAfterTap": false,
+    "cardShown": true,
+    "headerIdentified": true,
+    "headerExact": false,
+    "headerCoordinate": true,
+    "searchBoxIsQuery": true,
+    "searchBoxIsStore": false
+  },
+  "modelWithoutPresentationHooks": {
+    "mapsVersionCode": 1068916962,
+    "androidApi": 37,
+    "baseSha256": "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b",
+    "fixture": "art_projection.py --payload-only",
+    "rows": 2,
+    "rowNamesMatch": 2,
+    "sheetGetterNamesMatch": 2,
+    "toolbarGetterNamesMatch": 0,
+    "toolbarGetterCoordinatesMatch": 2,
+    "distinctMarkerFeatureIds": 1,
+    "zeroMarkerFeatureIds": 2
+  },
+  "storeLabels": "Store labels distinguish the tested branches. Exact title comparisons were performed before anonymization."
+}

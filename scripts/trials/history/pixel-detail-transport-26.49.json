@@ -1,0 +1,175 @@
+{
+  "mapsVersion": "26.49.00.1032234246",
+  "mapsVersionCode": 1068916962,
+  "baseApkSha256": "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b",
+  "device": "Pixel 11 Pro XL, Android API 37, en-US",
+  "hostMethods": [
+    "awnt.c (standard place search)",
+    "atlo.c (standard place detail)"
+  ],
+  "providerInput": "Temporary users received fixed AMAP-format responses for a landmark and two different stores. The owner ran a separate online control through the configured provider.",
+  "fixtureBuilds": {
+    "coldProfileBaseline": "77f137900ec32bfe4fba917bd51f9c3826f555511e8d22e36f448f5551ef92b5",
+    "coldProfileViewportVariant": "bd72ef7177ab895df7719c50730e5db464b7321af5128cb35c2232f70dbd0d1c",
+    "coldProfileFormattedAddressVariant": "80dea1e2fb442632c1809a8ad80d1c1baccb7a24e05d413fd9edd52ac655599b",
+    "prewarmedProfileViewportVariant": "b00293cc8852344149838add8d7043f1eb881ace929d9b402034c1fc7b40275f"
+  },
+  "privateAccountIsolation": {
+    "testUsersHadNoAccounts": true,
+    "coldProfileStartedWithWholeUserIPv4AndIPv6Blocked": true,
+    "prewarmedProfileHadNoAliasBeforeMapWarmup": true,
+    "prewarmedProfileHadNoAliasBeforeBlockingWholeUserIPv4AndIPv6": true,
+    "denyRuleCountersIncreasedOnSeparateIPv4AndIPv6AttemptsWithMapsUid": true,
+    "prewarmedProfileSyntheticAliasesIssuedOnlyAfterLocalGateCreated": true
+  },
+  "searchAndHistory": {
+    "singleResultSearchDeliveries": 1,
+    "singleResultDetailDeliveries": 1,
+    "bothNativeListSelectionsOpenedCorrectMainHeader": true,
+    "coldProfileNativeRecentAfterMapProcessRestart": {
+      "landmark": {
+        "newProcess": true,
+        "nativeMainTitleMatches": true,
+        "searchBarMatches": true,
+        "searchDeliveries": 0,
+        "detailDeliveries": 1
+      },
+      "Store A": {
+        "newProcess": true,
+        "nativeMainTitleMatches": true,
+        "searchBarMatches": true,
+        "searchDeliveries": 0,
+        "detailDeliveries": 1
+      },
+      "Store B": {
+        "newProcess": true,
+        "nativeMainTitleMatches": true,
+        "searchBarMatches": true,
+        "searchDeliveries": 0,
+        "detailDeliveries": 1
+      }
+    },
+    "prewarmedProfileBothBranchNamesInSameEmptyEditorRecentList": true,
+    "reselectedFirstAfterBothWerePresent": {
+      "newProcess": true,
+      "nativeMainTitleMatches": true,
+      "searchBarMatches": true,
+      "searchDeliveries": 0,
+      "detailDeliveries": 1
+    },
+    "prewarmedProfileFinalPersistedAliasesForTwoStores": 2,
+    "singleLandmarkResult": true,
+    "nativeListStoreLabels": [
+      "Store A",
+      "Store B"
+    ]
+  },
+  "addresses": {
+    "baselineNativeCardPageAddressVisible": false,
+    "sameUserAfterUpdateToFormattedAddressField24": {
+      "multiResultStoreBFirstListSelectionAddressVisible": false,
+      "storeBAddressInNativePlacePageAfterHistoryReopen": true,
+      "singleLandmarkAddressInNativePlacePage": true
+    },
+    "prewarmedProfileOnlyFormattedAddressBuild": {
+      "addressObservedAsExactTextInsidePlacePageForEachBranch": true,
+      "storeAAddressInNativePlacePageAfterHistoryReopen": true,
+      "listRowsShowedCompleteFixtureAddresses": false
+    },
+    "observedAddressViewAncestors": [
+      "recycler_view",
+      "place_page_tabs_container",
+      "place_nested_scroll_view",
+      "place_page_view"
+    ]
+  },
+  "callbackTiming": {
+    "coldProcessFourSecondsOnTwoRowList": {
+      "transport-deferred": 1,
+      "transport-provider-delivered": 1,
+      "fixture-candidate": 1,
+      "fixture-detail-delivered": 1
+    },
+    "threeSecondsAfterOneTapOnStoreB": {
+      "fixture-candidate": 1,
+      "fixture-detail-delivered": 1
+    },
+    "identityOfIndividualHandlesMeasured": false
+  },
+  "map": {
+    "coldProfile": {
+      "baselineMovingRedCandidates": 0,
+      "explicitViewportMovingRedCandidates": 0,
+      "roadTilesVisible": false
+    },
+    "prewarmedProfile": {
+      "sameProcessWhenNetworkWasBlockedAndFixtureArmed": true,
+      "bothStoreLabelsMovedWithMapPan": true,
+      "twoLargeRedTeardropPinsObserved": false,
+      "redCandidatesInSampledMapCrop": 0,
+      "tapsWithinMapAboveResultList": [
+        {
+          "fixtureAddressVisible": true,
+          "additionalDetailDeliveries": 0,
+          "selectedStoreLabel": "Store A",
+          "nativeCardHeaderMatchedSelection": true
+        },
+        {
+          "fixtureAddressVisible": true,
+          "additionalDetailDeliveries": 1,
+          "selectedStoreLabel": "Store B",
+          "nativeCardHeaderMatchedSelection": true
+        }
+      ],
+      "prewarmedStoreAreaBeforeIsolation": true,
+      "roadAndWaterFeaturesVisible": true
+    }
+  },
+  "nativeGoogleControl": {
+    "googlePlaceId": "ChIJE_JfjHH_AjQRDzxsbbRCH4g",
+    "publicUrl": "https://www.google.com/maps/search/?api=1&query=Guangzhou+New+Television+Tower&query_place_id=ChIJE_JfjHH_AjQRDzxsbbRCH4g",
+    "onlineBeforeAnyFixtureAlias": {
+      "nativeCard": true,
+      "recognizedLocalizedHeader": true,
+      "acceptedTitles": [
+        "Guangzhou New Television Tower",
+        "广州塔景区"
+      ],
+      "publicRoadOrNumberVisible": true,
+      "fixtureDetailDeliveries": 0
+    },
+    "offlineFreshProfileOpenedNativeCard": false,
+    "subsequentOfflineGoogleHistoryControlAvailable": false
+  },
+  "onlineConfiguredProviderControl": {
+    "addressesPresent": true,
+    "coordinatesWithin100m": true,
+    "exactLandmarkName": true,
+    "gcj02": true,
+    "passed": true,
+    "sameAddress": true,
+    "sameCoordinates": true,
+    "sameIdentity": true,
+    "sameName": true,
+    "searchCount": 10,
+    "sourceConfigured": true
+  },
+  "restoration": {
+    "originalMapsApkSplitsVerified": 5,
+    "originalModuleApkSha256": "9d409dad3a0a4d342717ac07579e11923e0839ebce5398a5047ae218be12a939",
+    "mapsUser0DataArchiveByteIdentical": true,
+    "moduleUser0DataArchiveByteIdentical": true,
+    "personalDataOverlayNeeded": false,
+    "normalUser0ModulesAndMapsStopped": true,
+    "activeUser": 0,
+    "disposableMapsAndGmsPrivateRootsAbsent": true,
+    "testIPv4AndIPv6RulesAbsent": true,
+    "testLsposedScopeRowsAbsent": true,
+    "originalMapsModuleScopeForOwnerPresent": true,
+    "testInstrumentationPackageAbsent": true,
+    "deviceHelperAndStagingDirectoriesRemoved": true,
+    "freshPrivateBackupRetainedOnHost": true,
+    "temporaryUsersRemoved": 3
+  },
+  "storeLabels": "Store A and Store B are anonymized labels. Header and address matches compare the original strings on the device."
+}

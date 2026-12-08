@@ -1,0 +1,219 @@
+{
+  "mapsVersionName": "26.49.00.1032234246",
+  "mapsVersionCode": 1068916962,
+  "device": "Pixel 11 Pro XL",
+  "androidApi": 37,
+  "mapsUiLocale": "en-US",
+  "baselineModuleVersion": "0.6.0",
+  "trialApkSha256": "5aab867186bd989ca0e25b2738dbff2115b7ae0fd1eb2ee2f029724f2d7fb834",
+  "testIdentity": {
+    "landmark": "广州塔景区 / Guangzhou New Television Tower",
+    "googleCidUrl": "https://maps.google.com/?cid=9808631856133585935&hl=zh-CN",
+    "nativeFeature": "0x3402ff718c5ff213:0x881f42b46d6c3c0f",
+    "placeId": "ChIJE_JfjHH_AjQRDzxsbbRCH4g",
+    "isModuleAllocatedAlias": false
+  },
+  "steps": [
+    {
+      "action": "check whether the prospective test entry was visible before the experiment",
+      "emptySearchEditor": true,
+      "newTestEntryVisibleBeforeSearch": false
+    },
+    {
+      "action": "submit the fixed landmark query in Maps and open the single provider result",
+      "defaultProvider": "AMAP",
+      "providerEvidence": "The saved default source was AMAP throughout the experiment. The per-request provider log had expired.",
+      "providerResultAccepted": "One exact-name provider candidate within 200 metres of the public WGS84 landmark centre",
+      "singleProjectedResult": true,
+      "multiRowSelectionTested": false,
+      "observer": {
+        "projection": {
+          "nearby": true
+        },
+        "cardDisplay": {
+          "valid": true,
+          "same": true
+        },
+        "detailsIngress": {
+          "valid": true,
+          "same": true
+        },
+        "builtDetailRequest": {
+          "valid": true,
+          "same": true,
+          "nestedValid": true,
+          "nestedSame": true,
+          "coordinateRef": false
+        },
+        "detailStart": {
+          "valid": true,
+          "same": true,
+          "nestedValid": true,
+          "nestedSame": true,
+          "coordinateRef": false
+        },
+        "detailLeg-atll": {
+          "started": true
+        },
+        "detailLeg-atlj": {
+          "started": true
+        },
+        "header": {
+          "valid": true,
+          "same": true,
+          "titleExact": true
+        },
+        "placeWriter": {
+          "valid": true,
+          "same": true
+        },
+        "record-ayth": {
+          "valid": true,
+          "same": true
+        },
+        "record-aytg": {
+          "valid": true,
+          "same": true
+        },
+        "decodedDetail": {
+          "valid": true,
+          "same": true
+        }
+      },
+      "mainCardHeaderMatchedProjectedTitle": true
+    },
+    {
+      "action": "after restarting Maps, open a different recent place as a negative control",
+      "emptySearchEditor": true,
+      "observer": {
+        "placeHistoryClick": {
+          "valid": true,
+          "same": false
+        },
+        "historyCardModel": {
+          "valid": true,
+          "same": false
+        },
+        "cardDisplay": {
+          "valid": true,
+          "same": false
+        },
+        "detailsIngress": {
+          "valid": true,
+          "same": false
+        },
+        "builtDetailRequest": {
+          "valid": true,
+          "same": false,
+          "nestedValid": true,
+          "nestedSame": false,
+          "coordinateRef": false
+        },
+        "detailStart": {
+          "valid": true,
+          "same": false,
+          "nestedValid": true,
+          "nestedSame": false,
+          "coordinateRef": false
+        },
+        "decodedDetail": {
+          "valid": true,
+          "same": false
+        }
+      },
+      "mainCardHeaderMatchedSelectedRow": true
+    },
+    {
+      "action": "after another restart, open the newly visible recent place",
+      "emptySearchEditor": true,
+      "observer": {
+        "placeHistoryClick": {
+          "valid": true,
+          "same": true
+        },
+        "historyCardModel": {
+          "valid": true,
+          "same": true
+        },
+        "cardDisplay": {
+          "valid": true,
+          "same": true
+        },
+        "detailsIngress": {
+          "valid": true,
+          "same": true
+        },
+        "builtDetailRequest": {
+          "valid": true,
+          "same": true,
+          "nestedValid": true,
+          "nestedSame": true,
+          "coordinateRef": true
+        },
+        "detailStart": {
+          "valid": true,
+          "same": true,
+          "nestedValid": true,
+          "nestedSame": true,
+          "coordinateRef": true
+        },
+        "detailLeg-atll": {
+          "started": true
+        },
+        "detailLeg-atlj": {
+          "started": true
+        },
+        "header": {
+          "valid": true,
+          "same": true,
+          "titleExact": true
+        },
+        "decodedDetail": {
+          "valid": true,
+          "same": true
+        }
+      },
+      "mainCardHeaderMatchedSelectedRow": true
+    },
+    {
+      "action": "after the recent-place trials, open the public Google place reference in a fresh process",
+      "observer": {
+        "cardDisplay": {
+          "valid": true,
+          "same": true
+        },
+        "detailsIngress": {
+          "valid": true,
+          "same": true
+        },
+        "referenceHeader": {
+          "valid": true,
+          "same": true,
+          "nearby": true
+        },
+        "header": {
+          "valid": true,
+          "same": true,
+          "titleExact": true
+        }
+      },
+      "mainCardHeaderMatchedPublicReference": true
+    }
+  ],
+  "interpretation": {
+    "same": "Equality of both 64-bit feature ID words against the fixed public feature",
+    "coordinateRef": "Presence of a coordinate field alongside the nested native feature ID in the detail request; coordinates were not compared for equality across the two cards.",
+    "transportLegs": "An observed start identifies an attempted native detail path; HTTP transfer was not measured.",
+    "coverage": "One genuine public ID projected onto a matching provider result on this Maps build. Native history and detail ingress were exercised. Separate tests cover synthetic ID serialization."
+  },
+  "restoration": {
+    "originalMapsApkSplitsVerified": 5,
+    "originalModuleApkSha256": "9d409dad3a0a4d342717ac07579e11923e0839ebce5398a5047ae218be12a939",
+    "mapsAppDataArchiveByteIdentical": true,
+    "moduleAppDataArchiveByteIdentical": true,
+    "privatePretestBackupRetained": true,
+    "temporaryObservationToolsRemoved": true,
+    "appsStoppedAfterFileVerification": true
+  },
+  "observedHostProcesses": 4
+}

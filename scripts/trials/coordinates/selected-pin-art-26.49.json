@@ -1,0 +1,67 @@
+{
+  "cases": [
+    {
+      "case": "unmodified host before correction on a road map",
+      "cacheToDispatchMetres": 0,
+      "expectedToDispatchMetres": 0,
+      "canonicalToDispatchMetres": 0
+    },
+    {
+      "case": "road on first activation",
+      "cacheToDispatchMetres": 0,
+      "expectedToDispatchMetres": 0,
+      "canonicalToDispatchGreaterThanMetres": 500
+    },
+    {
+      "case": "repeat draw on the same road map",
+      "cacheToDispatchMetres": 0,
+      "expectedToDispatchMetres": 0,
+      "canonicalToDispatchGreaterThanMetres": 500
+    },
+    {
+      "case": "road to satellite",
+      "cacheToDispatchMetres": 0,
+      "expectedToDispatchMetres": 0,
+      "canonicalToDispatchMetres": 0
+    },
+    {
+      "case": "satellite to road",
+      "cacheToDispatchMetres": 0,
+      "expectedToDispatchMetres": 0,
+      "canonicalToDispatchGreaterThanMetres": 500
+    },
+    {
+      "case": "explicit host anchor",
+      "cacheToDispatchMetres": 0,
+      "expectedToDispatchMetres": 0,
+      "canonicalToDispatchGreaterThanMetres": 500
+    },
+    {
+      "case": "explicit separate point with equal numbers",
+      "cacheToDispatchMetres": 0,
+      "expectedToDispatchMetres": 0,
+      "canonicalToDispatchMetres": 0
+    },
+    {
+      "case": "owned road selection restored",
+      "cacheToDispatchMetres": 0,
+      "expectedToDispatchMetres": 0,
+      "canonicalToDispatchGreaterThanMetres": 500
+    },
+    {
+      "case": "same-coordinate unowned replacement",
+      "cacheToDispatchMetres": 0,
+      "expectedToDispatchMetres": 0,
+      "canonicalToDispatchMetres": 0
+    }
+  ],
+  "nativeSelectedBuilder": "asnx.bE -> bkaa.o -> omo.g",
+  "canonicalUnchanged": true,
+  "networkRequests": 0,
+  "mapsVersionCode": 1068916962,
+  "mapsBaseSha256": "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b",
+  "moduleSha256": "feae45f36613240536a10c627086a0bbb7c33530a4b747d15a0ead76c810da8b",
+  "androidApi": 37,
+  "scope": "Actual before-hook preparation and Maps selected-pin dispatch. A fixed public test point, simulated layer state and window ownership, disabled optional visual flag, and a capturing map receiver replace the interactive activity and renderer. No account or app data accessed.",
+  "uncorrectedRoadToResultPinGreaterThanMetres": 500
+}

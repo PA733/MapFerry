@@ -1,0 +1,144 @@
+{
+  "environment": "ART",
+  "cases": [
+    {
+      "case": "search provider place",
+      "outcome": "provider",
+      "detailLookups": 1,
+      "ownershipLookups": 0
+    },
+    {
+      "case": "reopened provider place",
+      "outcome": "provider",
+      "detailLookups": 1,
+      "ownershipLookups": 0
+    },
+    {
+      "case": "public Google place",
+      "outcome": "native",
+      "detailLookups": 0,
+      "ownershipLookups": 0
+    },
+    {
+      "case": "reopened public Google place",
+      "outcome": "native",
+      "detailLookups": 0,
+      "ownershipLookups": 0
+    },
+    {
+      "case": "unissued low in same namespace",
+      "outcome": "native",
+      "detailLookups": 1,
+      "ownershipLookups": 0
+    },
+    {
+      "case": "foreign high with issued low",
+      "outcome": "native",
+      "detailLookups": 1,
+      "ownershipLookups": 0
+    },
+    {
+      "case": "only outer copy",
+      "outcome": "provider",
+      "detailLookups": 1,
+      "ownershipLookups": 0
+    },
+    {
+      "case": "only nested copy",
+      "outcome": "provider",
+      "detailLookups": 1,
+      "ownershipLookups": 0
+    },
+    {
+      "case": "zero placeholder alongside owned copy",
+      "outcome": "provider",
+      "detailLookups": 1,
+      "ownershipLookups": 0
+    },
+    {
+      "case": "owned outer and public nested",
+      "outcome": "unavailable",
+      "detailLookups": 0,
+      "ownershipLookups": 1
+    },
+    {
+      "case": "public outer and owned nested",
+      "outcome": "unavailable",
+      "detailLookups": 0,
+      "ownershipLookups": 1
+    },
+    {
+      "case": "owned plus malformed copy",
+      "outcome": "unavailable",
+      "detailLookups": 0,
+      "ownershipLookups": 1
+    },
+    {
+      "case": "public plus unissued FFF",
+      "outcome": "native",
+      "detailLookups": 0,
+      "ownershipLookups": 1
+    },
+    {
+      "case": "both FFF candidates absent",
+      "outcome": "native",
+      "detailLookups": 0,
+      "ownershipLookups": 2
+    },
+    {
+      "case": "conflict resolver unavailable",
+      "outcome": "unavailable",
+      "detailLookups": 0,
+      "ownershipLookups": 1
+    },
+    {
+      "case": "unrelated malformed copy",
+      "outcome": "native",
+      "detailLookups": 0,
+      "ownershipLookups": 0
+    },
+    {
+      "case": "foreign alias in supplier reply",
+      "outcome": "unavailable",
+      "detailLookups": 1,
+      "ownershipLookups": 0
+    },
+    {
+      "case": "cancel during conflict ownership check",
+      "outcome": "cancelled",
+      "detailLookups": 0,
+      "ownershipLookups": 1
+    },
+    {
+      "case": "provider unavailable",
+      "outcome": "unavailable",
+      "detailLookups": 1,
+      "ownershipLookups": 0
+    },
+    {
+      "case": "cancel then deliver late result",
+      "outcome": "cancelled",
+      "detailLookups": 1,
+      "ownershipLookups": 0
+    }
+  ],
+  "detailProvider": "deterministic public-place response",
+  "networkRequestsSent": 0,
+  "observedNativeRequests": {
+    "pid": 29236,
+    "allocatedPair": "0xfff1a710853b9583:0xffffffffffffffff",
+    "resolvedProvider": "AMAP",
+    "resolvedPoiId": "fixture-router-amap",
+    "fromSearchModel": {
+      "cfts.d": "0xfff1a710853b9583:0xffffffffffffffff",
+      "cfts.f.c.c": "0xfff1a710853b9583:0xffffffffffffffff"
+    },
+    "fromReopenedHistoryModel": {
+      "cfts.d": "0xfff1a710853b9583:0xffffffffffffffff",
+      "cfts.f.c.c": "0xfff1a710853b9583:0xffffffffffffffff"
+    }
+  },
+  "baseSha256": "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b",
+  "routerSourceSha256": "59ff71fe3b4529dfbad0d2f4936f3957602d6112faa720a94c41ec6dacb49d57",
+  "scope": "Fresh shell database, native search-model and serialized history-record decoding, original atlq constructor and isolated response/ownership callbacks. No Maps application process or network."
+}

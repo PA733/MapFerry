@@ -14,6 +14,7 @@ import android.os.RemoteException;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import dev.mapsbridge.core.Coordinates;
 
@@ -29,8 +30,23 @@ public final class SearchClient implements AutoCloseable {
         void onError(String query, String message, boolean needsSettings);
     }
 
+    public interface AliasListener {
+        /** A null place is an authoritative miss in the local registry. */
+        void onResolved(PlaceAliasStore.PlaceRef place);
+        void onUnavailable();
+    }
+
+    public interface DetailListener {
+        void onResult(Result place);
+        /** Only a confirmed absence of the complete pair in the local registry. */
+        void onMissing();
+        void onUnavailable();
+    }
+
     public static final class Result {
         public final String id, name, address;
+        /** Populated only when this result was issued a durable alias. */
+        public final PlaceAliasStore.Alias alias;
         /** Geographic WGS84 point, in degrees, for the native Maps place model. */
         public final double latitude, longitude;
         /** Straight-line metres from the submitted center for NEARBY hits only, otherwise NaN. */
@@ -39,16 +55,22 @@ public final class SearchClient implements AutoCloseable {
         private Result(Bundle row) {
             this(row.getString(SearchWire.ID), row.getString(SearchWire.NAME), row.getString(SearchWire.ADDRESS),
                     row.getDouble(SearchWire.LATITUDE, Double.NaN), row.getDouble(SearchWire.LONGITUDE, Double.NaN),
-                    row.getDouble(SearchWire.DISTANCE, Double.NaN));
+                    row.getDouble(SearchWire.DISTANCE, Double.NaN), SearchWire.readAlias(row));
         }
 
         public Result(String id, String name, String address, double latitude, double longitude, double distanceMeters) {
+            this(id, name, address, latitude, longitude, distanceMeters, null);
+        }
+
+        private Result(String id, String name, String address, double latitude, double longitude,
+                       double distanceMeters, PlaceAliasStore.Alias alias) {
             this.id = id;
             this.name = name;
             this.address = address;
             this.latitude = latitude;
             this.longitude = longitude;
             this.distanceMeters = distanceMeters;
+            this.alias = alias;
         }
     }
 
@@ -64,6 +86,10 @@ public final class SearchClient implements AutoCloseable {
     private Coordinates pendingCenter;
     private boolean suggesting;
     private String suggestionProvider;
+    private boolean wantAliases;
+    private Consumer<Message> aliasReply;
+    private int aliasKind;
+    private long aliasHigh, aliasLow;
     private int generation;
     private boolean closed;
 
@@ -79,7 +105,65 @@ public final class SearchClient implements AutoCloseable {
 
     /** The fix stays in Maps until the module confirms that this search can use it. */
     public void search(String query, Coordinates center) {
-        issue(query, center, false);
+        issue(query, center, false, false);
+    }
+
+    /** Request durable aliases for formal results whose full provider ID fits the search wire. */
+    public void searchWithAliases(String query, Coordinates center) {
+        issue(query, center, false, true);
+    }
+
+    /** Start and cancel on the main thread. Completion releases the binding automatically. */
+    public static Runnable resolveAlias(Context context, long high, long low, AliasListener callback) {
+        if (callback == null) throw new IllegalArgumentException("Missing alias listener");
+        return requestAlias(context, high, low, SearchWire.RESOLVE_ALIAS, msg -> {
+            if (msg == null || msg.what != SearchWire.ALIAS_RESOLUTION) {
+                callback.onUnavailable();
+                return;
+            }
+            PlaceAliasStore.PlaceRef ref;
+            try {
+                ref = SearchWire.readResolution(msg.getData());
+            } catch (IllegalArgumentException invalidReply) {
+                callback.onUnavailable();
+                return;
+            }
+            callback.onResolved(ref);
+        });
+    }
+
+    /** Call on the main thread for a user-opened history place in a confirmed mainland window. */
+    public static Runnable fetchAliasDetails(Context context, long high, long low, DetailListener callback) {
+        if (callback == null) throw new IllegalArgumentException("Missing detail listener");
+        return requestAlias(context, high, low, SearchWire.FETCH_ALIAS_DETAILS, msg -> {
+            if (msg != null && msg.what == SearchWire.ALIAS_MISSING) {
+                callback.onMissing();
+                return;
+            }
+            if (msg != null && msg.what == SearchWire.PLACE_DETAILS) {
+                Result place = new Result(msg.getData());
+                if (place.alias != null && place.alias.high == high && place.alias.low == low
+                        && SearchWire.completeId(place.id) && place.name != null && !place.name.trim().isEmpty()
+                        && place.address != null && place.latitude >= -90 && place.latitude <= 90
+                        && place.longitude >= -180 && place.longitude <= 180) {
+                    callback.onResult(place);
+                    return;
+                }
+            }
+            callback.onUnavailable();
+        });
+    }
+
+    private static Runnable requestAlias(Context context, long high, long low, int kind, Consumer<Message> reply) {
+        SearchClient client = new SearchClient(context, null);
+        client.aliasReply = reply;
+        client.aliasKind = kind;
+        client.aliasHigh = high;
+        client.aliasLow = low;
+        client.generation++;
+        // Both fields carry 64 bits verbatim; a zero in either field cannot be a local alias.
+        client.main.post(high == 0 || low == 0 ? client::connectionFailed : client::connect);
+        return client::close;
     }
 
     /** Only call for an edit in a confirmed mainland Maps window. The initial check carries no input. */
@@ -91,13 +175,14 @@ public final class SearchClient implements AutoCloseable {
             listener.onError(query, "当前位置无法使用服务商联想。", false);
             return;
         }
-        issue(query, confirmedMainlandCenter, true);
+        issue(query, confirmedMainlandCenter, true, false);
     }
 
-    private void issue(String query, Coordinates center, boolean suggestion) {
+    private void issue(String query, Coordinates center, boolean suggestion, boolean aliases) {
         if (closed) return;
         cancelPending();
         suggesting = suggestion;
+        wantAliases = aliases;
         pendingQuery = query;
         pendingCenter = center != null && center.crs == Coordinates.Crs.WGS84 && !query.trim().isEmpty()
                 ? center : null;
@@ -108,6 +193,11 @@ public final class SearchClient implements AutoCloseable {
             listener.onError(query, "关键词最多可输入 80 个字。", false);
             return;
         }
+        connect();
+    }
+
+    private void connect() {
+        if (closed) return;
         if (endpoint != null) {
             sendPending(false);
         } else if (connection == null) {
@@ -139,7 +229,23 @@ public final class SearchClient implements AutoCloseable {
             if (this != connection) return;
             main.removeCallbacks(bindingTimeout);
             endpoint = new Messenger(binder);
-            if (pendingQuery != null) sendPending(false);
+            if (aliasReply != null) {
+                // Older services ignore unknown requests. Report unavailable if they never reply.
+                main.postDelayed(bindingTimeout, aliasKind == SearchWire.FETCH_ALIAS_DETAILS ? 16_000 : 6000);
+                Message msg = Message.obtain(null, aliasKind, generation, 0);
+                msg.replyTo = replies;
+                Bundle data = new Bundle();
+                data.putLong(SearchWire.ALIAS_HIGH, aliasHigh);
+                data.putLong(SearchWire.ALIAS_LOW, aliasLow);
+                msg.setData(data);
+                try {
+                    endpoint.send(msg);
+                } catch (RemoteException unavailable) {
+                    connectionFailed();
+                }
+            } else if (pendingQuery != null) {
+                sendPending(false);
+            }
         }
 
         @Override public void onServiceDisconnected(ComponentName name) { failed(); }
@@ -164,6 +270,7 @@ public final class SearchClient implements AutoCloseable {
         Bundle data = new Bundle();
         if (kind != SearchWire.CHECK_SUGGESTIONS) data.putString(SearchWire.TEXT, pendingQuery);
         if (kind == SearchWire.SUGGEST) data.putString(SearchWire.PROVIDER, suggestionProvider);
+        if (wantAliases) data.putBoolean(SearchWire.WANT_ALIASES, true);
         data.putBoolean(SearchWire.CENTER_AVAILABLE, pendingCenter != null);
         if (sendCenter && pendingCenter != null) {
             data.putDouble(SearchWire.CENTER_LAT, pendingCenter.latitude);
@@ -179,7 +286,15 @@ public final class SearchClient implements AutoCloseable {
     }
 
     private boolean receive(Message msg) {
-        if (closed || pendingQuery == null || msg.arg1 != generation) return true;
+        if (closed || msg.arg1 != generation) return true;
+        if (aliasReply != null) {
+            Consumer<Message> callback = aliasReply;
+            aliasReply = null;
+            close();
+            callback.accept(msg);
+            return true;
+        }
+        if (pendingQuery == null) return true;
         String query = pendingQuery;
         Bundle data = msg.getData();
         if (msg.what == SearchWire.REQUEST_SUGGESTION_TEXT && suggesting && endpoint != null) {
@@ -210,6 +325,12 @@ public final class SearchClient implements AutoCloseable {
     }
 
     private void connectionFailed() {
+        if (aliasReply != null) {
+            Consumer<Message> callback = aliasReply;
+            close();
+            callback.accept(null);
+            return;
+        }
         release();
         String query = pendingQuery;
         pendingQuery = null;
@@ -233,7 +354,7 @@ public final class SearchClient implements AutoCloseable {
 
     /** Stop any previous edit immediately; the binding can be reused for the next debounced query. */
     public void cancelPending() {
-        if (endpoint != null && pendingQuery != null) {
+        if (endpoint != null && (pendingQuery != null || aliasReply != null)) {
             Message cancel = Message.obtain(null, SearchWire.CANCEL, generation, 0);
             cancel.replyTo = replies;
             try {
@@ -245,6 +366,7 @@ public final class SearchClient implements AutoCloseable {
         pendingQuery = null;
         pendingCenter = null;
         suggestionProvider = null;
+        aliasReply = null;
     }
 
     @Override public void close() {
