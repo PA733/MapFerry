@@ -24,19 +24,23 @@ final class SearchWire {
     static final int REROUTE_AMAP_DRIVING = 17;
     static final int REROUTE_BAIDU_DRIVING = 18;
     static final int PLAN_NAVIGATION = 19;
+    static final int PLAN_GUIDED_ROUTES = 20;
+    static final int REROUTE_AMAP_NON_DRIVING = 21;
+    static final int REROUTE_BAIDU_NON_DRIVING = 22;
 
     static boolean isRouteRequest(int kind) {
-        return kind == PLAN_ROUTE || kind == PLAN_NAVIGATION || rerouteProvider(kind) != null;
+        return kind == PLAN_ROUTE || kind == PLAN_NAVIGATION || kind == PLAN_GUIDED_ROUTES || rerouteProvider(kind) != null;
     }
 
     static Provider rerouteProvider(int kind) {
         return switch (kind) {
-            case REROUTE_AMAP_DRIVING -> Provider.AMAP;
-            case REROUTE_BAIDU_DRIVING -> Provider.BAIDU;
+            case REROUTE_AMAP_DRIVING, REROUTE_AMAP_NON_DRIVING -> Provider.AMAP;
+            case REROUTE_BAIDU_DRIVING, REROUTE_BAIDU_NON_DRIVING -> Provider.BAIDU;
             default -> null;
         };
     }
     static final String ROUTE_MODES = "routeModes";
+    static final String NAVIGATION_MODES = "navigationModes";
     static final String ROUTE_ENDPOINTS = "wgs84RouteEndpoints";
     static final String MAX_ROUTE_FORMAT = "maxRouteFormat";
     static final String ROUTES = "routesV1";
@@ -45,6 +49,7 @@ final class SearchWire {
     static final String MANEUVER_ROUTES = "routesV4";
     static final String ARRIVAL_ROUTES = "routesV5";
     static final String PROVIDER_ARRIVAL_ROUTES = "routesV6";
+    static final String GUIDED_ROUTES = "routesV7";
     static final int ROUTE_TIMEOUT_MS = 30_000;
     static final String MODULE = "cn.mapsbridge";
     static final String SERVICE = "cn.mapsbridge.ipc.SearchService";

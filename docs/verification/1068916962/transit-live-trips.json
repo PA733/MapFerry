@@ -1,0 +1,52 @@
+{
+  "host": "Google Maps 26.49, versionCode 1068916962, Pixel 11 Pro XL",
+  "method": "An independent ART process decoded the module's actual GetDirections response, created the host's yij from a MY_LOCATION origin and an explicit destination, and fed the host's own yzq.aC translation to the installed ARM64 LiveTripsGuiderJni. The location replay and host xun.m clock controls run outside the foreground Maps app.",
+  "eligibility": {
+    "nativePredicate": "xun.m(yij)",
+    "freshLeaveNowEstimate": true,
+    "sameTripPreviewWithoutEstimate": false,
+    "sameTripWithExpiredEstimate": false
+  },
+  "nativeStartControls": {
+    "eligibleTripWithNoVehicleTokenValueOrRealtimeFeed": true,
+    "removeEstimatedItineraryDeparture": false,
+    "removeEstimatedItineraryArrival": false,
+    "removeVehicleType": false,
+    "removeExplicitlyEmptyVehicleTokenField": false,
+    "omitRealtimeStatusMessage": true,
+    "removeRideDuration": false
+  },
+  "boardingClock": {
+    "regularBuildControl": "After Now, the boarding row displayed 16:50 for an AMap boarding around 00:50 and 17:02 for Baidu around 01:02. The destination and footer times were local. The device timezone was Asia/Shanghai.",
+    "hostPath": "Without provider stop timestamps, aenh.V/az builds the boarding time component from the whole-trip projected departure; yul computes its ZoneId with yzq.O. With the IANA zone and offset both missing this resolver returns UTC.",
+    "fix": "Both whole-itinerary ccbs messages carry the original epoch in field 1 and Asia/Shanghai in field 2. No stop departure, schedule or realtime timestamp is generated.",
+    "artControl": "The actual boarding factory produced UTC for all three checked ride headers without the new field, and Asia/Shanghai for all three with it. The collected epoch seconds were identical in both runs. The resulting three boarding templates were passed through yzq.O, zhe.a and axpr.c in the installed host, with a fixed observed instant and a local 24-hour test preference. At 2024-01-01T17:02:00Z each missing-zone control displayed 17:02, and each corrected header displayed 01:02 on the following day in China."
+  },
+  "mixedAlternatives": {
+    "actualResponse": "01:29 Guangzhou public sample: off-hours Line 5, in-service Night 79, off-hours Metro Line 2. The original Directions response retains all three.",
+    "hostFailure": "The three yij models from the same decoded response were passed to yiq.h, yzq.aC and ARM64 nativeStartGuiding. Selecting Night 79 at index 1 returned false. Moving it to index 0 with both preview siblings still present also returned false. Night 79 alone returned true.",
+    "correction": "Only the owned Live Trips session receives runnable candidates. The identical selected yij starts at compacted session index 0. An inactive option, another response or an unissued selected trip cannot be promoted. Eligible Baidu alternatives stay in their original order and all three selections remain valid."
+  },
+  "progress": {
+    "manualStart": "The actual native action used by xuk.j -> yat.f is nativeForceStartSession. Subsequent raw-location frames used reported speed, bearing, accuracy, and trusted-fix state. Group indices come from the engine's chdi; matched maneuvers come from its chck.",
+    "singleRide": {"groups":[0,1,2],"modeSequence":["walk","bus","walk"],"matchedManeuvers":[0,1,2,3,4,5],"endedMetersFromPathEnd":5},
+    "transfer": {"groups":[0,1,2,3,4],"modeSequence":["walk","bus","walk","metro","walk"],"matchedManeuvers":[0,1,2,3,4,5,6,7,8,9],"endedMetersFromPathEnd":5},
+    "intermediateStops": "The installed zhi.o(chdh) stop progress calculation reached the reported intermediate station on both rides in the fixed transfer example (indices 0 then 1 in each ride). The recorded public plans also yielded station indices: the three-group AMap night bus reached 0/1/2/3, and the first Baidu night bus reached 0/1/2/3. These are the tracking model updates, not observed notifications.",
+    "finalWalkRegression": "Omitting each walking group's final geometry index caused the three-group control to end at its bus stop with the final 222 m walk still ahead. With the source walk endpoint encoded, the engine ended near the end of that walk."
+  },
+  "onlineRerouteContract": {
+    "environment": "Independent Pixel ART process. Fixed AMap and Baidu transit fixtures. No network RPC or foreground off-route session was used for this check.",
+    "sender": "Maps 26.49 Live Trips serializes the new public position and existing destination through yao.r. An actual xsj-wrapped yam callback of kind 1 owns the REROUTE_AND_ALTERNATES_FROM_NEW_LOCATION request. The current tracker, service, transport, selected model and issued transit trip are checked together.",
+    "wire": {"mode":3,"detail":4,"contextField2":21,"rerouteReason":5,"refreshReason":7,"waypoints":2,"myLocationResolvedFromPacketFix":true},
+    "receiver": "Both providers' fixture alternatives were encoded by the production reroute writer. The actual yam.qX callback published a candidate through yao.s and yal.apply. Its selected trip retained the complete issued ID and the new position approximately 80 m from the original origin. In an active LiveTripsGuiderJni session nativeOnTripsUpdated returned true for each replacement.",
+    "rejected": ["normal trip update", "foreign transport or absent tracker", "duplicate claim", "concurrent request while the host service still has an active task", "completed callback whose service slot was cleared", "mismatched endpoints", "stopped tracker", "settings invalidated or navigation no longer authorized"]
+  },
+  "publicProviderResponses": {
+    "route": "Fixed Guangzhou public landmarks, Canton Tower to Tianhe Sports Center, explicit local departure samples",
+    "amap": {"returned":3,"eligible":2,"groupsVisited":[[0,1,2,3],[0,1,2]],"endedMetersFromPathEnd":[9,62],"previewOnly":"The remaining itinerary included a service flagged out of hours."},
+    "baidu": {"returned":3,"eligible":3,"groupsVisited":[[0,1,2],[0,1,2],[0,1,2]],"endedMetersFromPathEnd":[55,17,55]},
+    "result":"Each eligible itinerary generated the native session-end event while replaying its last travel group. The recorded distances are to the provider's path endpoint."
+  },
+  "scope": "These are native eligibility, location-tracking and session events. Screen text, notification delivery and actual vehicle operations require separate observations. No Google live vehicle ID, stop timetable or vehicle movement feed was supplied.",
+  "reproduce": "python3 scripts/trials/routes/test_route_ipc.py --serial SERIAL --transit-navigation [--transit-samples PUBLIC_AMAP_JSON PUBLIC_BAIDU_JSON]"
+}

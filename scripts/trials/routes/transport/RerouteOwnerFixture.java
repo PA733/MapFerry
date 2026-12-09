@@ -77,10 +77,12 @@ public final class RerouteOwnerFixture {
     private final RerouteOwner owner;
     private final String prefix;
     private final Provider source;
+    private final RoutePlan.Mode mode;
 
-    private RerouteOwnerFixture(Provider source) throws ReflectiveOperationException {
+    private RerouteOwnerFixture(Provider source, RoutePlan.Mode mode) throws ReflectiveOperationException {
         this.source = source;
-        Field marker = NativeRouteResponse.class.getDeclaredField("DRIVE_ID_PREFIX");
+        this.mode = mode;
+        Field marker = NativeRouteResponse.class.getDeclaredField(mode == RoutePlan.Mode.DRIVING ? "DRIVE_ID_PREFIX" : "WALK_ID_PREFIX");
         marker.setAccessible(true);
         prefix = (String) marker.get(null);
         controller.D.model = new Model(issuedId("selected-2"));
@@ -139,14 +141,18 @@ public final class RerouteOwnerFixture {
         Packet packet = dispatch(task, true);
         check(owner.take(new Object()) == null);
         RerouteOwner.Ticket result = owner.take(packet.a);
-        check(result != null && result.provider() == source && result.isCurrent() && owner.take(packet.a) == null);
+        check(result != null && result.provider() == source && result.mode() == mode && result.isCurrent() && owner.take(packet.a) == null);
         check(result.origin().latitude == task.G.q.a && result.destination().longitude == task.q.goal.b);
         return result;
     }
 
     public static void main(String[] args) throws Exception {
         System.setProperty("mapsbridge.rerouteTrial", "true");
-        for (Provider source : List.of(Provider.AMAP, Provider.BAIDU)) verifySource(new RerouteOwnerFixture(source));
+        for (Provider source : List.of(Provider.AMAP, Provider.BAIDU)) {
+            for (RoutePlan.Mode mode : List.of(RoutePlan.Mode.DRIVING, RoutePlan.Mode.WALKING)) {
+                verifySource(new RerouteOwnerFixture(source, mode));
+            }
+        }
         System.out.println("OK reroute-owner");
     }
 
@@ -238,8 +244,8 @@ public final class RerouteOwnerFixture {
     private void verifyGeometryAndProgress(Model initial) throws ReflectiveOperationException {
         Coordinates a = Coordinates.wgs84(23.109, 113.320);
         Coordinates b = Coordinates.wgs84(23.112, 113.324);
-        RoutePlan.Step road = new RoutePlan.Step(RoutePlan.Mode.DRIVING, "路线", List.of(a.toGcj02(), b.toGcj02()), 150);
-        RoutePlan plan = new RoutePlan(source, RoutePlan.Mode.DRIVING, 150, 15, List.of(road));
+        RoutePlan.Step road = new RoutePlan.Step(mode, "路线", List.of(a.toGcj02(), b.toGcj02()), 150);
+        RoutePlan plan = new RoutePlan(source, mode, 150, 15, List.of(road));
         String id = issuedId("new");
         Provider other = source == Provider.AMAP ? Provider.BAIDU : Provider.AMAP;
         String otherId = prefix + other.name() + "/guidance/nav-trial/new";
@@ -254,6 +260,22 @@ public final class RerouteOwnerFixture {
             controller.D.model = candidate;
             hook("actual-route", controller.D, null, () -> candidate);
             check(((WeakReference<?>) adopted.get(invalid)).get() == null);
+            controller.D.model = initial;
+        }
+        RoutePlan.Mode otherMode = mode == RoutePlan.Mode.WALKING ? RoutePlan.Mode.DRIVING : RoutePlan.Mode.WALKING;
+        Field otherPrefix = NativeRouteResponse.class.getDeclaredField(otherMode == RoutePlan.Mode.DRIVING ? "DRIVE_ID_PREFIX" : "WALK_ID_PREFIX");
+        otherPrefix.setAccessible(true);
+        String otherModeId = otherPrefix.get(null) + source.name() + "/guidance/nav-trial/new";
+        var otherRoad = new RoutePlan.Step(otherMode, "路线", road.geometry, 150);
+        var otherModePlan = new RoutePlan(source, otherMode, 150, 15, List.of(otherRoad));
+        for (String candidateId : List.of(id, otherModeId)) {
+            RerouteOwner.Ticket wrongMode = fresh(new Task(initial, Reason.REROUTE));
+            wrongMode.issued(candidateId, candidateId.equals(id) ? otherModePlan : plan);
+            Model candidate = new Model(candidateId);
+            candidate.k = new Shape(List.of(new Point(a.latitude, a.longitude), new Point(b.latitude, b.longitude)));
+            controller.D.model = candidate;
+            hook("actual-route", controller.D, null, () -> candidate);
+            check(((WeakReference<?>) adopted.get(wrongMode)).get() == null);
             controller.D.model = initial;
         }
         RerouteOwner.Ticket ticket = fresh(new Task(initial, Reason.REROUTE));

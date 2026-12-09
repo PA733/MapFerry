@@ -13,10 +13,21 @@ import dev.mapsbridge.core.RoutePlan;
 final class NativeRouteTrip {
     private NativeRouteTrip() {}
 
+    interface Guidance {
+        void write(Wire maneuver, int index);
+    }
+
+    static Guidance roadGuidance(RoutePlan plan) {
+        return plan.mode == RoutePlan.Mode.WALKING ? NativeWalkGuidance.from(plan) : NativeDriveGuidance.from(plan);
+    }
+
     static Wire build(RoutePlan plan, int[] starts, int[] ends, int shapeIndex, NativeRouteColors colors,
-                      NativeDriveGuidance guidance) {
+                      Guidance guidance, boolean transitGuidance) {
         Wire summary = summary(plan.mode);
-        if (plan.mode == RoutePlan.Mode.TRANSIT) NativeRouteTransit.writeSummary(summary, plan, colors);
+        if (plan.mode == RoutePlan.Mode.TRANSIT) {
+            NativeRouteTransit.writeSummary(summary, plan, colors);
+            if (transitGuidance) NativeRouteTransit.writeGuidanceSummary(summary, plan);
+        }
         MeasureFormat format = formatter();
         summary.message(3, distance(plan.distanceMeters, format));
         summary.message(4, duration(plan.durationSeconds, format));
@@ -45,15 +56,24 @@ final class NativeRouteTrip {
                     groupMeters += meters;
                     if (member.durationContributionSeconds < 0) completeDuration = false;
                     else groupSeconds += member.durationContributionSeconds;
-                    group.message(2, maneuver(member, starts[i], i == 0, meters, format));
+                    group.message(2, maneuver(member, starts[i], i == 0, meters, format, member.mode == RoutePlan.Mode.TRANSIT
+                            ? NativeRouteTransit.instruction(member) : member.instruction, false));
                 }
                 groupSummary.message(3, distance(Math.toIntExact(groupMeters), format));
+                if (transitGuidance && step.mode == RoutePlan.Mode.WALKING) {
+                    // Live Trips needs the end of the walk as well as the start of each
+                    // walking instruction. This includes the final walk after alighting.
+                    Wire arrival = new Wire();
+                    arrival.integer(7, 30);
+                    arrival.integer(16, ends[end - 1]);
+                    group.message(2, arrival);
+                }
                 // zia.a reads the walking distance and duration from the same group.
                 if (completeDuration && groupSeconds <= Integer.MAX_VALUE) {
                     groupSummary.message(4, duration((int) groupSeconds, format));
                 }
                 group.message(1, groupSummary);
-                if (step.mode == RoutePlan.Mode.TRANSIT) NativeRouteTransit.write(group, step, colors.rgb(step));
+                if (step.mode == RoutePlan.Mode.TRANSIT) NativeRouteTransit.write(group, step, colors.rgb(step), transitGuidance);
                 leg.message(2, group);
                 first = end;
             }
@@ -66,8 +86,13 @@ final class NativeRouteTrip {
                 RoutePlan.Step step = plan.steps.get(i);
                 // AMap reports a turn at the end of the preceding road. Separate
                 // carriageways can have distinct vertices on either side of the junction.
-                int vertex = i > 0 && step.turn != RoutePlan.Turn.UNKNOWN ? ends[i - 1] : starts[i];
-                Wire roadStep = maneuver(step, vertex, i == 0, step.displayDistanceMeters(), format);
+                int vertex = plan.mode == RoutePlan.Mode.DRIVING && i > 0 && step.turn != RoutePlan.Turn.UNKNOWN
+                        ? ends[i - 1] : starts[i];
+                // The native walking banner describes the turn at the junction ahead. Provider
+                // preview text can instead end with the turn after this entire next road.
+                String instruction = guidance != null && plan.mode == RoutePlan.Mode.WALKING
+                        ? step.enteringInstruction : step.instruction;
+                Wire roadStep = maneuver(step, vertex, i == 0, step.displayDistanceMeters(), format, instruction, guidance != null);
                 if (guidance != null) guidance.write(roadStep, i);
                 group.message(2, roadStep);
             }
@@ -112,14 +137,14 @@ final class NativeRouteTrip {
         };
     }
 
-    private static Wire maneuver(RoutePlan.Step step, int vertex, boolean depart, int meters, MeasureFormat format) {
+    private static Wire maneuver(RoutePlan.Step step, int vertex, boolean depart, int meters,
+                                 MeasureFormat format, String instruction, boolean guidedRoad) {
         Wire summary = summary(step.mode);
         // yib.d carries this maneuver's forward distance onto the next step shown in Maps.
         summary.message(3, distance(meters, format));
-        if (step.mode == RoutePlan.Mode.DRIVING && step.durationSeconds >= 0) {
+        if ((step.mode == RoutePlan.Mode.DRIVING || guidedRoad) && step.durationSeconds >= 0) {
             summary.message(4, duration(step.durationSeconds, format));
         }
-        String instruction = step.mode == RoutePlan.Mode.TRANSIT ? NativeRouteTransit.instruction(step) : step.instruction;
         if (!instruction.isEmpty()) {
             Wire text = new Wire();
             text.text(1, instruction);
@@ -160,6 +185,14 @@ final class NativeRouteTrip {
         maneuver.integer(7, kind);
         maneuver.integer(8, turn);
         maneuver.integer(9, side);
+    }
+
+    static void writeActionCue(Wire maneuver, String speech, int rangeEndMeters) {
+        Wire cue = new Wire();
+        cue.integer(1, 1); // cjox: ACT
+        cue.integer(2, rangeEndMeters << 1); // Nonnegative sint32, metres
+        cue.text(6, speech);
+        maneuver.message(15, cue);
     }
 
     private static Wire distance(int meters, MeasureFormat format) {

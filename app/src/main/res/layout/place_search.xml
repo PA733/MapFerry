@@ -71,6 +71,26 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/driving_navigation_help" />
+        <Switch
+            android:id="@+id/walking_navigation"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:saveEnabled="false"
+            android:text="@string/walking_navigation" />
+        <Switch
+            android:id="@+id/transit_navigation"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:saveEnabled="false"
+            android:text="@string/transit_navigation" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/navigation_location_help" />
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

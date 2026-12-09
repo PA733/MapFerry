@@ -26,22 +26,7 @@ final class TransitSeparatorFixture {
 
         // Views require a real Android theme. Use Maps' installed resources in the shell
         // process; constructing the offscreen view doesn't start a Maps Activity.
-        if (android.os.Build.VERSION.SDK_INT >= 35) {
-            Class<?> memory = Class.forName("com.android.internal.os.ApplicationSharedMemory");
-            if (memory.getField("sInstance").get(null) == null) {
-                memory.getMethod("setInstance", memory).invoke(null, memory.getMethod("create").invoke(null));
-            }
-        }
-        Class<?> activityThread = Class.forName("android.app.ActivityThread");
-        Object thread = activityThread.getMethod("currentActivityThread").invoke(null);
-        if (thread == null) thread = activityThread.getMethod("systemMain").invoke(null);
-        Context system = (Context) activityThread.getMethod("getSystemContext").invoke(thread);
-        Context ui;
-        try {
-            ui = system.createPackageContext("com.google.android.apps.maps", 0);
-        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
-            throw new AssertionError(e);
-        }
+        Context ui = mapsContext();
         Class<?> type = host.loadClass("zwt");
         ViewGroup row = (ViewGroup) type.getConstructor(Context.class).newInstance(ui);
         row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -64,6 +49,24 @@ final class TransitSeparatorFixture {
         }
         if (rightmostInk(pixels, row.getChildAt(2).getRight(), width, height / 2) >= 0)
             throw new AssertionError("Unexpected divider after the last transit group");
+    }
+
+    static Context mapsContext() throws ReflectiveOperationException {
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            Class<?> memory = Class.forName("com.android.internal.os.ApplicationSharedMemory");
+            if (memory.getField("sInstance").get(null) == null) {
+                memory.getMethod("setInstance", memory).invoke(null, memory.getMethod("create").invoke(null));
+            }
+        }
+        Class<?> activityThread = Class.forName("android.app.ActivityThread");
+        Object thread = activityThread.getMethod("currentActivityThread").invoke(null);
+        if (thread == null) thread = activityThread.getMethod("systemMain").invoke(null);
+        Context system = (Context) activityThread.getMethod("getSystemContext").invoke(thread);
+        try {
+            return system.createPackageContext("com.google.android.apps.maps", 0);
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            throw new AssertionError(e);
+        }
     }
 
     private static int rightmostInk(Bitmap pixels, int left, int right, int y) {

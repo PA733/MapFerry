@@ -112,13 +112,21 @@ public final class RouteRequestFixture {
     }
 
     private static byte[] rerouteBody(int purpose, int detail, byte[] extraOptions, boolean via, int reason) {
+        return rerouteBody(purpose, detail, extraOptions, via, reason, 0);
+    }
+
+    private static byte[] rerouteBody(int purpose, int detail, byte[] extraOptions, boolean via, int reason, int mode) {
         return message(1, message(34, integer(1, 11), integer(2, purpose)), integer(5, detail), message(19, integer(1, reason)),
-                message(6, message(17, integer(1, 0)), extraOptions),
+                message(6, message(17, integer(1, mode)), extraOptions),
                 message(1, integer(5, 0), integer(6, 4)),
                 via ? message(1, BEIJING_STATION) : EMPTY, message(1, TIANANMEN));
     }
 
     static byte[] sampleReroute() { return sampleReroute(4, 4, EMPTY, false); }
+
+    static byte[] sampleReroute(RoutePlan.Mode mode) {
+        return concat(rerouteBody(4, 4, EMPTY, false, 5, NativeRouteTrip.travelMode(mode)), recordedFix(REROUTE_FIX));
+    }
 
     private static void check(boolean condition) {
         if (!condition) throw new AssertionError();
@@ -140,6 +148,17 @@ public final class RouteRequestFixture {
         NativeRouteRequest recalculation = NativeRouteRequest.parseReroute(reroute, REROUTE_FIX, REROUTE_DESTINATION);
         check(recalculation != null && !recalculation.needsCurrentLocation()
                 && recalculation.selectedMode() == RoutePlan.Mode.DRIVING);
+        byte[] walk = sampleReroute(RoutePlan.Mode.WALKING);
+        NativeRouteRequest pedestrian = NativeRouteRequest.parseReroute(walk, REROUTE_FIX, REROUTE_DESTINATION,
+                RoutePlan.Mode.WALKING, ignored -> {});
+        check(pedestrian != null && pedestrian.selectedMode() == RoutePlan.Mode.WALKING);
+        check(NativeRouteRequest.parseReroute(walk, REROUTE_FIX, REROUTE_DESTINATION) == null);
+        check(NativeRouteRequest.parseReroute(sampleReroute(RoutePlan.Mode.TRANSIT), REROUTE_FIX, REROUTE_DESTINATION,
+                RoutePlan.Mode.TRANSIT, ignored -> {}) == null); // Live Trips uses a different flow.
+        byte[] accessible = concat(rerouteBody(4, 4, message(68, integer(1, 1)), false, 5, 2), recordedFix(REROUTE_FIX));
+        check(NativeRouteRequest.parseReroute(accessible, REROUTE_FIX, REROUTE_DESTINATION,
+                RoutePlan.Mode.WALKING, ignored -> {}) == null);
+        check(NativeRouteRequest.parseReroute(reroute, REROUTE_FIX, REROUTE_DESTINATION, RoutePlan.Mode.WALKING, ignored -> {}) == null);
         for (byte[] unrelated : new byte[][]{sampleRequest(2, 0), sampleReroute(23, 4, EMPTY, false),
                 concat(rerouteBody(4, 4, EMPTY, false, 1), recordedFix(REROUTE_FIX)),
                 rerouteBody(4, 4, EMPTY, false),
@@ -171,6 +190,11 @@ public final class RouteRequestFixture {
         for (byte[] options : new byte[][] {message(2, integer(1, 1)), message(2, integer(2, 1)),
                 integer(7, 1), message(23, integer(3, 12345))}) reject(2, 0, BEIJING_STATION, options, EMPTY);
         reject(2, 3, BEIJING_STATION, message(1, integer(3, 12345)), EMPTY);
+        // The provider ETA is for immediate departure. Explicit depart/arrive times stay with Maps.
+        for (int timeChoice : new int[]{1, 2}) {
+            reject(2, 3, BEIJING_STATION, message(23, integer(1, timeChoice)), EMPTY);
+        }
+        reject(2, 3, BEIJING_STATION, message(23, integer(3, 12345)), EMPTY);
         byte[] firstTransitOption = message(14, integer(1, 2));
         byte[] secondTransitOption = message(14, integer(1, 1));
         check(NativeRouteRequest.parse(request(2, 3, BEIJING_STATION, TIANANMEN,

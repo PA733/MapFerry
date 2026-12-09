@@ -57,6 +57,8 @@ public final class SearchActivity extends Activity {
     private Switch providerSuggestions;
     private Switch providerRoutes;
     private Switch drivingNavigation;
+    private Switch walkingNavigation;
+    private Switch transitNavigation;
     private CheckBox alignPinToImagery;
     private LinearLayout results;
     private SearchSession session;
@@ -97,6 +99,8 @@ public final class SearchActivity extends Activity {
         providerSuggestions = findViewById(R.id.provider_suggestions);
         providerRoutes = findViewById(R.id.provider_routes);
         drivingNavigation = findViewById(R.id.driving_navigation);
+        walkingNavigation = findViewById(R.id.walking_navigation);
+        transitNavigation = findViewById(R.id.transit_navigation);
         alignPinToImagery = findViewById(R.id.align_pin_to_imagery);
         results = findViewById(R.id.search_results);
 
@@ -168,15 +172,16 @@ public final class SearchActivity extends Activity {
         showPreference(providerSuggestions, SearchSettings.Preference.SUGGESTIONS);
         showPreference(providerRoutes, SearchSettings.Preference.ROUTES);
         showPreference(drivingNavigation, SearchSettings.Preference.NAVIGATION);
-        drivingNavigation.setEnabled(session.savingPreference == null && providerRoutes.isChecked()
-                && session.defaultProvider != null);
+        showPreference(walkingNavigation, SearchSettings.Preference.WALKING_NAVIGATION);
+        showPreference(transitNavigation, SearchSettings.Preference.TRANSIT_NAVIGATION);
     }
 
     private void showPreference(Switch toggle, SearchSettings.Preference preference) {
         toggle.setOnCheckedChangeListener(null);
         toggle.setChecked(session.savingPreference == preference
                 ? session.requestedValue : session.settings.isEnabled(preference));
-        toggle.setEnabled(session.savingPreference == null);
+        boolean available = preference.mode == null || providerRoutes.isChecked() && session.defaultProvider != null;
+        toggle.setEnabled(available && session.savingPreference == null);
         toggle.setOnCheckedChangeListener((button, enabled) -> session.savePreference(preference, enabled));
     }
 
@@ -388,10 +393,7 @@ public final class SearchActivity extends Activity {
         void savePreference(SearchSettings.Preference preference, boolean enabled) {
             savingPreference = preference;
             requestedValue = enabled;
-            screen.preferNearby.setEnabled(false);
-            screen.providerSuggestions.setEnabled(false);
-            screen.providerRoutes.setEnabled(false);
-            screen.drivingNavigation.setEnabled(false);
+            screen.showPreferences();
             preferenceWrites.execute(() -> {
                 try {
                     settings.setEnabled(preference, enabled);

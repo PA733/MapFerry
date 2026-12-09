@@ -26,7 +26,7 @@ final class TransferSegmentsFixture {
                 walk(5, -1));
         RoutePlan plan = new RoutePlan(Provider.AMAP, RoutePlan.Mode.TRANSIT, 2400, 1260, steps);
         byte[] bytes = NativeRouteTrip.build(plan, new int[]{0, 1, 2, 3, 4, 5}, new int[]{1, 2, 3, 4, 5, 6},
-                0, new NativeRouteColors(List.of(plan)), null).toByteArray();
+                0, new NativeRouteColors(List.of(plan)), null, false).toByteArray();
         Class<?> type = host.loadClass("cjty"), message = host.loadClass("cnrh");
         Object proto = message.getMethod("parseFrom", message, byte[].class)
                 .invoke(null, type.getField("a").get(null), bytes);
@@ -80,7 +80,7 @@ final class TransferSegmentsFixture {
         for (int secondsKnown : new int[]{300, -1}) {
             RoutePlan.Step unknownCount = ride(6, "示例线路", RoutePlan.Vehicle.BUS, "", -1, secondsKnown, List.of());
             NativePlaceResponse.Wire encoded = new NativePlaceResponse.Wire();
-            NativeRouteTransit.write(encoded, unknownCount, 0x103450);
+            NativeRouteTransit.write(encoded, unknownCount, 0x103450, false);
             Class<?> groupType = host.loadClass("cjrz");
             Object group = message.getMethod("parseFrom", message, byte[].class)
                     .invoke(null, groupType.getField("a").get(null), encoded.toByteArray());

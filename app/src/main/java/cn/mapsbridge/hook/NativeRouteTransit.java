@@ -10,6 +10,33 @@ final class NativeRouteTransit {
     // Identifies just our count-only groups in the details formatter, including copies made by Maps.
     static final String COUNT_ONLY_PREFIX = "mapsbridge-count-" + java.util.UUID.randomUUID() + "/";
 
+    static boolean canGuide(RoutePlan plan) {
+        if (plan.mode != RoutePlan.Mode.TRANSIT || plan.estimatedArrivalEpochSeconds <= 0) return false;
+        boolean hasRide = false;
+        for (RoutePlan.Step step : plan.steps) {
+            if (step.mode == RoutePlan.Mode.WALKING) continue;
+            if (step.mode != RoutePlan.Mode.TRANSIT || step.departureStop.isEmpty()
+                    || step.arrivalStop.isEmpty() || step.lineName.isEmpty() || step.durationSeconds < 0) return false;
+            hasRide = true;
+        }
+        return hasRide;
+    }
+
+    /** xun.m gates Live Trips using the itinerary ETA. It is independent of boarding times. */
+    static void writeGuidanceSummary(Wire summary, RoutePlan plan) {
+        Wire times = new Wire();
+        times.message(5, localTime(plan.estimatedArrivalEpochSeconds - plan.durationSeconds));
+        times.message(6, localTime(plan.estimatedArrivalEpochSeconds));
+        summary.message(6, times);
+    }
+
+    private static Wire localTime(long epochSeconds) {
+        Wire time = new Wire();
+        time.integer64(1, epochSeconds);
+        time.text(2, "Asia/Shanghai"); // ccbs.d: route timezone used by native formatters
+        return time;
+    }
+
     /** The transit alternatives card reads its line chips from the trip summary, independently of its legs. */
     static void writeSummary(Wire summary, RoutePlan plan, NativeRouteColors colors) {
         boolean hasGroup = false;
@@ -31,12 +58,25 @@ final class NativeRouteTransit {
         }
     }
 
-    static void write(Wire group, RoutePlan.Step step, int rgb) {
+    static void write(Wire group, RoutePlan.Step step, int rgb, boolean guidance) {
         if ((step.stopCount >= 0 && step.stopCount != step.viaStops.size() + 1)
                 || (step.stopCount < 0 && step.viaStops.isEmpty())) {
             group.text(5, COUNT_ONLY_PREFIX + java.util.UUID.randomUUID());
         }
         Wire vehicle = new Wire();
+        if (guidance) {
+            // With no real-time status message, Maps sets has_realtime=false in Live Trips.
+            vehicle.integer(7, switch (step.vehicle) {
+                case BUS -> 2;
+                case METRO -> 273;
+                case TRAM -> 274;
+                case TRAIN -> 1;
+                case FERRY -> 3;
+                case PLANE -> 5;
+                case UNKNOWN -> 0;
+            });
+            vehicle.text(15, ""); // no Google vehicle/run tracking token
+        }
         vehicle.text(4, NativeRouteColors.hex(rgb)); // cjtj.g: line and stop marker colour
         Wire icon = NativeTransitIcons.component(step);
         if (icon != null) vehicle.message(23, icon);

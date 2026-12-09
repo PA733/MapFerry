@@ -99,21 +99,25 @@ final class NativeDrivingReplayFixture {
         if (!Boolean.TRUE.equals(field(model, "Q"))) throw new AssertionError("Non-navigable model");
         List<Coordinates> line = checkedShape(host, model, plan);
         Coordinates start = line.get(0), end = line.get(line.size() - 1);
+        boolean walking = plan.mode == RoutePlan.Mode.WALKING;
+        double speedMps = walking ? 1.4 : 8.0;
+        int sampleMeters = walking ? 3 : 12;
         long durationMs = 150_000; // Two 60-second holds, the first fix and spare time.
         for (int i = 1; i < line.size(); i++) {
             double length = line.get(i - 1).distanceMetersTo(line.get(i));
-            int pieces = (int) Math.ceil(length / 12.0);
-            durationMs += pieces * sampleInterval(length, pieces);
+            int pieces = (int) Math.ceil(length / sampleMeters);
+            durationMs += pieces * sampleInterval(length, pieces, speedMps);
         }
         Replay replay = new Replay(host, model, start, true, durationMs);
         try {
+            double distanceWalked = 0, firstCompleteAt = Double.NaN;
             float heading = bearing(start, line.get(1));
             replay.sample(start, 0, heading, false);
             for (int i = 1; i < line.size(); i++) {
                 Coordinates a = line.get(i - 1), b = line.get(i);
                 double length = a.distanceMetersTo(b);
-                int pieces = (int) Math.ceil(length / 12.0);
-                int intervalMs = sampleInterval(length, pieces);
+                int pieces = (int) Math.ceil(length / sampleMeters);
+                int intervalMs = sampleInterval(length, pieces, speedMps);
                 float speed = (float) (length * 1000 / (intervalMs * (double) pieces));
                 heading = bearing(a, b);
                 for (int part = 1; part <= pieces; part++) {
@@ -121,6 +125,8 @@ final class NativeDrivingReplayFixture {
                     Coordinates point = Coordinates.wgs84(a.latitude + (b.latitude - a.latitude) * f,
                             a.longitude + (b.longitude - a.longitude) * f);
                     replay.sample(point, speed, heading, false, intervalMs);
+                    distanceWalked += length / pieces;
+                    if (replay.completed && Double.isNaN(firstCompleteAt)) firstCompleteAt = distanceWalked;
                 }
             }
             long metersAtEnd = Math.round(replay.remaining);
@@ -132,7 +138,7 @@ final class NativeDrivingReplayFixture {
             // stationary control, never inserting a made-up road into the provider's polyline.
             for (int i = 0; i < 20; i++) replay.sample(requestedGoal, 0, heading, false);
             ProviderDriveResult result = new ProviderDriveResult(onShapeSteps, metersAtEnd, completeAtEnd,
-                    completeAfterRoadHold, replay.completed, line.size());
+                    completeAfterRoadHold, replay.completed, line.size(), firstCompleteAt);
             System.out.println("provider=" + plan.provider + " planMeters=" + plan.distanceMeters
                     + " shapeVertices=" + line.size() + " shapeMatches=true steps=" + result.steps
                     + " metersAtEnd=" + metersAtEnd + " firstCompletionRemaining=" + replay.remainingAtFirstCompletion
@@ -156,8 +162,41 @@ final class NativeDrivingReplayFixture {
         }
     }
 
-    private static int sampleInterval(double length, int pieces) {
-        return Math.max(250, (int) Math.round(1000 * length / (8.0 * pieces)));
+    static void verifyWalkingDetour(ClassLoader host, Object model, RoutePlan plan) throws Exception {
+        List<Coordinates> line = checkedShape(host, model, plan);
+        Coordinates start = line.get(0), corner = line.get(1);
+        Coordinates midpoint = Coordinates.wgs84((start.latitude + corner.latitude) / 2,
+                (start.longitude + corner.longitude) / 2);
+        Coordinates away = Coordinates.wgs84(midpoint.latitude - 0.0015, midpoint.longitude);
+        Replay replay = new Replay(host, model, start, true, 600_000);
+        try {
+            replay.sample(start, 0f, bearing(start, corner), false);
+            walk(replay, start, midpoint, false);
+            walk(replay, midpoint, away, true);
+            walk(replay, away, midpoint, true);
+            walk(replay, midpoint, corner, false);
+            if (!replay.offOnDetour || !replay.rejoined || replay.completed) {
+                throw new AssertionError("Walking guider did not distinguish detour and return");
+            }
+            System.out.println("walkDetourMeters=167 offRoute=true rejoined=true");
+        } finally {
+            call(replay.guider, "c");
+        }
+    }
+
+    private static void walk(Replay replay, Coordinates a, Coordinates b, boolean away) throws Exception {
+        double length = a.distanceMetersTo(b);
+        int count = Math.max(1, (int) Math.ceil(length / 3));
+        int intervalMs = sampleInterval(length, count, 1.4);
+        for (int i = 1; i <= count; i++) {
+            double part = i / (double) count;
+            replay.sample(Coordinates.wgs84(a.latitude + (b.latitude - a.latitude) * part,
+                    a.longitude + (b.longitude - a.longitude) * part), 1.4f, bearing(a, b), away, intervalMs);
+        }
+    }
+
+    private static int sampleInterval(double length, int pieces, double speedMps) {
+        return Math.max(250, (int) Math.round(1000 * length / (speedMps * pieces)));
     }
 
     private static float bearing(Coordinates a, Coordinates b) {
@@ -197,15 +236,17 @@ final class NativeDrivingReplayFixture {
         final long metersAtEnd;
         final boolean completeAtEnd, completeAfterRoadHold, completeAfterGoalHold;
         final int routeVertices;
+        final double firstCompleteAt;
 
         ProviderDriveResult(List<Integer> steps, long metersAtEnd, boolean completeAtEnd,
-                            boolean completeAfterRoadHold, boolean completeAfterGoalHold, int routeVertices) {
+                            boolean completeAfterRoadHold, boolean completeAfterGoalHold, int routeVertices, double firstCompleteAt) {
             this.steps = Collections.unmodifiableList(steps);
             this.metersAtEnd = metersAtEnd;
             this.completeAtEnd = completeAtEnd;
             this.completeAfterRoadHold = completeAfterRoadHold;
             this.completeAfterGoalHold = completeAfterGoalHold;
             this.routeVertices = routeVertices;
+            this.firstCompleteAt = firstCompleteAt;
         }
     }
 

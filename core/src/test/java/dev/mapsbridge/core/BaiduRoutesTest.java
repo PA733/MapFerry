@@ -20,8 +20,10 @@ public final class BaiduRoutesTest {
 
     static void run() throws Exception {
         roadRoutes();
+        walkingGuidance();
         navigationRoutes();
         transitGroups();
+        transitArrivalTime();
         noResultAndErrors();
     }
 
@@ -49,6 +51,35 @@ public final class BaiduRoutesTest {
         check(walking.steps.get(0).mode == RoutePlan.Mode.WALKING
                 && walking.steps.get(0).distanceMeters == 320
                 && walking.steps.get(0).instruction.equals("步行至车站"), "Walking instructions");
+    }
+
+    private static void walkingGuidance() throws Exception {
+        String first = """
+                {"instructions":"向正西方向出发,走120米,<b>左转</b>","turn_type_id":6,"direction":268,
+                  "duration":125,"distance":123,"path":"%s"}
+                """.formatted(FIRST);
+        String last = """
+                {"instructions":"走150米,到达<b>终点</b>","turn_type_id":0,"direction":172,
+                 "duration":127,"distance":149,"path":"%s","stepDestinationLocation":{"lng":116.427,"lat":39.904}}
+                """.formatted(SECOND);
+        String route = "{\"destinationLocation\":{\"lng\":116.427,\"lat\":39.904},\"distance\":272,\"duration\":252,\"steps\":["
+                + first + "," + last + "]}";
+        RoutePlan walk = plan(RoutePlan.Mode.WALKING, result("", route), false).get(0);
+        check(walk.arrivalConfirmed && walk.steps.get(0).durationSeconds == 125
+                        && walk.steps.get(0).enteringInstruction.equals("向正西方向出发,走120米,左转")
+                        && walk.steps.get(1).enteringInstruction.equals("左转") && walk.steps.get(1).turn == RoutePlan.Turn.LEFT,
+                "walking turn_type_id and spoken instructions belong to the previous step's exit");
+        RoutePlan mismatched = plan(RoutePlan.Mode.WALKING, result("", route.replace("\"lng\":116.427", "\"lng\":116.400")), false).get(0);
+        check(!mismatched.arrivalConfirmed, "a different walking endpoint cannot confirm the last shape vertex");
+        RoutePlan crossing = plan(RoutePlan.Mode.WALKING,
+                result("", route.replace("左转", "右转过马路继续向前").replace("turn_type_id\":6", "turn_type_id\":11")), false).get(0);
+        check(crossing.steps.get(1).enteringInstruction.equals("右转过马路继续向前")
+                        && crossing.steps.get(1).turn == RoutePlan.Turn.RIGHT, "keep complete crossing instructions");
+        RoutePlan diagonal = plan(RoutePlan.Mode.WALKING, result("", route
+                .replace("向正西方向出发,走120米,<b>左转</b>", "<b>右前方直行</b>")
+                .replace("turn_type_id\":6", "turn_type_id\":8")), false).get(0);
+        check(diagonal.steps.get(1).turn == RoutePlan.Turn.SLIGHT_RIGHT
+                        && diagonal.steps.get(1).enteringInstruction.equals("右前方直行"), "honor the explicit diagonal cue");
     }
 
     private static void navigationRoutes() throws Exception {
@@ -138,6 +169,25 @@ public final class BaiduRoutesTest {
                 && metro.lineColorRgb == 0xbf1a31 && metro.stopCount == 2 && metro.viaStops.isEmpty()
                 && metro.lineCity.equals("北京市") && metro.lineId.isEmpty()
                 && metro.durationSeconds == 340 && steps.get(0).durationSeconds == 88, "Metro style and step duration");
+        String stop = "{\"stop_name\":\"中间站\",\"stop_location\":{\"lng\":116.408,\"lat\":39.907}}";
+        String withStops = RIDE.replace("1号线(环球度假区方向)", "1号线")
+                .replace("\"on_station\":", "\"direct_text\":\"环球度假区方向\",\"line_id\":\"example-line\","
+                        + "\"stop_info\":[" + stop + "],\"on_station\":");
+        RoutePlan.Step complete = plan(RoutePlan.Mode.TRANSIT, result(cities("131", "131"),
+                route("[" + withStops + "]")), false).get(0).steps.get(0);
+        check(complete.viaStops.size() == 1 && complete.viaStops.get(0).name.equals("中间站")
+                && complete.viaStops.get(0).location.latitude == 39.907
+                && complete.viaStops.get(0).location.longitude == 116.408
+                && complete.viaStops.get(0).location.crs == Coordinates.Crs.GCJ02
+                && complete.headsign.equals("环球度假区") && complete.lineId.equals("example-line"),
+                "Baidu ordered intermediate stops, provider identity and direction");
+        for (String bad : List.of(withStops.replace("\"stop_num\":2", "\"stop_num\":3"),
+                withStops.replace("\"lat\":39.907", "\"lat\":999"))) {
+            RoutePlan.Step degraded = plan(RoutePlan.Mode.TRANSIT, result(cities("131", "131"),
+                    route("[" + bad + "]")), false).get(0).steps.get(0);
+            check(degraded.viaStops.isEmpty() && degraded.stopCount >= 2,
+                    "Incomplete intermediate stops retain the ride and reported count");
+        }
         String bus = RIDE.replace("1号线(环球度假区方向)", "示例公交(支线)").replace("\"type\":1,", "\"type\":0,")
                 .replace("#BF1A31", "not a color");
         RoutePlan.Step uncolored = plan(RoutePlan.Mode.TRANSIT, result(cities("131","131"), route("[" + bus + "]")), false)
@@ -158,6 +208,33 @@ public final class BaiduRoutesTest {
                 && steps.get(1).arrivalStop.equals("天津") && steps.get(1).vehicle == RoutePlan.Vehicle.TRAIN
                 && steps.get(1).lineCity.isEmpty(),
                 "Intercity station fields and nested fallback");
+    }
+
+    private static void transitArrivalTime() throws Exception {
+        String ride = RIDE.replace("\"line_color\"", "\"first_time\":\"06:00\",\"last_time\":\"23:30\",\"line_color\"");
+        String unspecified = route("[" + ride + "]");
+        String dated = unspecified.replace("\"steps\":", "\"arrive_time\":\"2026-12-10 01:16:30\",\"steps\":");
+        String invalid = dated.replace("2026-12-10", "2026-02-31");
+        String response = result(cities("131", "131"), dated + "," + unspecified + "," + invalid);
+        List<RoutePlan> preview = plan(RoutePlan.Mode.TRANSIT, response, true);
+        check(preview.get(0).estimatedArrivalEpochSeconds == 0, "Ordinary preview does not claim guidance");
+        RoutePlanner planner = new RoutePlanner(url -> {
+            var params = PlaceSearchTest.params(url);
+            check(!params.containsKey("departure_date") && !params.containsKey("departure_time"),
+                    "Use Baidu's current local service and its own predicted arrival");
+            verifySignature(url);
+            return response;
+        });
+        List<RoutePlan> routes = planner.planNavigation(Provider.BAIDU, RoutePlan.Mode.TRANSIT,
+                ORIGIN, DESTINATION, "fixture", "test-only", () -> true);
+        long expected = java.time.Instant.parse("2026-12-09T17:16:30Z").getEpochSecond();
+        check(routes.size() == 3 && routes.get(0).estimatedArrivalEpochSeconds == expected
+                && routes.get(1).estimatedArrivalEpochSeconds == 0 && routes.get(2).estimatedArrivalEpochSeconds == 0,
+                "Exact mainland route arrival; missing or invalid time never falls back to the line's service hours");
+        RoutePlanner intercity = new RoutePlanner(url -> result(cities("131", "332"), dated));
+        check(intercity.planNavigation(Provider.BAIDU, RoutePlan.Mode.TRANSIT, ORIGIN, DESTINATION,
+                "fixture", "", () -> true).get(0).estimatedArrivalEpochSeconds == 0,
+                "Default intercity trips may depart tomorrow");
     }
 
     private static void noResultAndErrors() throws Exception {

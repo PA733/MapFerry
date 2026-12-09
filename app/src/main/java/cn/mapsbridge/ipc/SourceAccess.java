@@ -9,9 +9,12 @@ import android.database.MatrixCursor;
 import android.net.Uri;
 
 import java.io.IOException;
+import java.util.EnumSet;
+import java.util.Set;
 
 import cn.mapsbridge.ui.SearchSettings;
 import dev.mapsbridge.core.Provider;
+import dev.mapsbridge.core.RoutePlan;
 
 /** Read-only public provider identity. A grant on this single URI makes the module visible to Maps. */
 public final class SourceAccess extends ContentProvider {
@@ -28,6 +31,22 @@ public final class SourceAccess extends ContentProvider {
 
     public static boolean navigationEnabled(Context maps) {
         return enabled(maps, "navigation");
+    }
+
+    public static Set<RoutePlan.Mode> navigationModes(Context maps) {
+        String[] columns = {"navigation", "walkingNavigation", "transitNavigation"};
+        EnumSet<RoutePlan.Mode> modes = EnumSet.noneOf(RoutePlan.Mode.class);
+        try (Cursor c = maps.getContentResolver().query(CURRENT, columns, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                if (c.getInt(c.getColumnIndexOrThrow(columns[0])) == 1) modes.add(RoutePlan.Mode.DRIVING);
+                if (c.getInt(c.getColumnIndexOrThrow(columns[1])) == 1) modes.add(RoutePlan.Mode.WALKING);
+                if (c.getInt(c.getColumnIndexOrThrow(columns[2])) == 1) modes.add(RoutePlan.Mode.TRANSIT);
+            }
+        } catch (RuntimeException oldOrUnavailable) {
+            modes.clear();
+            if (navigationEnabled(maps)) modes.add(RoutePlan.Mode.DRIVING);
+        }
+        return modes;
     }
 
     private static boolean enabled(Context maps, String column) {
@@ -53,32 +72,36 @@ public final class SourceAccess extends ContentProvider {
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {
         if (!CURRENT.equals(uri)) throw new IllegalArgumentException("Unknown source URI");
         if (!SearchWire.MAPS.equals(getCallingPackage())) throw new SecurityException("Maps access only");
-        String[] columns = projection == null ? new String[]{"source", "suggestions", "routes", "navigation"} : projection;
+        String[] columns = projection == null ? new String[]{"source", "suggestions", "routes", "navigation",
+                "walkingNavigation", "transitNavigation"} : projection;
         MatrixCursor result = new MatrixCursor(columns, 1);
         SearchSettings settings = new SearchSettings(getContext());
         Provider source = settings.defaultProvider();
         if (source != null) {
             MatrixCursor.RowBuilder row = result.newRow();
+            Boolean hasCredentials = null;
+            Set<RoutePlan.Mode> navigation = settings.navigationModes();
             for (String column : columns) {
                 if ("source".equals(column)) {
                     row.add(source.name());
-                } else if ("suggestions".equals(column) || "routes".equals(column) || "navigation".equals(column)) {
+                } else {
                     boolean enabled = switch (column) {
                         case "routes" -> settings.routesEnabled();
-                        case "navigation" -> settings.navigationEnabled();
-                        default -> settings.suggestionsEnabled();
+                        case "navigation" -> navigation.contains(RoutePlan.Mode.DRIVING);
+                        case "walkingNavigation" -> navigation.contains(RoutePlan.Mode.WALKING);
+                        case "transitNavigation" -> navigation.contains(RoutePlan.Mode.TRANSIT);
+                        case "suggestions" -> settings.suggestionsEnabled();
+                        default -> throw new IllegalArgumentException("Unknown source property");
                     };
-                    if (enabled) {
+                    if (enabled && hasCredentials == null) {
                         try {
                             SearchSettings.Profile profile = settings.load(source);
-                            enabled = profile != null && !profile.key.isEmpty();
+                            hasCredentials = profile != null && !profile.key.isEmpty();
                         } catch (IOException unreadable) {
-                            enabled = false;
+                            hasCredentials = false;
                         }
                     }
-                    row.add(enabled ? 1 : 0);
-                } else {
-                    throw new IllegalArgumentException("Unknown source property");
+                    row.add(enabled && Boolean.TRUE.equals(hasCredentials) ? 1 : 0);
                 }
             }
         }

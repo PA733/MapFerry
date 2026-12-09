@@ -16,8 +16,10 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import dev.mapsbridge.core.Coordinates;
@@ -189,24 +191,45 @@ public final class SearchClient implements AutoCloseable {
 
     public static Runnable planRoutes(Context context, List<RoutePlan.Mode> modes, Coordinates origin,
                                       Coordinates destination, boolean navigationRequested, RouteListener callback) {
-        return requestRoutes(context, navigationRequested ? SearchWire.PLAN_NAVIGATION : SearchWire.PLAN_ROUTE,
-                modes, origin, destination, callback);
+        return planRoutes(context, modes, origin, destination, navigationRequested
+                ? Collections.singleton(RoutePlan.Mode.DRIVING) : Collections.emptySet(), callback);
+    }
+
+    public static Runnable planRoutes(Context context, List<RoutePlan.Mode> modes, Coordinates origin,
+                                      Coordinates destination, Set<RoutePlan.Mode> navigationModes, RouteListener callback) {
+        EnumSet<RoutePlan.Mode> guided = EnumSet.noneOf(RoutePlan.Mode.class);
+        guided.addAll(navigationModes);
+        if (modes != null) guided.retainAll(modes);
+        int kind = SearchWire.PLAN_ROUTE;
+        if (!guided.isEmpty()) {
+            // An older service understands the original driving-only navigation operation.
+            kind = guided.equals(EnumSet.of(RoutePlan.Mode.DRIVING)) ? SearchWire.PLAN_NAVIGATION : SearchWire.PLAN_GUIDED_ROUTES;
+        }
+        return requestRoutes(context, kind, modes, origin, destination, guided, callback);
     }
 
     /** Bind the request to the provider of the selected trip before any location leaves the module. */
     public static Runnable rerouteDrive(Context context, Provider provider, Coordinates origin, Coordinates destination,
                                         RouteListener callback) {
-        if (provider != Provider.AMAP && provider != Provider.BAIDU) {
+        return reroute(context, provider, RoutePlan.Mode.DRIVING, origin, destination, callback);
+    }
+
+    public static Runnable reroute(Context context, Provider provider, RoutePlan.Mode mode, Coordinates origin,
+                                   Coordinates destination, RouteListener callback) {
+        if ((provider != Provider.AMAP && provider != Provider.BAIDU) || mode == null) {
             callback.onUnavailable();
             return () -> {};
         }
-        int kind = provider == Provider.AMAP ? SearchWire.REROUTE_AMAP_DRIVING : SearchWire.REROUTE_BAIDU_DRIVING;
-        return requestRoutes(context, kind, Collections.singletonList(RoutePlan.Mode.DRIVING),
-                origin, destination, callback);
+        int kind = mode == RoutePlan.Mode.DRIVING
+                ? (provider == Provider.AMAP ? SearchWire.REROUTE_AMAP_DRIVING : SearchWire.REROUTE_BAIDU_DRIVING)
+                : (provider == Provider.AMAP ? SearchWire.REROUTE_AMAP_NON_DRIVING : SearchWire.REROUTE_BAIDU_NON_DRIVING);
+        return requestRoutes(context, kind, Collections.singletonList(mode), origin, destination,
+                Collections.singleton(mode), callback);
     }
 
     private static Runnable requestRoutes(Context context, int operation, List<RoutePlan.Mode> modes,
-                                          Coordinates origin, Coordinates destination, RouteListener callback) {
+                                          Coordinates origin, Coordinates destination, Set<RoutePlan.Mode> guided,
+                                          RouteListener callback) {
         if (callback == null) throw new IllegalArgumentException("Missing route listener");
         List<RoutePlan.Mode> requested = modes == null ? Collections.emptyList() : new ArrayList<>(modes);
         String[] names = new String[requested.size()];
@@ -218,6 +241,9 @@ public final class SearchClient implements AutoCloseable {
             data = new Bundle();
             for (int i = 0; i < names.length; i++) names[i] = requested.get(i).name();
             data.putStringArray(SearchWire.ROUTE_MODES, names);
+            if (operation == SearchWire.PLAN_GUIDED_ROUTES) {
+                data.putStringArray(SearchWire.NAVIGATION_MODES, guided.stream().map(Enum::name).toArray(String[]::new));
+            }
             data.putInt(SearchWire.MAX_ROUTE_FORMAT, RoutePayload.CURRENT_FORMAT);
             data.putDoubleArray(SearchWire.ROUTE_ENDPOINTS, new double[]{origin.latitude, origin.longitude,
                     destination.latitude, destination.longitude});

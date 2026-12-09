@@ -38,6 +38,8 @@ Maps 26.49 的驾车方案现在可另行开启「使用默认来源进行大陆
 
 广州公开短程已分别用 Google、高德、百度回放，三者均自动显示 Maps 到达卡，高德和百度均确认途中采用了本来源的重算路线。香港停用模块的 Google 对照中，到达卡出现后原生导航服务仍运行。语音实播、跨区域退出与不同版本的 Maps 需分别验证。[广州偏航与到达](verification/1068916962/navigation-arrival-two-source.json) · [百度引擎回放](verification/1068916962/baidu-driving-navigation.json) · [香港到达对照](verification/1068916962/hong-kong-arrival.json)
 
+0.11.0 为步行、公交各增加独立的导航开关。模式切换和升级会保留各自授权。步行方案交给原生步行导航，公交方案交给原生 Live Trips。步行验收分别核对所选路线、路口推进、偏航和到达。公交验收分别核对实际开始的行程、步行与乘车阶段、换乘以及通知内容。[步行导航](routes.md#原生步行导航) · [公交行程跟踪](routes.md#原生公交行程跟踪)
+
 ## 大陆底图
 
 先在独立地图视图中用供应商支持的 SDK 验证一个街区，再评估与 Maps 视口的对齐、手势和点选。Web 搜索凭据与 Android 地图 SDK 的应用凭据分别配置。是否能保留原生渲染和点选，需要目标 Maps 版本上的实测证据。[高德 Android SDK](https://lbs.amap.com/api/android-sdk/download) · [百度地图显示](https://lbsyun.baidu.com/docs/android?title=androidsdk/guide/create-map/showmap)

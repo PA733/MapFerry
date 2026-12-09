@@ -4,7 +4,9 @@ import android.content.Context;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 
 import dev.mapsbridge.core.Coordinates;
 import dev.mapsbridge.core.RoutePlan;
@@ -18,6 +20,12 @@ final class TransitBoardingFixture {
 
     static void verify(ClassLoader host, Context context, Object description, RoutePlan plan)
             throws ReflectiveOperationException {
+        verifyClock(host, context, description, plan, null);
+    }
+
+    static List<Long> verifyClock(ClassLoader host, Context context, Object description, RoutePlan plan,
+                                  String expectedZone) throws ReflectiveOperationException {
+        List<Long> times = new ArrayList<>();
         Class<?> assembler = host.loadClass("aenh");
         Class<?> icons = host.loadClass("ygh"), style = host.loadClass("ahti"), header = host.loadClass("yuk");
         Object noIcons = Proxy.newProxyInstance(host, new Class<?>[]{icons}, (proxy, method, args) -> null);
@@ -50,6 +58,19 @@ final class TransitBoardingFixture {
                         || Math.abs(point.getClass().getField("d").getDouble(point) - expected.longitude) > 1e-6) {
                     throw new AssertionError("Wrong boarding station coordinate");
                 }
+                if (expectedZone != null) {
+                    Object element = ((List<?>) args[9]).get(0);
+                    Object timeComponent = element.getClass().getField("d").get(element);
+                    Object clock = timeComponent.getClass().getField("d").get(timeComponent);
+                    long epoch = clock.getClass().getField("c").getLong(clock);
+                    if ("Asia/Shanghai".equals(expectedZone)) TransitEligibilityFixture.verifyClock(host, clock);
+                    Object zone = host.loadClass("yzq").getMethod("O", host.loadClass("ccbs")).invoke(null, clock);
+                    String zoneId = (String) host.loadClass("j$.time.ZoneId").getMethod("getId").invoke(zone);
+                    if (!expectedZone.equals(zoneId) || epoch == 0) {
+                        throw new AssertionError("Unexpected boarding clock: zone=" + zoneId + " hasTime=" + (epoch != 0));
+                    }
+                    times.add(epoch);
+                }
                 throw captured;
             });
             Object consumer = assembler.getConstructor(Context.class, icons, style, header, host.loadClass("yto"))
@@ -62,5 +83,6 @@ final class TransitBoardingFixture {
             }
         }
         if (rides.hasNext()) throw new AssertionError("Missing ride on the details sheet");
+        return times;
     }
 }

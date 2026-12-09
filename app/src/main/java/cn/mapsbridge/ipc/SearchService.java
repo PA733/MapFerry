@@ -17,6 +17,7 @@ import android.util.Log;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -363,9 +364,7 @@ public final class SearchService extends Service {
         SearchSettings settings = new SearchSettings(this);
         try {
             double[] endpoints = job.input.getDoubleArray(SearchWire.ROUTE_ENDPOINTS);
-            boolean navigation = job.kind != SearchWire.PLAN_ROUTE;
-            if (endpoints == null || endpoints.length != 4
-                    || !(navigation ? settings.navigationEnabled() : settings.routesEnabled())) {
+            if (endpoints == null || endpoints.length != 4 || !settings.routesEnabled()) {
                 send(job.reply, job.id, SearchWire.ERROR, new Bundle());
                 return;
             }
@@ -375,6 +374,7 @@ public final class SearchService extends Service {
             }
             List<RoutePlan.Mode> modes = new ArrayList<>(names.length);
             for (String name : names) {
+                if (name == null) throw new IllegalArgumentException("Missing route mode");
                 RoutePlan.Mode mode = RoutePlan.Mode.valueOf(name);
                 if (modes.contains(mode)) throw new IllegalArgumentException("Duplicate route mode");
                 modes.add(mode);
@@ -383,7 +383,8 @@ public final class SearchService extends Service {
             Coordinates destination = Coordinates.wgs84(endpoints[2], endpoints[3]);
             Provider provider = settings.defaultProvider();
             Provider required = SearchWire.rerouteProvider(job.kind);
-            if (required != null && (provider != required || modes.size() != 1 || modes.get(0) != RoutePlan.Mode.DRIVING)) {
+            EnumSet<RoutePlan.Mode> guided = guidedModes(job.kind, modes, job.input);
+            if ((required != null && provider != required) || (!guided.isEmpty() && !settings.navigationModes().containsAll(guided))) {
                 send(job.reply, job.id, SearchWire.ERROR, new Bundle());
                 return;
             }
@@ -396,7 +397,8 @@ public final class SearchService extends Service {
             BooleanSupplier allowed = () -> {
                 if (job.stopped() || settingsVersion.get() != job.settingsAtSubmit
                         || SystemClock.elapsedRealtime() - job.createdAt >= SearchWire.ROUTE_TIMEOUT_MS
-                        || !(navigation ? settings.navigationEnabled() : settings.routesEnabled())
+                        || !settings.routesEnabled()
+                        || (!guided.isEmpty() && !settings.navigationModes().containsAll(guided))
                         || settings.defaultProvider() != provider) return false;
                 try {
                     SearchSettings.Profile current = settings.load(provider);
@@ -408,7 +410,7 @@ public final class SearchService extends Service {
             };
             long remaining = SearchWire.ROUTE_TIMEOUT_MS - (SystemClock.elapsedRealtime() - job.createdAt);
             List<RoutePlan> routes = RouteBatch.query(routeWorkers, modes, remaining,
-                    mode -> planMode(provider, mode, origin, destination, profile, allowed, job.kind));
+                    mode -> planMode(provider, mode, origin, destination, profile, allowed, guided.contains(mode), required != null));
             if (job.stopped()) return;
             if (!allowed.getAsBoolean()) {
                 send(job.reply, job.id, SearchWire.ERROR, new Bundle());
@@ -429,9 +431,34 @@ public final class SearchService extends Service {
         if (!job.stopped()) send(job.reply, job.id, SearchWire.ERROR, new Bundle());
     }
 
+    static EnumSet<RoutePlan.Mode> guidedModes(int kind, List<RoutePlan.Mode> modes, Bundle input) {
+        EnumSet<RoutePlan.Mode> guided = EnumSet.noneOf(RoutePlan.Mode.class);
+        if (kind == SearchWire.PLAN_NAVIGATION) {
+            // Clients predating per-mode authorization requested driving guidance only.
+            if (modes.contains(RoutePlan.Mode.DRIVING)) guided.add(RoutePlan.Mode.DRIVING);
+        } else if (kind == SearchWire.PLAN_GUIDED_ROUTES) {
+            String[] selected = input.getStringArray(SearchWire.NAVIGATION_MODES);
+            if (selected == null || selected.length == 0 || selected.length > modes.size()) {
+                throw new IllegalArgumentException("Invalid navigation modes");
+            }
+            for (String name : selected) {
+                if (name == null) throw new IllegalArgumentException("Missing navigation mode");
+                RoutePlan.Mode mode = RoutePlan.Mode.valueOf(name);
+                if (!modes.contains(mode) || !guided.add(mode)) throw new IllegalArgumentException("Unexpected navigation mode");
+            }
+        } else if (SearchWire.rerouteProvider(kind) != null) {
+            boolean driving = kind == SearchWire.REROUTE_AMAP_DRIVING || kind == SearchWire.REROUTE_BAIDU_DRIVING;
+            if (modes.size() != 1 || driving != (modes.get(0) == RoutePlan.Mode.DRIVING)) {
+                throw new IllegalArgumentException("Invalid reroute mode");
+            }
+            guided.add(modes.get(0));
+        }
+        return guided;
+    }
+
     private List<RoutePlan> planMode(Provider provider, RoutePlan.Mode mode, Coordinates origin,
                                      Coordinates destination, SearchSettings.Profile profile,
-                                     BooleanSupplier allowed, int kind) throws IOException {
+                                     BooleanSupplier allowed, boolean guidance, boolean reroute) throws IOException {
         MetroColorCatalog catalog = mode == RoutePlan.Mode.TRANSIT ? TransitLineColors.catalog(this) : null;
         boolean debug = Log.isLoggable(ROUTE_TAG, Log.DEBUG);
         String source = " provider=" + provider + " mode=" + mode;
@@ -440,15 +467,10 @@ public final class SearchService extends Service {
                     + " accepted=" + accepted + " code=" + statusCode);
         } : null, step -> catalog == null ? -1 : catalog.rgb(provider, step));
         try {
-            List<RoutePlan> plans = switch (kind) {
-                case SearchWire.REROUTE_AMAP_DRIVING, SearchWire.REROUTE_BAIDU_DRIVING ->
-                        planner.rerouteDrive(provider, origin, destination, profile.key, profile.signingKey, allowed);
-                case SearchWire.PLAN_NAVIGATION ->
-                        planner.planNavigation(provider, mode, origin, destination, profile.key, profile.signingKey, allowed);
-                case SearchWire.PLAN_ROUTE ->
-                        planner.plan(provider, mode, origin, destination, profile.key, profile.signingKey, allowed);
-                default -> throw new IllegalArgumentException("Unknown route request");
-            };
+            List<RoutePlan> plans;
+            if (reroute) plans = planner.reroute(provider, mode, origin, destination, profile.key, profile.signingKey, allowed);
+            else if (guidance) plans = planner.planNavigation(provider, mode, origin, destination, profile.key, profile.signingKey, allowed);
+            else plans = planner.plan(provider, mode, origin, destination, profile.key, profile.signingKey, allowed);
             if (debug) Log.d(ROUTE_TAG, "provider-mode-result" + source + " count=" + plans.size());
             return plans;
         } catch (IOException | RuntimeException failure) {

@@ -1,0 +1,323 @@
+{
+  "host": "Google Maps 26.49, versionCode 1068916962, Pixel 11 Pro XL",
+  "nativeControls": {
+    "location": "Fake Location, fixed public Hong Kong Science Park point",
+    "walking": {
+      "pair": "Science Park West Avenue to the Phase 2 Science Park access",
+      "myLocation": "Start",
+      "navigationServiceStarted": true,
+      "firstScreen": [
+        "top_cue_text with public street name",
+        "next_step_instruction_container",
+        "navigation_time_remaining_label"
+      ],
+      "queryFromDistantFixedOrigin": "Preview",
+      "guidanceModel": {
+        "detail": "TURN_BY_TURN",
+        "Q": true,
+        "tripStartFlag": false,
+        "steps": 6,
+        "vertices": 15
+      }
+    },
+    "transit": {
+      "pair": "Hong Kong Science Park to University Station",
+      "selected": "272A, Fo Yin Road, scheduled public departure 00:39 HKT",
+      "walkingAccessAndBoardingVisible": true,
+      "startLocation": "Selected transit details, next to Save trip",
+      "startControl": "Start glanceable directions for this trip",
+      "startedService": "com.google.android.apps.gmm.directions.livetrips.service.LiveTripsService",
+      "foregroundNotificationChannel": "1_foreground_1",
+      "startedUI": [
+        "Exit glanceable directions for this trip",
+        "Expandable current 272A trip summary"
+      ],
+      "endControl": "End",
+      "endStoppedLiveTripsService": true,
+      "startAvailableAgain": true,
+      "automaticAlightingObserved": false,
+      "guidanceModels": {
+        "detail": "TURN_BY_TURN",
+        "Q": false,
+        "tripStartFlag": false,
+        "steps": [
+          13,
+          19,
+          19
+        ],
+        "vertices": [
+          83,
+          77,
+          79
+        ]
+      },
+      "nativeStartGuiding": {
+        "returned": true,
+        "selectedIndex": 0,
+        "mode": 3,
+        "serializedTripBytes": 5125
+      }
+    }
+  },
+  "providerWalking": {
+    "AMap": {
+      "moduleApkPrefix": "35e35e4a",
+      "sourceRoute": "public 357 m, 5 provider steps",
+      "entry": "walking directions link with current location; cold launch first displayed a 29 min unverified route. Exchanging both waypoints twice then returned AMap WALKING count=1 and a 5 min route.",
+      "nativeStartTapped": true,
+      "navigationServiceStarted": true,
+      "destinationBannerMeters": 90,
+      "closestFixMetersToWalkingRoadEnd": 0,
+      "nativeArrivalPanelObserved": true,
+      "allProviderTurnsIndividuallyObserved": false,
+      "image": "walking-transit/amap-walk-final-step.png"
+    },
+    "Baidu": {
+      "moduleApkPrefix": "b6307abe",
+      "providerWalkingPlanMeters": 309,
+      "providerWalkingSteps": 3,
+      "selectedRouteMinutes": 5,
+      "startTapped": true,
+      "navigationServiceStarted": true,
+      "onscreenCue": "右前方直行",
+      "onscreenCueMeters": 180,
+      "image": "walking-transit/baidu-walk-turn.jpg",
+      "maximumSampledOffsetFromOriginalMeters": 118,
+      "intentionalDetourTrackMeters": 632,
+      "rerouteResponsesWhileInSession": 10,
+      "rerouteQualification": "The route left the initially selected geometry; source responses were delivered in this session. The cause of each individual reroute and its adopted geometry were not recorded on screen.",
+      "finalNativeCard": [
+        "Arriving at",
+        "Restart",
+        "How was this trip?"
+      ],
+      "closestFixMetersFromRoadEnd": 1,
+      "arrivalImage": "walking-transit/baidu-walk-arrival.jpg"
+    }
+  },
+  "providerTransit": {
+    "AMap": {
+      "moduleApkPrefix": "908a6b2b",
+      "sourceRoute": "Guangzhou bus 夜79, 广州火车站总站 to 迎宾馆2, 2 stops via 越秀公园1, plus walking egress",
+      "providerTransitAlternatives": 3,
+      "overviewMinutes": 22,
+      "startInDetails": true,
+      "liveTripsServiceStarted": true,
+      "firstNotification": [
+        "Take the",
+        "夜79"
+      ],
+      "expandedCurrentJourney": "夜79路, Ride to 迎宾馆2, Double tap to expand trip details",
+      "image": "walking-transit/amap-transit-start.jpg",
+      "observedOnboardInstruction": "Ride to 迎宾馆2",
+      "alightingNotification": "Get off (迎宾馆)",
+      "egressProgress": "last 450 m walking segment displayed 1 min and the alighting row acquired the local time during playback",
+      "arrivingAtVisible": true,
+      "liveTripsServiceEndedWithoutUserTap": true,
+      "finalFixMetersFromPublicTrackEnd": 1,
+      "arrivalImage": "walking-transit/amap-transit-arrival.jpg",
+      "timingLimitation": "After boarding, a source sample showed 16:50 at local 00:50. The alighting estimate still used local time. The device timezone was Asia/Shanghai (+08:00)."
+    },
+    "Baidu": {
+      "moduleApkPrefix": "908a6b2b",
+      "provider": "Baidu",
+      "sourceRoute": "Guangzhou bus 夜79, 广州火车站总站(草暖公园)A2站 to 迎宾馆②站 via 越秀公园①, walking access and egress",
+      "providerTransitAlternatives": 3,
+      "overviewMinutes": 23,
+      "startInDetails": true,
+      "liveTripsServiceStarted": true,
+      "firstPublicNotificationReferenced": "草暖公园",
+      "boardingNotification": "Take the 夜79",
+      "alightingVisible": "Get off at 迎宾馆②站 · 1 stop · 1 min",
+      "startImage": "walking-transit/baidu-transit-start.jpg",
+      "nativeArrivingAtCardVisible": true,
+      "serviceEndedWithoutTap": true,
+      "arrivalImage": "walking-transit/baidu-transit-arrival.jpg",
+      "alightingImage": "walking-transit/baidu-transit-alight.jpg",
+      "timingLimitation": "The recorded ride row showed 17:02 after a local boarding time near 01:02. The alighting row and trip ETA showed local times."
+    }
+  },
+  "finalBuildTrials": [
+    {
+      "moduleApkPrefix": "b6307abe",
+      "provider": "Baidu",
+      "mode": "Transit",
+      "firstVisibleRouteMinutesWithUnverifiedOwnership": 45,
+      "refreshedProviderRouteMinutes": 23,
+      "providerRouteDelivered": true,
+      "line": "夜79",
+      "startTapped": true,
+      "liveTripsServiceStarted": true,
+      "endStoppedLiveTripsService": true,
+      "startOfferedAgain": true,
+      "fullDynamicReplayOn": "908a6b2b"
+    }
+  ],
+  "releaseDeviceChecks": [
+    {
+      "moduleApkSha256": "7e7b420a6da69f8ab28835a9fb0f1f53064d7a5791f8de7a26761ac05cceaee4",
+      "provider": "Baidu",
+      "mode": "Transit",
+      "route": "Night 79",
+      "startTapped": true,
+      "LiveTripsService": true,
+      "timeZone": "Asia/Shanghai",
+      "localBoardingMinute": "01:22",
+      "displayedBoardingMinute": "01:22",
+      "estimatedAlightingAndFooter": "01:28"
+    },
+    {
+      "moduleApkPrefix": "7e7b420a",
+      "provider": "AMap",
+      "mode": "Transit",
+      "outcome": "scoped failure, mixed eligibility batch",
+      "selectedVisibleRoute": "夜79 (广州火车站总站 → 迎宾馆2)",
+      "approximateLocalTime": "01:26 and 01:31",
+      "providerTransitAlternatives": 3,
+      "providerResponseDelivered": true,
+      "startVisibleAndEnabled": true,
+      "startTapAgainAtOrigin": true,
+      "freshGpsAndFusedMetersFromOrigin": 1,
+      "liveTripsServiceStarted": false,
+      "stillShowsStartAfterTap": true,
+      "control": "At 01:29 another actual AMap response ordered unavailable 5路/273路, serviceable 夜79, unavailable 地铁2号线. Confirmed separately in Maps JNI that the full batch is rejected, even with eligible 夜79 selected, while the same 夜79 alone is accepted."
+    },
+    {
+      "moduleApkPrefix": "7e7b420a",
+      "mode": "Walking",
+      "provider": "AMap",
+      "routeMeters": 357,
+      "coldFirstDisplayMinutes": 29,
+      "matchedSupplierAfterRefreshingEndpoints": true,
+      "matchedRouteMinutes": 5,
+      "freshGpsAndFusedDistanceToPublicStartMeters": 1,
+      "navigationServiceStarted": true,
+      "nativeCue": "左转 (then right)",
+      "cueMeters": 100,
+      "evidence": "walking-transit/amap-walk-turn.jpg"
+    },
+    {
+      "moduleApkSha256": "9a9b3b585ab90f938112f0861a75794055723983bbf31ed52473bb98b42d105c",
+      "provider": "AMap",
+      "mode": "Transit",
+      "case": "mixed response, including unavailable alternatives",
+      "night79OverviewMinutes": 24,
+      "visibleSourceAlternatives": 3,
+      "selectedPublicBus": "夜79路",
+      "metersFromPublicOriginAtStart": 1,
+      "startTapped": true,
+      "liveTripsService": true,
+      "rideProgress": "Ride to 迎宾馆2; Get off at 迎宾馆2 · 2 stops",
+      "boardingTimeDisplayed": "01:38",
+      "alightingEstimateAndFooter": "01:54",
+      "deviceTimeZone": "Asia/Shanghai",
+      "evidence": "walking-transit/amap-transit-local-time.jpg"
+    },
+    {
+      "moduleApkSha256": "9a9b3b585ab90f938112f0861a75794055723983bbf31ed52473bb98b42d105c",
+      "provider": "Baidu",
+      "mode": "Transit",
+      "selectedRoute": "夜79路 (广州火车站总站(草暖公园)A2站 to 迎宾馆②站)",
+      "overviewMinutes": 23,
+      "freshFixMetersFromPublicOrigin": 1,
+      "startTapped": true,
+      "liveTripsService": true,
+      "boardingTimeDisplayed": "01:44",
+      "alightingEstimateAndFooter": "01:50",
+      "foregroundProgress": "Get off at 迎宾馆②站 · 2 stops · 4 min",
+      "endStoppedLiveTripsService": true,
+      "evidence": "walking-transit/baidu-transit-local-time.jpg"
+    },
+    {
+      "moduleApkSha256": "8d70474d5f0d4b120d7305034323e76fe383bbb1b81304dc1fc4888611866718",
+      "mode": "Walking",
+      "provider": "AMap",
+      "routeMeters": 357,
+      "finalSourceConfirmedOnRefresh": true,
+      "firstDisplayedMinutes": 29,
+      "selectedRouteMinutes": 5,
+      "publicOriginDistanceMeters": 1,
+      "navigationServiceStarted": true,
+      "nativeCue": "左转 (then right)",
+      "screenshotDistanceMeters": 50,
+      "evidence": "walking-transit/amap-walk-final-turn.jpg",
+      "automaticArrivalPanel": [
+        "Arriving at",
+        "Restart",
+        "How was this trip?"
+      ],
+      "closestFusedFixMetersToRoadEnd": 1,
+      "arrivalEvidence": "walking-transit/amap-walk-arrival.jpg"
+    }
+  ],
+  "namedPlaceEntry": {
+    "publicPlace": "天河体育中心口袋公园",
+    "provider": "Baidu",
+    "plannedDistanceMeters": 445,
+    "providerSteps": 5,
+    "regularBuild9a9b": {
+      "samePlaceCardAndOverviewTitle": true,
+      "selectedWalkingOnInitialRequest": {
+        "transitResults": 0,
+        "walkingResults": 1,
+        "drivingResults": 1,
+        "providerResponseDelivered": true,
+        "endpointSwap": false,
+        "visibleDurationMinutes": 7,
+        "visibleRoundedStepDistancesMeters": [
+          30,
+          300,
+          30,
+          60,
+          20
+        ],
+        "navigationServiceOnStart": true
+      },
+      "previouslySelectedTransitOnInitialRequest": {
+        "transitResults": 0,
+        "walkingResults": 1,
+        "drivingResults": 1,
+        "providerResponseDelivered": false,
+        "signal": "route-results-unusable selected=TRANSIT",
+        "subsequentWalkingTab": "6 min; no new supplier query before clicking Start"
+      }
+    },
+    "mixedEmptyTabFinal": {
+      "apkSha256": "8d70474d5f0d4b120d7305034323e76fe383bbb1b81304dc1fc4888611866718",
+      "initialSelectedMode": "TRANSIT",
+      "responseCounts": {
+        "WALKING": 1,
+        "DRIVING": 1,
+        "TRANSIT": 0
+      },
+      "providerResponseDelivered": true,
+      "nativeEmptyPage": "Can't seem to find a way there",
+      "modeSummary": [
+        "Driving 1 min",
+        "Transit —",
+        "Walking 7 min"
+      ],
+      "walkTapKeptSameProviderBatch": true,
+      "endpointSwap": false,
+      "nativeStepStart": true,
+      "image": "walking-transit/empty-transit-walking-tab.jpg",
+      "selectedOverviewMinutes": 7,
+      "actualSourceConfirmed": true,
+      "arrivalAt": "天河体育中心口袋公园",
+      "lastDestinationBannerMeters": 10,
+      "closestFixMetersFromPublicRoadEnd": 1,
+      "secondStepImage": "walking-transit/baidu-park-right-turn.jpg",
+      "destinationImage": "walking-transit/baidu-park-final-step.jpg",
+      "arrivalImage": "walking-transit/baidu-park-arrival.jpg"
+    }
+  },
+  "scope": {
+    "data": "Controlled public-place routes, on-device Fake Location only. The mainland simulator tracks used the measured mock-specific coordinate calibration. No calibration was applied to provider responses or real device location in production.",
+    "modeCoverage": "Full source transit replays on 908a, final mixed-route/zone checks on 9a9b, named walking/mixed empty transit checks on 8d70. Google’s Hong Kong controls used the unmodified native response with a read-only public-route observer.",
+    "limits": [
+      "No actual interchange between two vehicles in the recorded foreground transit runs.",
+      "No intentional public-transit off-route foreground exercise.",
+      "Cold current-location directions links sometimes displayed the host result before any supplier delivery. Source-qualified direct-link checks separately record subsequent route refreshes."
+    ]
+  }
+}

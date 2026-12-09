@@ -1,0 +1,23 @@
+{
+  "host": "Google Maps 26.49 / 1068916962, Pixel 11 Pro XL, Android 17, ARM64",
+  "scope": "Isolated Android app_process. The fixture uses the installed Maps Java model, candidate reader and native legacy walking guider. It replays recorded public provider responses and synthetic positions at 1.4 m/s. Foreground navigation, UI and audio output require separate observations.",
+  "replay": "python3 scripts/trials/routes/test_route_ipc.py --serial SERIAL --walking-navigation [--walking-samples INITIAL_AMAP INITIAL_BAIDU REROUTE_AMAP REROUTE_BAIDU SHORT_AMAP SHORT_BAIDU]",
+  "checks": {
+    "providerData": "With public response files, run the production URL builder and walking parser, Parcel round trip, GetDirections encoder and Maps decoder. Read every alternative from the same native response. Compare every projected vertex with its source and each decoded cue, segment duration and explicit left/right maneuver with the provider plan.",
+    "qualification": "Without walking authorization, including driving-only authorization, the test walk has TURN_BY_TURN_STEPS, Q=false and no walking navigation ID. With walking authorization the same walk has mode WALK, detail TURN_BY_TURN, Q=true, and its issuing provider and mode can be recovered from its local navigation ID.",
+    "progress": "For every public sample listed below, the walking guider visited indices 0 through the number of walking segments inclusive, with no skipped step. Completed by the road endpoint in every sample. Straight-line distance to the requested POI differs from distance to the last routable vertex.",
+    "deviation": "On the separate 564 m controlled walk, heading 167 m away from the known trace produced off-route. Returning to the original walking trace restored on-route before arrival.",
+    "replacement": "For each saved reroute response, serialize the two-endpoint ACTIVE_NAVIGATION / WALK request through bmmn.e with the new origin, parse it in the module, encode the first eligible same-mode replacement, and read it back in bmmj.a. bmmc.j accepted the candidate, the chosen trip ID matched the issued one, and the replacement geometry and progression were verified end to end in the isolated process.",
+    "earlyArrivalControl": "The unguarded controlled route passes beside its pedestrian endpoint while more than 900 m of walking remain. At early clearances of 0/3/6/9/10 m, the host reported completion after 191/191/194/197/200 m and jumped from step 1 to 4; production keeps each of these options in preview. With 11/15/20/30 m clearance, production enables walking guidance and the control progresses through steps 0/1/2/3/4 before completion on the final approach. Clearance checks include edge interiors and the final road. A single folded step was separately tested in the production qualifier at 6 m and 20 m."
+  },
+  "publicSamples": [
+    {"case":"initial","provider":"AMAP","meters":1103,"vertices":50,"walkingSegments":8,"firstCompletionMetersToRoadEnd":9,"roadEndMetersToPoi":4},
+    {"case":"initial alternative 2","provider":"AMAP","meters":1205,"vertices":57,"walkingSegments":12,"firstCompletionMetersToRoadEnd":8,"roadEndMetersToPoi":4},
+    {"case":"initial alternative 3","provider":"AMAP","meters":1370,"vertices":57,"walkingSegments":11,"firstCompletionMetersToRoadEnd":9,"roadEndMetersToPoi":4},
+    {"case":"initial","provider":"BAIDU","meters":1102,"vertices":47,"walkingSegments":11,"firstCompletionMetersToRoadEnd":9,"roadEndMetersToPoi":10},
+    {"case":"replacement","provider":"AMAP","meters":1099,"vertices":48,"walkingSegments":11,"firstCompletionMetersToRoadEnd":8,"roadEndMetersToPoi":4},
+    {"case":"replacement","provider":"BAIDU","meters":997,"vertices":48,"walkingSegments":11,"firstCompletionMetersToRoadEnd":9,"roadEndMetersToPoi":10},
+    {"case":"short","provider":"AMAP","meters":357,"vertices":16,"walkingSegments":5,"firstCompletionMetersToRoadEnd":8,"roadEndMetersToPoi":4},
+    {"case":"short","provider":"BAIDU","meters":309,"vertices":15,"walkingSegments":3,"firstCompletionMetersToRoadEnd":9,"roadEndMetersToPoi":10}
+  ]
+}

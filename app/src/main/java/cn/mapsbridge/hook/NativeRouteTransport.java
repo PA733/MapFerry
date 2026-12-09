@@ -8,6 +8,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -15,6 +16,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Future;
 import java.util.function.Consumer;
@@ -29,8 +31,8 @@ import dev.mapsbridge.core.RoutePlan;
 final class NativeRouteTransport {
     interface Delegate {
         boolean enabled();
-        default boolean navigationEnabled() { return false; }
-        default boolean navigationSessionAllowed() { return navigationEnabled(); }
+        default Set<RoutePlan.Mode> navigationModes() { return Collections.emptySet(); }
+        default boolean navigationSessionAllowed() { return !navigationModes().isEmpty(); }
         default Runnable localAliasName(long high, long low, Consumer<String> reply) {
             reply.accept(null);
             return () -> {};
@@ -39,10 +41,10 @@ final class NativeRouteTransport {
         Runnable plan(List<RoutePlan.Mode> modes, Coordinates origin, Coordinates destination,
                       SearchClient.RouteListener listener);
         default Runnable plan(List<RoutePlan.Mode> modes, Coordinates origin, Coordinates destination,
-                              boolean navigationRequested, SearchClient.RouteListener listener) {
+                              Set<RoutePlan.Mode> navigationModes, SearchClient.RouteListener listener) {
             return plan(modes, origin, destination, listener);
         }
-        default Runnable reroute(Provider provider, Coordinates origin, Coordinates destination,
+        default Runnable reroute(Provider provider, RoutePlan.Mode mode, Coordinates origin, Coordinates destination,
                                  SearchClient.RouteListener listener) {
             listener.onUnavailable();
             return () -> {};
@@ -56,6 +58,7 @@ final class NativeRouteTransport {
 
     interface RerouteTicket {
         Provider provider();
+        RoutePlan.Mode mode();
         Coordinates origin();
         Coordinates destination();
         default Object activeDestinationWaypoint() { return null; }
@@ -71,7 +74,7 @@ final class NativeRouteTransport {
     private final ThreadLocal<Object> resuming = new ThreadLocal<>();
     private volatile int generation;
     private volatile int previewGeneration;
-    private volatile Reroutes reroutes;
+    private final List<Reroutes> reroutes = new CopyOnWriteArrayList<>();
     private volatile RouteWaypointNames waypointNames;
     // A settings change invalidates old trips. Keep only opaque, delivered navigation IDs.
     private final LinkedHashSet<String> issuedNavigation = new LinkedHashSet<>();
@@ -128,21 +131,20 @@ final class NativeRouteTransport {
         int epoch = generation;
         int previewEpoch = previewGeneration;
         if (owner == resuming.get()) return null;
-        Reroutes routing = reroutes;
         boolean enabled = delegate.enabled();
-        if (!enabled && routing == null) return null;
+        if (!enabled && reroutes.isEmpty()) return null;
         try {
             Object payload = message.get(owner);
             if (!requestType.isInstance(payload)) return null;
-            RerouteTicket ticket = routing == null ? null : routing.take(payload);
-            if (ticket == null ? !enabled : !delegate.navigationSessionAllowed()) {
+            RerouteTicket ticket = takeReroute(payload);
+            if (ticket == null ? !enabled : !delegate.navigationModes().contains(ticket.mode())) {
                 if (ticket != null) trace("route-reroute-reject-authorization");
                 return null;
             }
             if (ticket != null) trace("route-reroute-ticket-matched");
             byte[] bytes = (byte[]) serialize.invoke(payload);
             NativeRouteRequest request = ticket == null ? NativeRouteRequest.parse(bytes)
-                    : NativeRouteRequest.parseReroute(bytes, ticket.origin(), ticket.destination(),
+                    : NativeRouteRequest.parseReroute(bytes, ticket.origin(), ticket.destination(), ticket.mode(),
                             reason -> trace("route-reroute-reject-" + reason));
             if (request == null) {
                 if (ticket != null && Log.isLoggable(TAG, Log.DEBUG)) {
@@ -187,7 +189,15 @@ final class NativeRouteTransport {
     }
 
     void enableRerouting(Reroutes owner) {
-        reroutes = owner;
+        reroutes.add(owner);
+    }
+
+    private RerouteTicket takeReroute(Object payload) {
+        for (Reroutes source : reroutes) {
+            RerouteTicket ticket = source.take(payload);
+            if (ticket != null) return ticket;
+        }
+        return null;
     }
 
     void useWaypointNames(RouteWaypointNames names) {
@@ -195,7 +205,8 @@ final class NativeRouteTransport {
     }
 
     synchronized boolean isIssuedNavigation(String tripId) {
-        return delegate.navigationSessionAllowed() && issuedNavigation.contains(tripId);
+        return issuedNavigation.contains(tripId)
+                && delegate.navigationModes().contains(NativeRouteResponse.navigationTripMode(tripId));
     }
 
     String activeDestinationTitle(Object waypoint) {
@@ -217,12 +228,13 @@ final class NativeRouteTransport {
         while (issuedNavigation.size() > 128) issuedNavigation.remove(issuedNavigation.iterator().next());
     }
 
-    synchronized void clear() {
-        generation++;
-        issuedNavigation.clear();
+    void clear() {
+        synchronized (this) {
+            generation++;
+            issuedNavigation.clear();
+        }
         if (clearArrival != null) clearArrival.run();
-        Reroutes routing = reroutes;
-        if (routing != null) routing.clear();
+        for (Reroutes source : reroutes) source.clear();
         RouteWaypointNames names = waypointNames;
         if (names != null) names.clear();
         for (Attempt job : pending.toArray(new Attempt[0])) job.restore();
@@ -247,7 +259,7 @@ final class NativeRouteTransport {
         Runnable cancelLookup;
         String issuedId;
         final List<String> guidedIds = new ArrayList<>();
-        boolean navigationRequested;
+        Set<RoutePlan.Mode> navigationModes = Collections.emptySet();
         RoutePlan replacement;
         boolean closed;
 
@@ -265,9 +277,9 @@ final class NativeRouteTransport {
 
         boolean current() {
             if (closed || result.isDone() || epoch != generation) return false;
-            if (ticket != null) return delegate.navigationSessionAllowed() && ticket.isCurrent();
+            if (ticket != null) return delegate.navigationModes().contains(ticket.mode()) && ticket.isCurrent();
             return previewEpoch == previewGeneration && delegate.enabled()
-                    && (!navigationRequested || delegate.navigationEnabled());
+                    && delegate.navigationModes().containsAll(navigationModes);
         }
 
         void begin() {
@@ -285,7 +297,9 @@ final class NativeRouteTransport {
                         return;
                     }
                 }
-                navigationRequested = ticket != null || request.modes.contains(RoutePlan.Mode.DRIVING) && delegate.navigationEnabled();
+                EnumSet<RoutePlan.Mode> allowed = EnumSet.copyOf(request.modes);
+                allowed.retainAll(delegate.navigationModes());
+                navigationModes = allowed;
                 if (!current()) { restore(); return; }
                 pending.add(this);
                 String feature = NativeRouteRequest.waypointFeature(request.destinationWaypoint);
@@ -320,8 +334,8 @@ final class NativeRouteTransport {
                 }
                 trace("provider-request-" + request.modes);
                 Runnable release = ticket == null ? delegate.plan(request.modes, request.origin, request.destination,
-                        navigationRequested, this)
-                        : delegate.reroute(ticket.provider(), request.origin, request.destination, this);
+                        navigationModes, this)
+                        : delegate.reroute(ticket.provider(), ticket.mode(), request.origin, request.destination, this);
                 if (closed) {
                     if (release != null) release.run();
                 } else {
@@ -336,7 +350,7 @@ final class NativeRouteTransport {
             if (!current() || plans == null) { restore(); return; }
             EnumSet<RoutePlan.Mode> available = EnumSet.noneOf(RoutePlan.Mode.class);
             for (RoutePlan plan : plans) {
-                if (ticket != null && plan.provider != ticket.provider()) {
+                if (ticket != null && (plan.provider != ticket.provider() || plan.mode != ticket.mode())) {
                     trace("route-reroute-source-mismatch");
                     restore();
                     return;
@@ -349,9 +363,12 @@ final class NativeRouteTransport {
                 for (RoutePlan plan : plans) counts.put(plan.mode, counts.getOrDefault(plan.mode, 0) + 1);
                 trace("route-results selected=" + request.selectedMode() + " counts=" + counts);
             }
-            // A successful transit search may legitimately find no service. Keep the
-            // selected tab usable and let Maps omit empty alternatives from other tabs.
-            if (!available.contains(request.selectedMode()) || !request.modes.containsAll(available)) {
+            // A successful mixed query can have an empty transit tab (e.g. a short walk).
+            // Maps can still switch to the other returned tabs without querying again.
+            // RouteBatch reports lookup errors separately through onUnavailable.
+            boolean emptyTransitTab = !request.tabModes.isEmpty() && request.selectedMode() == RoutePlan.Mode.TRANSIT
+                    && !available.isEmpty();
+            if ((!emptyTransitTab && !available.contains(request.selectedMode())) || !request.modes.containsAll(available)) {
                 trace("route-results-unusable selected=" + request.selectedMode() + " available=" + available);
                 restore();
                 return;
@@ -363,7 +380,7 @@ final class NativeRouteTransport {
                         byte[] bytes = ticket == null
                                 ? NativeRouteResponse.build(plans, request.originWaypoint, request.origin,
                                         request.destinationWaypoint, request.destination, request.tabModes, request.selectedTab,
-                                        navigationRequested, guidedIds::add)
+                                        navigationModes, guidedIds::add)
                                 : NativeRouteResponse.buildReroute(plans, request, (id, plan) -> {
                                     issuedId = id;
                                     guidedIds.add(id);

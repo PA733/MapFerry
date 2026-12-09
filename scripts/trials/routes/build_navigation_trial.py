@@ -30,17 +30,17 @@ def install_named_observation(hooks, transport):
     request = hooks / "NativeRouteRequest.java"
     if "private static String waypointText(" in request.read_text():
         replace_once(request, "private static String waypointText(", "static String waypointText(")
-    decision = "&& DrivingNavigationTrial.enabled(request.origin, request.destination);"
-    replace_once(transport, decision, decision + "\n                NamedObservation.eligibility(request.origin, request.destination, delegate.navigationEnabled(), navigationRequested);")
+    decision = "navigationModes = allowed;"
+    replace_once(transport, decision, decision + "\n                NamedObservation.eligibility(request.origin, request.destination, delegate.navigationModes().contains(RoutePlan.Mode.DRIVING), navigationModes.contains(RoutePlan.Mode.DRIVING));")
     anchor = "RouteWaypointNames names = waypointNames;\n            if (names != null)"
     replace_once(transport, anchor, "NamedRequestObservation.Capture nameCapture = NamedRequestObservation.capture(payload, request, ticket);\n            " + anchor)
     anchor = "Attempt job = new Attempt(owner, argument, worker, result, epoch, previewEpoch, request, ticket);"
     replace_once(transport, anchor, anchor + "\n            job.nameCapture = nameCapture;\n"
                  "            if (nameCapture != null) job.restored = NamedRequestObservation.wire(request, nameCapture.expected());")
-    anchor = "boolean navigationRequested;\n"
+    anchor = "Set<RoutePlan.Mode> navigationModes = Collections.emptySet();\n"
     replace_once(transport, anchor, anchor + "        NamedRequestObservation.Capture nameCapture;\n        String restored;\n")
     anchor = 'trace("provider-request-" + request.modes);'
-    replace_once(transport, anchor, "if (navigationRequested) NamedRequestObservation.publish(nameCapture, restored, request, ticket, aliasName);\n                " + anchor)
+    replace_once(transport, anchor, "if (navigationModes.contains(RoutePlan.Mode.DRIVING)) NamedRequestObservation.publish(nameCapture, restored, request, ticket, aliasName);\n                " + anchor)
 
 
 def main():
@@ -75,10 +75,14 @@ def main():
             shutil.copyfile(HERE / name, hooks / name)
         response = hooks / "NativeRouteResponse.java"
         transport = hooks / "NativeRouteTransport.java"
-        replace_once(transport, "&& delegate.navigationEnabled();",
-                     "&& delegate.navigationEnabled() && DrivingNavigationTrial.enabled(request.origin, request.destination);")
+        # Driving comparison builds only emit guidance for the public driving controls.
+        # Once a matching trip reroutes, its new origin is checked by NavigationTrialArea.
+        anchor = "allowed.retainAll(delegate.navigationModes());"
+        replace_once(transport, anchor, anchor + """
+                allowed.retainAll(Collections.singleton(RoutePlan.Mode.DRIVING));
+                if (ticket == null && !DrivingNavigationTrial.enabled(request.origin, request.destination)) allowed.clear();""")
         marker = 'DrivingNavigationTrial.MARKER + (issued == null ? "" : "reroute/")' if args.arrival_observe else "DrivingNavigationTrial.MARKER"
-        replace_once(response, "String id = queryId +", f'String id = (guidance == null ? "" : {marker}) + queryId +')
+        replace_once(response, "String id = queryId +", f'String id = (guided ? {marker} : "") + queryId +')
         entry = hooks / "MapsSearchEntry.java"
         install = "\n            DrivingNavigationTrial.install(this, routeSymbols);"
         if args.arrival_observe:

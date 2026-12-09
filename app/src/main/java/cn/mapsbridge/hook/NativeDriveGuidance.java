@@ -1,13 +1,11 @@
 package cn.mapsbridge.hook;
 
 import cn.mapsbridge.hook.NativePlaceResponse.Wire;
-import dev.mapsbridge.core.Coordinates;
 import dev.mapsbridge.core.Provider;
 import dev.mapsbridge.core.RoutePlan;
-import java.util.List;
 
 /** Projects a provider's road maneuvers and arrival instructions into Maps 26.49. */
-final class NativeDriveGuidance {
+final class NativeDriveGuidance implements NativeRouteTrip.Guidance {
     // In the 26.49 host, independent real and synthetic drives completed on the first
     // approach to within ~100 m of the driving endpoint, even with several turns left.
     private static final double ARRIVAL_APPROACH_METERS = 100;
@@ -28,47 +26,12 @@ final class NativeDriveGuidance {
             if (i > 0 && (baidu ? step.enteringInstruction.isEmpty() : step.turn == RoutePlan.Turn.UNKNOWN)) return null;
             stepSeconds += step.durationSeconds;
         }
-        return stepSeconds > 0 && !passesDestinationEarly(plan)
+        return stepSeconds > 0 && !NativeRoadArrival.passesDestinationEarly(plan, ARRIVAL_APPROACH_METERS)
                 ? new NativeDriveGuidance(plan) : null;
     }
 
-    private static boolean passesDestinationEarly(RoutePlan plan) {
-        List<Coordinates> finalRoad = plan.steps.get(plan.steps.size() - 1).geometry;
-        Coordinates end = finalRoad.get(finalRoad.size() - 1).toWgs84();
-        double northPerDegree = Math.PI * 6_371_008.8 / 180;
-        double eastPerDegree = northPerDegree * Math.cos(Math.toRadians(end.latitude));
-
-        // Allow the final approach its direct distance to the endpoint plus one radius
-        // of extra driving for bends. First entry from outside is 100 m from the end.
-        // A route which starts inside the area can already have a substantial detour.
-        Coordinates start = plan.steps.get(0).geometry.get(0).toWgs84();
-        double tailToSkip = ARRIVAL_APPROACH_METERS + Math.min(ARRIVAL_APPROACH_METERS, start.distanceMetersTo(end));
-        double laterX = 0, laterY = 0;
-        for (int i = plan.steps.size() - 1; i >= 0; i--) {
-            List<Coordinates> road = plan.steps.get(i).geometry;
-            for (int j = road.size() - 1; j >= 0; j--) {
-                Coordinates point = road.get(j).toWgs84();
-                double x = (point.longitude - end.longitude) * eastPerDegree;
-                double y = (point.latitude - end.latitude) * northPerDegree;
-                double dx = laterX - x, dy = laterY - y;
-                double length = Math.hypot(dx, dy);
-                if (length > tailToSkip) {
-                    // Clip the edge at the boundary of the allowed tail and test its
-                    // interior as well as its ends. Provider vertices can be far apart.
-                    double limit = 1 - tailToSkip / length;
-                    double closest = Math.max(0, Math.min(limit, -(x * dx + y * dy) / (length * length)));
-                    if (Math.hypot(x + closest * dx, y + closest * dy) < ARRIVAL_APPROACH_METERS) return true;
-                }
-                tailToSkip = Math.max(0, tailToSkip - length);
-                laterX = x;
-                laterY = y;
-            }
-        }
-        return false;
-    }
-
     /** maneuverIndex includes the separate DESTINATION maneuver after the last moving step. */
-    void write(Wire maneuver, int maneuverIndex) {
+    @Override public void write(Wire maneuver, int maneuverIndex) {
         String speech;
         int rangeEndMeters = 0;
         if (maneuverIndex == 0) {
@@ -88,11 +51,7 @@ final class NativeDriveGuidance {
                 rangeEndMeters = Math.min(15, plan.steps.get(maneuverIndex - 1).distanceMeters / 2);
             }
         }
-        Wire cue = new Wire();
-        cue.integer(1, 1); // cjox: ACT
-        cue.integer(2, rangeEndMeters << 1); // Nonnegative sint32, metres
-        cue.text(6, speech);
-        maneuver.message(15, cue);
+        NativeRouteTrip.writeActionCue(maneuver, speech, rangeEndMeters);
     }
 
     private static String actionText(RoutePlan.Turn turn) {

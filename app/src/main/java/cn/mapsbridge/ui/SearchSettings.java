@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 
 import dev.mapsbridge.core.Provider;
+import dev.mapsbridge.core.RoutePlan;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -23,7 +24,9 @@ import java.security.KeyStore;
 import java.security.ProviderException;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.EnumSet;
 import java.util.Properties;
+import java.util.Set;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -80,24 +83,48 @@ public final class SearchSettings {
         return isEnabled(Preference.ROUTES);
     }
 
-    /** Allows the selected source to plan guided drives and replan them after a deviation. */
+    /** Older callers only requested driving navigation. */
     public boolean navigationEnabled() {
+        return navigationEnabled(RoutePlan.Mode.DRIVING);
+    }
+
+    public boolean navigationEnabled(RoutePlan.Mode mode) {
+        return navigationModes().contains(mode);
+    }
+
+    public Set<RoutePlan.Mode> navigationModes() {
         synchronized (LOCK) {
+            EnumSet<RoutePlan.Mode> enabled = EnumSet.noneOf(RoutePlan.Mode.class);
             try {
                 Properties settings = read();
-                return Boolean.parseBoolean(settings.getProperty(Preference.ROUTES.key))
-                        && Boolean.parseBoolean(settings.getProperty(Preference.NAVIGATION.key));
+                if (Boolean.parseBoolean(settings.getProperty(Preference.ROUTES.key))) {
+                    for (Preference preference : Preference.values()) {
+                        if (preference.mode != null && Boolean.parseBoolean(settings.getProperty(preference.key))) {
+                            enabled.add(preference.mode);
+                        }
+                    }
+                }
             } catch (IOException unreadable) {
-                return false;
+                // Without a readable set of preferences no mode is authorized.
             }
+            return enabled;
         }
     }
 
     enum Preference {
-        NEARBY("nearby"), SUGGESTIONS("providerSuggestions"), ROUTES("providerRoutes"), NAVIGATION("drivingNavigation");
+        NEARBY("nearby"), SUGGESTIONS("providerSuggestions"), ROUTES("providerRoutes"),
+        NAVIGATION("drivingNavigation", RoutePlan.Mode.DRIVING),
+        WALKING_NAVIGATION("walkingNavigation", RoutePlan.Mode.WALKING),
+        TRANSIT_NAVIGATION("transitNavigation", RoutePlan.Mode.TRANSIT);
         final String key;
+        final RoutePlan.Mode mode;
 
-        Preference(String key) { this.key = key; }
+        Preference(String key) { this(key, null); }
+
+        Preference(String key, RoutePlan.Mode mode) {
+            this.key = key;
+            this.mode = mode;
+        }
     }
 
     boolean isEnabled(Preference preference) {
@@ -113,7 +140,14 @@ public final class SearchSettings {
     void setEnabled(Preference preference, boolean enabled) throws IOException {
         synchronized (LOCK) {
             Properties settings = read();
-            if (preference == Preference.ROUTES && !enabled) settings.remove(Preference.NAVIGATION.key);
+            if (preference.mode != null && enabled && !Boolean.parseBoolean(settings.getProperty(Preference.ROUTES.key))) {
+                return;
+            }
+            if (preference == Preference.ROUTES && !enabled) {
+                for (Preference option : Preference.values()) {
+                    if (option.mode != null) settings.remove(option.key);
+                }
+            }
             settings.setProperty(preference.key, Boolean.toString(enabled));
             write(settings);
         }

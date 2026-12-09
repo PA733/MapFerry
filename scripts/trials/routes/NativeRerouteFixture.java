@@ -60,6 +60,10 @@ final class NativeRerouteFixture {
     }
 
     private Object serializeRequest() throws Exception {
+        return serializeRequest(RoutePlan.Mode.DRIVING);
+    }
+
+    private Object serializeRequest(RoutePlan.Mode travelMode) throws Exception {
         Wire waypoint = new Wire();
         byte[] point = RouteResponseArt.waypoint(destination);
         waypoint.write(point, 0, point.length);
@@ -67,14 +71,18 @@ final class NativeRerouteFixture {
         waypoint.integer(6, 2);
         Object place = type("yjm").getMethod("aa", type("cjur"), Context.class)
                 .invoke(null, proto("cjur", waypoint.toByteArray()), context);
-        return serializeRequest(place);
+        return serializeRequest(place, travelMode);
     }
 
     Object serializeRequest(Object place) throws Exception {
+        return serializeRequest(place, RoutePlan.Mode.DRIVING);
+    }
+
+    private Object serializeRequest(Object place, RoutePlan.Mode travelMode) throws Exception {
         // Reproduce the inputs to bmmn.e. Use preset driving preferences rather than starting
         // the account/settings backend used by bmmn.g in the Maps application.
         Wire mode = new Wire();
-        mode.integer(1, 0); // DRIVE
+        mode.integer(1, NativeRouteTrip.travelMode(travelMode));
         mode.integer(2, 3); // Same filtering enum emitted by ykw.a for the active drive mode.
         Wire options = new Wire();
         options.message(17, mode);
@@ -123,9 +131,11 @@ final class NativeRerouteFixture {
     static Object readReplacement(ClassLoader host, Context context, Coordinates origin, Coordinates destination,
                                   List<RoutePlan> plans) throws Exception {
         NativeRerouteFixture fixture = new NativeRerouteFixture(host, context, origin, destination);
-        Object request = fixture.serializeRequest();
-        NativeRouteRequest decoded = NativeRouteRequest.parseReroute((byte[]) call(request, "toByteArray"), origin, destination);
-        check(decoded != null);
+        RoutePlan.Mode travelMode = plans.get(0).mode;
+        Object request = fixture.serializeRequest(travelMode);
+        NativeRouteRequest decoded = NativeRouteRequest.parseReroute((byte[]) call(request, "toByteArray"),
+                origin, destination, travelMode, reason -> { throw new AssertionError("Rejected native " + travelMode + " request: " + reason); });
+        check(decoded != null && decoded.selectedMode() == travelMode);
         String[] issued = new String[1];
         byte[] response = NativeRouteResponse.buildReroute(plans, decoded, (id, chosen) -> issued[0] = id);
         Object group = fixture.field(fixture.candidate(request, response), "b");
@@ -157,7 +167,7 @@ final class NativeRerouteFixture {
         }
         byte[] packet = (byte[]) call(request, "toByteArray");
         check(NativeRouteRequest.parse(packet) == null);
-        NativeRouteRequest decoded = NativeRouteRequest.parseReroute(packet, OFF_ROUTE, DESTINATION,
+        NativeRouteRequest decoded = NativeRouteRequest.parseReroute(packet, OFF_ROUTE, DESTINATION, RoutePlan.Mode.DRIVING,
                 reason -> { throw new AssertionError("Rejected Maps packet: " + reason); });
         check(decoded != null && decoded.selectedMode() == RoutePlan.Mode.DRIVING);
         check(Arrays.equals(decoded.originWaypoint, (byte[]) call(waypoints.get(0), "toByteArray")));

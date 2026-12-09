@@ -19,7 +19,7 @@ import dev.mapsbridge.core.RoutePlan;
 final class RoutePayload {
     private static final String[] FORMAT_KEYS = {SearchWire.ROUTES, SearchWire.STYLED_ROUTES,
             SearchWire.DETAILED_ROUTES, SearchWire.MANEUVER_ROUTES, SearchWire.ARRIVAL_ROUTES,
-            SearchWire.PROVIDER_ARRIVAL_ROUTES};
+            SearchWire.PROVIDER_ARRIVAL_ROUTES, SearchWire.GUIDED_ROUTES};
     static final int CURRENT_FORMAT = FORMAT_KEYS.length;
     // The Binder transaction buffer is shared with other transactions in flight.
     static final int MAX_BYTES = 240 * 1024;
@@ -58,7 +58,8 @@ final class RoutePayload {
             out.writeUTF(route.mode.name());
             out.writeInt(route.distanceMeters);
             out.writeInt(route.durationSeconds);
-            if (format >= 5 && route.mode == RoutePlan.Mode.DRIVING) {
+            if (format >= 7 && route.mode == RoutePlan.Mode.TRANSIT) out.writeLong(route.estimatedArrivalEpochSeconds);
+            if (hasArrivalFlag(format, route.mode)) {
                 // A v5 client accepts arrival confirmation only for an AMap driving plan.
                 out.writeBoolean(route.arrivalConfirmed && (format >= 6 || route.provider == Provider.AMAP));
             }
@@ -90,11 +91,11 @@ final class RoutePayload {
                         }
                     }
                 }
-                if (format >= 4 && step.mode == RoutePlan.Mode.DRIVING) {
+                if (hasTurn(format, route.mode, step.mode)) {
                     RoutePlan.Turn turn = step.turn;
                     if (format < 6 && turn == RoutePlan.Turn.U_TURN) turn = RoutePlan.Turn.UNKNOWN;
                     out.writeUTF(turn.name());
-                    if (format >= 6 && route.provider == Provider.BAIDU) {
+                    if (hasEnteringInstruction(format, route.provider, route.mode, step.mode)) {
                         writeText(out, step.enteringInstruction, MAX_INSTRUCTION_CHARS);
                     }
                 }
@@ -130,7 +131,8 @@ final class RoutePayload {
                 require(countInMode <= RoutePlan.MAX_ALTERNATIVES);
                 int meters = in.readInt();
                 int seconds = in.readInt();
-                int arrivalFlag = format >= 5 && mode == RoutePlan.Mode.DRIVING ? in.readUnsignedByte() : 0;
+                long estimatedArrival = format >= 7 && mode == RoutePlan.Mode.TRANSIT ? in.readLong() : 0;
+                int arrivalFlag = hasArrivalFlag(format, mode) ? in.readUnsignedByte() : 0;
                 require(arrivalFlag <= 1 && (arrivalFlag == 0 || format >= 6 || provider == Provider.AMAP));
                 int stepCount = in.readUnsignedShort();
                 require(provider != Provider.SAMPLE && meters >= 0 && seconds >= 0
@@ -167,9 +169,9 @@ final class RoutePayload {
                             via.add(new RoutePlan.Stop(readText(in, MAX_STOP_CHARS), readPoint(in)));
                         }
                     }
-                    RoutePlan.Turn turn = format >= 4 && stepMode == RoutePlan.Mode.DRIVING
+                    RoutePlan.Turn turn = hasTurn(format, mode, stepMode)
                             ? RoutePlan.Turn.valueOf(in.readUTF()) : RoutePlan.Turn.UNKNOWN;
-                    String entering = format >= 6 && provider == Provider.BAIDU && stepMode == RoutePlan.Mode.DRIVING
+                    String entering = hasEnteringInstruction(format, provider, mode, stepMode)
                             ? readText(in, MAX_INSTRUCTION_CHARS) : "";
                     int points = in.readInt();
                     require(points >= 2 && points <= in.available() / 8);
@@ -181,7 +183,7 @@ final class RoutePayload {
                             stepMeters, stepSeconds, vehicle, color, headsign, stops, contribution, via);
                     steps.add(step.withTurn(turn).withEnteringInstruction(entering));
                 }
-                routes.add(new RoutePlan(provider, mode, meters, seconds, steps, arrivalFlag == 1));
+                routes.add(new RoutePlan(provider, mode, meters, seconds, steps, arrivalFlag == 1, estimatedArrival));
             }
         } catch (IllegalArgumentException invalidValue) {
             throw new IOException("Invalid route payload");
@@ -192,6 +194,21 @@ final class RoutePayload {
 
     private static Coordinates readPoint(DataInputStream in) throws IOException {
         return Coordinates.gcj02(in.readInt() / E7, in.readInt() / E7);
+    }
+
+    private static boolean hasArrivalFlag(int format, RoutePlan.Mode mode) {
+        return (format >= 5 && mode == RoutePlan.Mode.DRIVING) || (format >= 7 && mode == RoutePlan.Mode.WALKING);
+    }
+
+    private static boolean hasTurn(int format, RoutePlan.Mode mode, RoutePlan.Mode stepMode) {
+        return (format >= 4 && stepMode == RoutePlan.Mode.DRIVING)
+                || (format >= 7 && mode == RoutePlan.Mode.WALKING && stepMode == RoutePlan.Mode.WALKING);
+    }
+
+    private static boolean hasEnteringInstruction(int format, Provider provider, RoutePlan.Mode mode,
+                                                  RoutePlan.Mode stepMode) {
+        return (format >= 6 && provider == Provider.BAIDU && stepMode == RoutePlan.Mode.DRIVING)
+                || (format >= 7 && mode == RoutePlan.Mode.WALKING && stepMode == RoutePlan.Mode.WALKING);
     }
 
     private static void writePoint(DataOutputStream out, Coordinates point) throws IOException {

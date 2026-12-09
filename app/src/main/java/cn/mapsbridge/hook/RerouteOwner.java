@@ -200,14 +200,14 @@ final class RerouteOwner implements NativeRouteTransport.Reroutes {
                 || actualPlanner != planner.get(controller) || current.invoke(controller) != model
                 || !navigable.getBoolean(model) || !Integer.valueOf(2).equals(waypointCount.invoke(model))) return null;
         String id = (String) tripId.invoke(trip.get(model));
-        if (!ownsGuidedTrip(id)) return null;
+        if (!ownsGuidedTrip(id) || NativeRouteResponse.navigationTripMode(id) == RoutePlan.Mode.TRANSIT) return null;
         Object selectedEnd = lastWaypoint.invoke(model);
         Coordinates goal = coordinates(point.invoke(selectedEnd));
         Coordinates start = coordinates(geographic.invoke(projected.invoke(fix)));
         if (!area.test(start, goal)) return null;
         trace("public-reroute-owned-job");
         return new Ticket(controller, model, observing ? observed.manager.get(controller) : null, query, fix, start, goal,
-                NativeRouteResponse.driveTripProvider(id), selectedEnd);
+                NativeRouteResponse.navigationTripProvider(id), NativeRouteResponse.navigationTripMode(id), selectedEnd);
     }
 
     private Ticket matchOnlineTask(Object task) {
@@ -245,6 +245,7 @@ final class RerouteOwner implements NativeRouteTransport.Reroutes {
     final class Ticket implements NativeRouteTransport.RerouteTicket {
         final Coordinates origin, destination;
         final Provider provider;
+        final RoutePlan.Mode mode;
         final WeakReference<Object> selectedEnd;
         final WeakReference<Object> controller, model, guiders, raw, fix;
         final AtomicReference<WeakReference<Object>> outgoing = new AtomicReference<>();
@@ -257,7 +258,7 @@ final class RerouteOwner implements NativeRouteTransport.Reroutes {
         private int lastStep = -1;
 
         Ticket(Object controller, Object model, Object guiders, Object raw, Object fix,
-               Coordinates origin, Coordinates destination, Provider provider, Object selectedEnd) {
+               Coordinates origin, Coordinates destination, Provider provider, RoutePlan.Mode mode, Object selectedEnd) {
             this.controller = new WeakReference<>(controller);
             this.model = new WeakReference<>(model);
             this.guiders = new WeakReference<>(guiders);
@@ -266,9 +267,11 @@ final class RerouteOwner implements NativeRouteTransport.Reroutes {
             this.origin = origin;
             this.destination = destination;
             this.provider = provider;
+            this.mode = mode;
             this.selectedEnd = new WeakReference<>(selectedEnd);
         }
 
+        @Override public RoutePlan.Mode mode() { return mode; }
         @Override public Provider provider() { return provider; }
         @Override public Coordinates origin() { return origin; }
         @Override public Coordinates destination() { return destination; }
@@ -298,7 +301,8 @@ final class RerouteOwner implements NativeRouteTransport.Reroutes {
         }
 
         @Override public void issued(String id, RoutePlan plan) {
-            if (observing && ownsGuidedTrip(id) && NativeRouteResponse.navigationTripProvider(id) == provider && plan.provider == provider) {
+            if (observing && NativeRouteResponse.navigationTripProvider(id) == provider
+                    && NativeRouteResponse.navigationTripMode(id) == mode && plan.provider == provider && plan.mode == mode) {
                 issuedPlan = plan;
                 issued = id;
                 trace("public-reroute-provider-candidate");

@@ -3,6 +3,7 @@ package cn.mapsbridge.hook;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.UUID;
+import java.util.Set;
 import java.util.List;
 import java.util.Collections;
 import java.util.function.BiConsumer;
@@ -17,7 +18,10 @@ import dev.mapsbridge.core.RoutePlan;
 
 /** Local GetDirections response for the verified Maps 26.49 protocol. */
 final class NativeRouteResponse {
-    private static final String DRIVE_ID_PREFIX = "mapsbridge-drive-" + UUID.randomUUID() + "/";
+    private static final String SESSION = UUID.randomUUID() + "/";
+    private static final String DRIVE_ID_PREFIX = "mapsbridge-drive-" + SESSION;
+    private static final String WALK_ID_PREFIX = "mapsbridge-walk-" + SESSION;
+    private static final String TRANSIT_ID_PREFIX = "mapsbridge-transit-" + SESSION;
     private static final String DMS_ANGLE = "(\\d{1,3})[°º]\\s*(\\d{1,2})['′]\\s*(\\d{1,2}(?:\\.\\d+)?)\\s*[\"″]\\s*";
     private static final Pattern DMS_LABEL = Pattern.compile(
             DMS_ANGLE + "([NS])\\s*[,，]?\\s*" + DMS_ANGLE + "([EW])", Pattern.CASE_INSENSITIVE);
@@ -31,23 +35,43 @@ final class NativeRouteResponse {
     }
 
     static Provider driveTripProvider(String tripId) {
-        if (tripId == null || !tripId.startsWith(DRIVE_ID_PREFIX)) return null;
-        int start = DRIVE_ID_PREFIX.length();
-        int end = tripId.indexOf('/', start);
+        return tripProvider(tripId, DRIVE_ID_PREFIX);
+    }
+
+    private static Provider tripProvider(String tripId, String prefix) {
+        if (tripId == null || !tripId.startsWith(prefix)) return null;
+        int end = tripId.indexOf('/', prefix.length());
         if (end < 0 || end + 1 == tripId.length()) return null;
-        return switch (tripId.substring(start, end)) {
+        return switch (tripId.substring(prefix.length(), end)) {
             case "AMAP" -> Provider.AMAP;
             case "BAIDU" -> Provider.BAIDU;
             default -> null;
         };
     }
 
+    private static String prefix(RoutePlan.Mode mode) {
+        return switch (mode) {
+            case DRIVING -> DRIVE_ID_PREFIX;
+            case WALKING -> WALK_ID_PREFIX;
+            case TRANSIT -> TRANSIT_ID_PREFIX;
+        };
+    }
+
+    static RoutePlan.Mode navigationTripMode(String tripId) {
+        for (RoutePlan.Mode mode : RoutePlan.Mode.values()) {
+            String prefix = prefix(mode);
+            Provider provider = tripProvider(tripId, prefix);
+            if (provider != null) {
+                int offset = prefix.length() + provider.name().length();
+                if (tripId.startsWith("/guidance/", offset) && tripId.length() > offset + "/guidance/".length()) return mode;
+            }
+        }
+        return null;
+    }
+
     static Provider navigationTripProvider(String tripId) {
-        Provider provider = driveTripProvider(tripId);
-        if (provider == null) return null;
-        int modeMarker = DRIVE_ID_PREFIX.length() + provider.name().length();
-        return tripId.startsWith("/guidance/", modeMarker) && tripId.length() > modeMarker + "/guidance/".length()
-                ? provider : null;
+        RoutePlan.Mode mode = navigationTripMode(tripId);
+        return mode == null ? null : tripProvider(tripId, prefix(mode));
     }
 
     static byte[] build(List<RoutePlan> plans, byte[] originWaypoint, Coordinates origin,
@@ -66,25 +90,33 @@ final class NativeRouteResponse {
     static byte[] build(List<RoutePlan> plans, byte[] originWaypoint, Coordinates origin,
                         byte[] destinationWaypoint, Coordinates destination, List<Integer> tabModes, int selectedTab,
                         boolean includeDrivingGuidance, Consumer<String> guidedId) {
+        return build(plans, originWaypoint, origin, destinationWaypoint, destination, tabModes, selectedTab,
+                includeDrivingGuidance ? Collections.singleton(RoutePlan.Mode.DRIVING) : Collections.emptySet(), guidedId);
+    }
+
+    static byte[] build(List<RoutePlan> plans, byte[] originWaypoint, Coordinates origin,
+                        byte[] destinationWaypoint, Coordinates destination, List<Integer> tabModes, int selectedTab,
+                        Set<RoutePlan.Mode> navigationModes, Consumer<String> guidedId) {
         return encode(plans, originWaypoint, origin, destinationWaypoint, destination, tabModes,
-                selectedTab, includeDrivingGuidance, null, guidedId);
+                selectedTab, navigationModes, null, guidedId);
     }
 
     static byte[] buildReroute(List<RoutePlan> alternatives, NativeRouteRequest request, BiConsumer<String, RoutePlan> issued) {
         // The user did not select an alternative for this new origin. Deliver the first complete
-        // driving plan in provider order so the host receives a single recommended replacement.
+        // plan for the same mode in provider order so the host receives a single recommended replacement.
         for (RoutePlan plan : alternatives) {
-            if (NativeDriveGuidance.from(plan) != null) {
+            if (plan.mode == request.selectedMode() && (plan.mode == RoutePlan.Mode.TRANSIT
+                    ? NativeRouteTransit.canGuide(plan) : NativeRouteTrip.roadGuidance(plan) != null)) {
                 return encode(Collections.singletonList(plan), request.originWaypoint, request.origin,
-                        request.destinationWaypoint, request.destination, Collections.emptyList(), -1, true, issued, null);
+                        request.destinationWaypoint, request.destination, Collections.emptyList(), -1, Collections.singleton(plan.mode), issued, null);
             }
         }
-        throw new IllegalArgumentException("Missing driving guidance");
+        throw new IllegalArgumentException("Missing route guidance");
     }
 
     private static byte[] encode(List<RoutePlan> plans, byte[] originWaypoint, Coordinates origin,
                                  byte[] destinationWaypoint, Coordinates destination, List<Integer> tabModes,
-                                 int selectedTab, boolean includeDrivingGuidance, BiConsumer<String, RoutePlan> issued,
+                                 int selectedTab, Set<RoutePlan.Mode> navigationModes, BiConsumer<String, RoutePlan> issued,
                                  Consumer<String> guidedId) {
         if (plans.isEmpty() || plans.size() > RoutePlan.Mode.values().length * RoutePlan.MAX_ALTERNATIVES) {
             throw new IllegalArgumentException("Unexpected number of route alternatives");
@@ -111,16 +143,19 @@ final class NativeRouteResponse {
             int[] starts = new int[plan.steps.size()];
             int[] ends = new int[starts.length];
             directions.message(8, shape(plan, starts, ends));
-            NativeDriveGuidance guidance = includeDrivingGuidance ? NativeDriveGuidance.from(plan) : null;
-            Wire trip = NativeRouteTrip.build(plan, starts, ends, i, colors, guidance);
-            if (!tabModes.isEmpty() || plan.mode == RoutePlan.Mode.DRIVING) {
+            boolean authorized = navigationModes.contains(plan.mode);
+            NativeRouteTrip.Guidance roadGuidance = authorized ? NativeRouteTrip.roadGuidance(plan) : null;
+            boolean transitGuidance = authorized && plan.mode == RoutePlan.Mode.TRANSIT && NativeRouteTransit.canGuide(plan);
+            boolean guided = roadGuidance != null || transitGuidance;
+            Wire trip = NativeRouteTrip.build(plan, starts, ends, i, colors, roadGuidance, transitGuidance);
+            if (!tabModes.isEmpty() || plan.mode == RoutePlan.Mode.DRIVING || guided) {
                 String id = queryId + "-" + i;
-                if (plan.mode == RoutePlan.Mode.DRIVING) {
-                    id = DRIVE_ID_PREFIX + plan.provider.name() + (guidance == null ? "/" : "/guidance/") + id;
+                if (plan.mode == RoutePlan.Mode.DRIVING || guided) {
+                    id = prefix(plan.mode) + plan.provider.name() + (guided ? "/guidance/" : "/") + id;
                 }
                 if (!tabModes.isEmpty()) tripIds.add(id);
                 if (issued != null) issued.accept(id, plan);
-                if (guidance != null && guidedId != null) guidedId.accept(id);
+                if (guided && guidedId != null) guidedId.accept(id);
                 trip.text(49, id); // cjty.H, local reference used by wys.c and wvq.b
             }
             directions.message(2, trip);

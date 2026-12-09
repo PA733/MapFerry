@@ -160,6 +160,11 @@ final class NativePlaceResponse {
             varint(value);
         }
 
+        void integer64(int tag, long value) {
+            varint(tag << 3);
+            varint(value);
+        }
+
         void decimal(int tag, float value) {
             varint(tag << 3 | 5);
             int bits = Float.floatToRawIntBits(value);
@@ -167,11 +172,15 @@ final class NativePlaceResponse {
         }
 
         private void varint(int value) {
-            while ((value & ~0x7f) != 0) {
-                write((value & 0x7f) | 0x80);
+            varint(Integer.toUnsignedLong(value));
+        }
+
+        private void varint(long value) {
+            while ((value & ~0x7fL) != 0) {
+                write((int) (value & 0x7f) | 0x80);
                 value >>>= 7;
             }
-            write(value);
+            write((int) value);
         }
     }
 }

@@ -5,6 +5,10 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -14,16 +18,20 @@ import java.util.function.ToIntFunction;
 import dev.mapsbridge.core.RoutePlanner.Stage;
 
 final class AmapRoutes {
+    private static final ZoneOffset CHINA_TIME = ZoneOffset.ofHours(8);
+    private static final DateTimeFormatter TRANSIT_TIME = DateTimeFormatter.ofPattern("HH-mm", Locale.ROOT);
+
     private AmapRoutes() {}
 
     static List<RoutePlan> plan(PlaceSearch client, RoutePlan.Mode mode, Coordinates origin,
                                 Coordinates destination, String key, RoutePlanner.Diagnostics diagnostics,
-                                ToIntFunction<RoutePlan.Step> knownMetroColor)
+                                ToIntFunction<RoutePlan.Step> knownMetroColor, boolean guidedTransit)
             throws IOException, JSONException {
         String path;
         String options = "";
         String fields = "cost,polyline";
         String lineCity = "";
+        long departureEpochSeconds = 0;
         switch (mode) {
             case DRIVING:
                 path = "driving";
@@ -31,6 +39,7 @@ final class AmapRoutes {
                 break;
             case WALKING:
                 path = "walking";
+                fields += ",navi";
                 options = "&alternative_route=" + RoutePlan.MAX_ALTERNATIVES;
                 break;
             case TRANSIT:
@@ -42,6 +51,11 @@ final class AmapRoutes {
                 }
                 options = "&city1=" + PlaceSearch.encode(originCity.code) + "&city2=" + PlaceSearch.encode(destinationCity.code)
                         + "&AlternativeRoute=" + RoutePlan.MAX_ALTERNATIVES;
+                if (guidedTransit) {
+                    LocalDateTime departure = LocalDateTime.now(CHINA_TIME).truncatedTo(ChronoUnit.MINUTES);
+                    options += "&date=" + departure.toLocalDate() + "&time=" + TRANSIT_TIME.format(departure);
+                    departureEpochSeconds = departure.toEpochSecond(CHINA_TIME);
+                }
                 break;
             default:
                 throw new IllegalArgumentException();
@@ -70,8 +84,9 @@ final class AmapRoutes {
                 JSONObject plan = alternatives.getJSONObject(i);
                 List<RoutePlan.Step> steps = new ArrayList<>();
                 boolean arrivalConfirmed = false;
+                boolean inService = false;
                 if (transit) {
-                    addTransitSegments(plan.getJSONArray("segments"), steps, lineCity);
+                    inService = addTransitSegments(plan.getJSONArray("segments"), steps, lineCity);
                 } else {
                     arrivalConfirmed = addRoadSteps(plan.getJSONArray("steps"), mode, steps, false);
                 }
@@ -80,7 +95,10 @@ final class AmapRoutes {
                 failedAt = Stage.INVALID_DRIVING_DURATION;
                 int duration = Integer.parseInt(plan.getJSONObject("cost").getString("duration"));
                 failedAt = Stage.INVALID_DRIVING_PLAN;
-                plans.add(new RoutePlan(Provider.AMAP, mode, distance, duration, steps, arrivalConfirmed));
+                // AMap documents the whole-trip duration as including waiting. Only the requested
+                // departure minute anchors this estimate; no absolute stop or train times are inferred.
+                long estimatedArrival = inService && departureEpochSeconds != 0 && duration > 0 ? departureEpochSeconds + duration : 0;
+                plans.add(new RoutePlan(Provider.AMAP, mode, distance, duration, steps, arrivalConfirmed, estimatedArrival));
             } catch (JSONException | IllegalArgumentException invalidAlternative) {
                 // An incomplete alternative cannot be previewed. Preserve the other alternatives in order.
                 if (mode == RoutePlan.Mode.DRIVING) {
@@ -114,6 +132,7 @@ final class AmapRoutes {
         int first = steps.size();
         List<PointNote> pending = new ArrayList<>();
         RoutePlan.Turn previousAction = RoutePlan.Turn.UNKNOWN;
+        String previousWalkCue = "";
         boolean arrivalConfirmed = false;
         for (int i = 0; i < rows.length(); i++) {
             JSONObject step = rows.getJSONObject(i);
@@ -129,8 +148,9 @@ final class AmapRoutes {
             } catch (IllegalArgumentException | JSONException missingShape) {
                 if (meters == 0) {
                     previousAction = RoutePlan.Turn.UNKNOWN;
+                    previousWalkCue = "";
                     if (step.isNull("polyline") && i == rows.length() - 1 && steps.size() > first) {
-                        arrivalConfirmed |= drivingArrival(mode, step);
+                        arrivalConfirmed |= !transferWalk && roadArrival(step);
                     }
                     continue; // A zero-length arrival marker may omit its shape.
                 }
@@ -142,6 +162,7 @@ final class AmapRoutes {
             }
             if (oneVertex(points)) {
                 previousAction = RoutePlan.Turn.UNKNOWN;
+                previousWalkCue = "";
                 if (transferWalk) {
                     PointNote note = new PointNote(points.get(0), instruction, meters, seconds);
                     if (steps.size() > first && pending.isEmpty()) {
@@ -155,7 +176,7 @@ final class AmapRoutes {
                 } else if (meters != 0) {
                     if (mode == RoutePlan.Mode.DRIVING) throw new DrivingGeometryFailure(Stage.SINGLE_POINT_DRIVING_STEP);
                     throw new JSONException("Incomplete road shape");
-                } else if (i == rows.length() - 1 && steps.size() > first && drivingArrival(mode, step)) {
+                } else if (i == rows.length() - 1 && steps.size() > first && roadArrival(step)) {
                     List<Coordinates> lastShape = steps.get(steps.size() - 1).geometry;
                     arrivalConfirmed |= points.get(0).distanceMetersTo(lastShape.get(lastShape.size() - 1)) <= 2;
                 }
@@ -166,7 +187,18 @@ final class AmapRoutes {
             RoutePlan.Step movement = new RoutePlan.Step(mode, instruction, points, meters, seconds).withTurn(previousAction);
             if (mode == RoutePlan.Mode.DRIVING) {
                 previousAction = drivingAction(label(step.optJSONObject("navi"), "action"));
-                arrivalConfirmed = drivingArrival(mode, step);
+                arrivalConfirmed = roadArrival(step);
+            } else if (!transferWalk) {
+                // Like driving, the v5 walking action is performed AFTER this step's distance.
+                // Keep the actual walking/crossing words, including actions without a Maps icon.
+                String startCue = steps.size() == first ? label(step, "instruction") : previousWalkCue;
+                movement = movement.withEnteringInstruction(startCue);
+                JSONObject navi = step.optJSONObject("navi");
+                String action = label(navi, "action");
+                String auxiliary = label(navi, "assistant_action");
+                previousWalkCue = action.isEmpty() ? auxiliary : action;
+                previousAction = walkingAction(action);
+                arrivalConfirmed = roadArrival(step);
             }
             for (int n = pending.size() - 1; n >= 0; n--) {
                 PointNote note = pending.get(n);
@@ -185,8 +217,20 @@ final class AmapRoutes {
         return arrivalConfirmed;
     }
 
-    private static boolean drivingArrival(RoutePlan.Mode mode, JSONObject step) {
-        return mode == RoutePlan.Mode.DRIVING && "到达目的地".equals(label(step.optJSONObject("navi"), "assistant_action"));
+    private static boolean roadArrival(JSONObject step) {
+        return "到达目的地".equals(label(step.optJSONObject("navi"), "assistant_action"));
+    }
+
+    private static RoutePlan.Turn walkingAction(String action) {
+        return switch (action) {
+            case "向左前方行走" -> RoutePlan.Turn.SLIGHT_LEFT;
+            case "向右前方行走" -> RoutePlan.Turn.SLIGHT_RIGHT;
+            case "向左后方行走" -> RoutePlan.Turn.SHARP_LEFT;
+            case "向右后方行走" -> RoutePlan.Turn.SHARP_RIGHT;
+            case "向左转", "向左转弯" -> RoutePlan.Turn.LEFT;
+            case "向右转", "向右转弯" -> RoutePlan.Turn.RIGHT;
+            default -> drivingAction(action);
+        };
     }
 
     private static RoutePlan.Turn drivingAction(String action) {
@@ -252,8 +296,9 @@ final class AmapRoutes {
         }
     }
 
-    private static void addTransitSegments(JSONArray segments, List<RoutePlan.Step> steps,
-                                           String lineCity) throws JSONException {
+    private static boolean addTransitSegments(JSONArray segments, List<RoutePlan.Step> steps,
+                                              String lineCity) throws JSONException {
+        boolean inService = true;
         for (int i = 0; i < segments.length(); i++) {
             JSONObject segment = segments.getJSONObject(i);
             int before = steps.size();
@@ -283,6 +328,11 @@ final class AmapRoutes {
                 if (lines.length() > 0) {
                     // Lines in this array are substitutes for a single ride, not successive transfers.
                     JSONObject line = lines.getJSONObject(0);
+                    // Off-hours v5 responses can include daytime lines and the normal journey
+                    // duration, excluding the overnight wait. Keep these alternatives as previews.
+                    if (line.optInt("bustimetag", -1) == 2 || label(line, "bus_time_tips").contains("不在运营时间内")) {
+                        inService = false;
+                    }
                     String name = label(line, "name");
                     String from = label(line.optJSONObject("departure_stop"), "name");
                     String to = label(line.optJSONObject("arrival_stop"), "name");
@@ -292,7 +342,7 @@ final class AmapRoutes {
                     RoutePlan.Step trip = RoutePlanner.ride(ride, geometry(line), name, from, to,
                             RoutePlanner.optionalMeters(line, "distance"), duration(line),
                             vehicle(label(line, "type")), RoutePlanner.lineColor(label(line, "uicolor")), stops,
-                            viaStops(line.optJSONArray("via_stops"), via), lineCity, label(line, "id"));
+                            viaStops(line.optJSONArray("via_stops"), via), lineCity, label(line, "id"), "");
                     steps.add(trip);
                 }
             }
@@ -304,7 +354,7 @@ final class AmapRoutes {
                         label(railway.optJSONObject("departure_stop"), "name"),
                         label(railway.optJSONObject("arrival_stop"), "name"),
                         RoutePlanner.optionalMeters(railway, "distance"), RoutePlanner.optionalInteger(railway, "time"),
-                        RoutePlan.Vehicle.TRAIN, -1, -1, Collections.emptyList(), lineCity, label(railway, "id")));
+                        RoutePlan.Vehicle.TRAIN, -1, -1, Collections.emptyList(), lineCity, label(railway, "id"), ""));
             }
             JSONObject taxi = part(segment, "taxi");
             if (taxi != null) {
@@ -316,6 +366,7 @@ final class AmapRoutes {
                 throw new JSONException("Empty transit segment");
             }
         }
+        return inService;
     }
 
     private static List<RoutePlan.Stop> viaStops(JSONArray rows, int expected) {

@@ -22,11 +22,13 @@ import dev.mapsbridge.core.RoutePlan;
 public final class RouteResponseArt {
     public static void main(String[] args) {
         try {
+            boolean transitReplay = args.length >= 3 && "transit-navigation".equals(args[1]);
+            boolean walkReplay = args.length >= 3 && "walking-navigation".equals(args[1]);
             boolean nativeTranslation = args.length == 3 && "navigation-translate".equals(args[1]);
             boolean nativeReplay = args.length == 3 && "navigation-replay".equals(args[1]);
             boolean baiduNavigation = args.length == 3 && "baidu-navigation".equals(args[1]);
             ClassLoader parent = RouteResponseArt.class.getClassLoader();
-            ClassLoader host = nativeTranslation || nativeReplay || baiduNavigation
+            ClassLoader host = transitReplay || walkReplay || nativeTranslation || nativeReplay || baiduNavigation
                     ? new PathClassLoader(args[0] + ":" + args[2], args[2] + "!/lib/arm64-v8a", parent)
                     : new PathClassLoader(args[0], parent);
             if (android.os.Looper.getMainLooper() == null) android.os.Looper.prepareMainLooper();
@@ -44,6 +46,18 @@ public final class RouteResponseArt {
             Context context = new ContextWrapper(null) {
                 @Override public Resources getResources() { return res; }
             };
+            if (transitReplay) {
+                if (args.length == 4) TransitGuidanceFixture.publicSamples(host, context);
+                TransitGuidanceFixture.verify(host, context, true);
+                TransitGuidanceFixture.verify(host, context, false);
+                System.out.println("OK native-transit-navigation");
+                return;
+            }
+            if (walkReplay) {
+                NativeWalkingFixture.verify(host, context, args.length == 4 && "samples".equals(args[3]));
+                System.out.println("OK native-walking-navigation");
+                return;
+            }
             if (nativeReplay) {
                 NativeDrivingReplayFixture.verify(host, context);
                 System.out.println("OK native-guidance-replay");
@@ -262,11 +276,19 @@ public final class RouteResponseArt {
                 .newInstance(defaultFlags(host, "cgfi"), unused);
         Class<?> modeState = host.loadClass("xak");
         equal(true, modeState.getMethod("p", modeState).invoke(null, state)); // tab changes can reuse this response
-        List<?> slots = (List<?>) field(field(field(routes, "b"), "r"), "c");
+        Object metadata = field(field(routes, "b"), "r");
+        equal(2, field(metadata, "d")); // Transit stays selected even when the provider finds no service.
+        List<?> slots = (List<?>) field(metadata, "c");
         equal(tabModes.size(), slots.size());
         for (int i = 0; i < slots.size(); i++) {
             int mode = tabModes.get(i);
-            equal(mode == 0 || mode == 2 || mode == 3 ? 2 : 0, field(slots.get(i), "c"));
+            boolean supported = mode == 0 || mode == 2 || mode == 3;
+            equal(supported ? 2 : 0, field(slots.get(i), "c"));
+            if (supported) {
+                List<?> groups = (List<?>) field(field(slots.get(i), "d"), "c");
+                boolean hasPlans = plans.stream().anyMatch(p -> NativeRouteTrip.travelMode(p.mode) == mode);
+                equal(hasPlans ? 1 : 0, groups.size());
+            }
         }
         Object adapter = grouping.getConstructors()[0].newInstance(flags, defaultFlags(host, "cgun"),
                 defaultFlags(host, "cgtu"), defaultFlags(host, "cgkk"));

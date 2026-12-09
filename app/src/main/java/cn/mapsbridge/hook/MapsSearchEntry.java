@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
@@ -61,8 +62,8 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private NativeSuggestions suggestions;
     private NativeRouteTransport routes;
     private volatile boolean routeAccess;
-    private volatile boolean navigationAccess;
-    private volatile boolean nativeNavigationAvailable;
+    private volatile Set<RoutePlan.Mode> navigationAccess = Collections.emptySet();
+    private volatile boolean roadNavigationAvailable;
     private boolean suggestEnabled;
     private int preferenceGeneration;
     private final ExecutorService preferences = Executors.newSingleThreadExecutor();
@@ -70,7 +71,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
         @Override public void onChange(boolean selfChange) {
             if (routes != null) {
                 routeAccess = false;
-                navigationAccess = false;
+                navigationAccess = Collections.emptySet();
                 routes.clear();
             }
             if (resumedActivity != null) {
@@ -192,12 +193,13 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
             NativeRouteTransport.Delegate routeDelegate = new NativeRouteTransport.Delegate() {
                 @Override public boolean enabled() { return routeAccess && resumedActivity != null; }
 
-                @Override public boolean navigationEnabled() {
-                    return resumedActivity != null && navigationSessionAllowed();
-                }
-
-                @Override public boolean navigationSessionAllowed() {
-                    return routeAccess && navigationAccess && nativeNavigationAvailable;
+                @Override public Set<RoutePlan.Mode> navigationModes() {
+                    if (!routeAccess) return Collections.emptySet();
+                    Set<RoutePlan.Mode> allowed = navigationAccess;
+                    if (roadNavigationAvailable) return allowed;
+                    // Transit uses Maps' separate live trip session.
+                    return allowed.contains(RoutePlan.Mode.TRANSIT)
+                            ? Collections.singleton(RoutePlan.Mode.TRANSIT) : Collections.emptySet();
                 }
 
                 @Override public Runnable localAliasName(long high, long low, Consumer<String> reply) {
@@ -216,25 +218,25 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
 
                 @Override public Runnable plan(List<RoutePlan.Mode> modes, Coordinates origin, Coordinates destination,
                                                SearchClient.RouteListener listener) {
-                    return plan(modes, origin, destination, false, listener);
+                    return plan(modes, origin, destination, Collections.emptySet(), listener);
                 }
 
                 @Override public Runnable plan(List<RoutePlan.Mode> modes, Coordinates origin, Coordinates destination,
-                                               boolean navigationRequested, SearchClient.RouteListener listener) {
-                    if (!enabled() || navigationRequested && !navigationEnabled()) {
+                                               Set<RoutePlan.Mode> guided, SearchClient.RouteListener listener) {
+                    if (!enabled() || !navigationModes().containsAll(guided)) {
                         listener.onUnavailable();
                         return () -> {};
                     }
-                    return SearchClient.planRoutes(context, modes, origin, destination, navigationRequested, listener);
+                    return SearchClient.planRoutes(context, modes, origin, destination, guided, listener);
                 }
 
-                @Override public Runnable reroute(Provider provider, Coordinates origin, Coordinates destination,
+                @Override public Runnable reroute(Provider provider, RoutePlan.Mode mode, Coordinates origin, Coordinates destination,
                                                   SearchClient.RouteListener listener) {
-                    if (!navigationSessionAllowed()) {
+                    if (!navigationModes().contains(mode)) {
                         listener.onUnavailable();
                         return () -> {};
                     }
-                    return SearchClient.rerouteDrive(context, provider, origin, destination, listener);
+                    return SearchClient.reroute(context, provider, mode, origin, destination, listener);
                 }
             };
             routes = NativeRouteTransport.install(hooks, routeSymbols, routeDelegate);
@@ -258,10 +260,21 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
                         false);
                 navigationHooks.activate();
                 routes.enableRerouting(owner);
-                nativeNavigationAvailable = true;
+                roadNavigationAvailable = true;
             } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
                 navigationHooks.discard();
-                Log.w(TAG, "Driving navigation unavailable: " + unavailable.getClass().getSimpleName());
+                Log.w(TAG, "Provider navigation unavailable: " + unavailable.getClass().getSimpleName());
+            }
+            HostHooks liveTripHooks = new HostHooks(this);
+            try {
+                NativeTransitCandidates.install(liveTripHooks, routeSymbols, routes::isIssuedNavigation);
+                TransitRerouteOwner transitOwner = TransitRerouteOwner.install(liveTripHooks, routeSymbols,
+                        routes::isIssuedNavigation);
+                liveTripHooks.activate();
+                routes.enableRerouting(transitOwner);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                liveTripHooks.discard();
+                Log.w(TAG, "Transit rerouting unavailable: " + unavailable.getClass().getSimpleName());
             }
             HostHooks arrivalHooks = new HostHooks(this);
             try {
@@ -300,7 +313,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private void readRoutePreference(Context context, int generation) {
         preferences.execute(() -> {
             boolean allowed = SourceAccess.routesEnabled(context);
-            boolean navigation = allowed && SourceAccess.navigationEnabled(context);
+            Set<RoutePlan.Mode> navigation = allowed ? SourceAccess.navigationModes(context) : Collections.emptySet();
             main.post(() -> {
                 if (preferenceGeneration == generation) {
                     routeAccess = allowed;
@@ -383,7 +396,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
         if (routes != null && observedContext != null) return;
         ++preferenceGeneration;
         routeAccess = false;
-        navigationAccess = false;
+        navigationAccess = Collections.emptySet();
         if (observedContext != null) {
             observedContext.getContentResolver().unregisterContentObserver(preferenceObserver);
             observedContext = null;

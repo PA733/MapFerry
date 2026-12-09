@@ -1,0 +1,46 @@
+{
+  "scope": "Official route responses for two fixed public Guangzhou journeys, replayed through RoutePlanner.planNavigation. This measures provider timing data independently of the Maps screen or Live Trips service.",
+  "publicRoutes": {
+    "short": "Canton Tower area to the public roadside endpoint used in the Guangzhou arrival controls",
+    "long": "Canton Tower to Tianhe Sports Center"
+  },
+  "amap": {
+    "endpoint": "/v5/direction/transit/integrated",
+    "request": "city1=020, city2=020, show_fields=cost,polyline; Chinese local date and time",
+    "noon": {
+      "short": { "durationSeconds": [1722, 1683, 1729], "hasTripEta": [true, true, true] },
+      "long": { "durationSeconds": [1808, 1739, 3168], "hasTripEta": [true, true, true] }
+    },
+    "around0029": {
+      "short": { "durationSeconds": [1452, 1686, 1711], "hasTripEta": [false, false, false] },
+      "long": { "durationSeconds": [1808, 3548, 3351], "hasTripEta": [false, true, true] }
+    },
+    "timing": "The estimate adds the provider's whole-route duration, including waiting, to the departure minute sent in the request. Four out-of-service alternatives still had duration and geometry, but also bustimetag=2 and an explicit out-of-hours message. These retain their preview without a leave-now estimate. The two night-bus alternatives had tag 0 or 1, including warnings of an approaching last bus."
+  },
+  "baidu": {
+    "endpoint": "/direction/v2/transit",
+    "request": "Default local departure; page_size=3. Both endpoint city IDs are 257.",
+    "short": { "durationSeconds": [1480], "hasTripEta": [true] },
+    "long": { "durationSeconds": [3090, 3409, 3283], "hasTripEta": [true, true, true] },
+    "timing": "Every local alternative supplied its complete route arrival date and time. One example was 2026-12-10 01:16:30 China Standard Time, equivalent to 2026-12-09T17:16:30Z. Line fields first_time, last_time and the optional departure list were not used as a scheduled stop or an actual vehicle. Default intercity service is for the following day, so it is not given a local leave-now estimate."
+  },
+  "operatingNightBus": {
+    "route": "Guangzhou Railway Station bus terminus to Yingbinguan",
+    "localRequestTime": "around 00:36 China Standard Time",
+    "line": "Night 79, returned as each provider's first alternative",
+    "amap": { "durationSeconds": 1332, "intermediateStops": 1 },
+    "baidu": {
+      "durationSeconds": 1372,
+      "predictedArrival": "00:58:52",
+      "rideStopCount": 2,
+      "intermediateStop": "越秀公园①",
+      "intermediateStopDistanceToRideShapeMetersApprox": 1,
+      "headsign": "广州南站总站"
+    },
+    "note": "Baidu supplied the ordered intermediate station in detail.stop_info in the requested GCJ02 frame. Its stop_num includes the alighting stop. The integration retains the count alone when the list is incomplete or contains invalid coordinates."
+  },
+  "references": [
+    "https://lbs.amap.com/api/webservice/guide/api/newroute",
+    "https://lbs.baidu.com/docs/webapi?title=directionv2/webservice-direction/transit"
+  ]
+}

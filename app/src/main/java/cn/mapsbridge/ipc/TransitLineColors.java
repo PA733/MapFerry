@@ -106,9 +106,7 @@ final class TransitLineColors {
                     steps.set(i, step.withLineColor(color));
                 }
             }
-            result.add(steps == null ? route
-                    : new RoutePlan(route.provider, route.mode, route.distanceMeters, route.durationSeconds, steps,
-                            route.arrivalConfirmed));
+            result.add(steps == null ? route : route.withSteps(steps));
         }
         return result;
     }

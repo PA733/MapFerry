@@ -35,8 +35,10 @@ public final class RoutePlan {
     public final int distanceMeters;
     public final int durationSeconds;
     public final List<Step> steps;
-    /** The provider explicitly identified arrival at the final driving maneuver. */
+    /** The provider identified the destination of the final road or walking step. */
     public final boolean arrivalConfirmed;
+    /** Estimated end of a leave-now transit trip, in Unix seconds. Zero means unavailable. */
+    public final long estimatedArrivalEpochSeconds;
 
     public RoutePlan(Provider provider, Mode mode, int distanceMeters, int durationSeconds, List<Step> steps) {
         this(provider, mode, distanceMeters, durationSeconds, steps, false);
@@ -44,8 +46,15 @@ public final class RoutePlan {
 
     public RoutePlan(Provider provider, Mode mode, int distanceMeters, int durationSeconds, List<Step> steps,
                      boolean arrivalConfirmed) {
+        this(provider, mode, distanceMeters, durationSeconds, steps, arrivalConfirmed, 0);
+    }
+
+    public RoutePlan(Provider provider, Mode mode, int distanceMeters, int durationSeconds, List<Step> steps,
+                     boolean arrivalConfirmed, long estimatedArrivalEpochSeconds) {
         if (provider != Provider.AMAP && provider != Provider.BAIDU || mode == null
-                || arrivalConfirmed && mode != Mode.DRIVING
+                || arrivalConfirmed && mode == Mode.TRANSIT
+                || estimatedArrivalEpochSeconds < 0 || estimatedArrivalEpochSeconds > 253402300799L
+                || estimatedArrivalEpochSeconds != 0 && mode != Mode.TRANSIT
                 || distanceMeters < 0 || durationSeconds < 0 || steps == null || steps.isEmpty()) {
             throw new IllegalArgumentException("无效的路线方案。");
         }
@@ -60,6 +69,16 @@ public final class RoutePlan {
         this.durationSeconds = durationSeconds;
         this.steps = Collections.unmodifiableList(new ArrayList<>(steps));
         this.arrivalConfirmed = arrivalConfirmed;
+        this.estimatedArrivalEpochSeconds = estimatedArrivalEpochSeconds;
+    }
+
+    public RoutePlan withEstimatedArrival(long epochSeconds) {
+        return new RoutePlan(provider, mode, distanceMeters, durationSeconds, steps, arrivalConfirmed, epochSeconds);
+    }
+
+    public RoutePlan withSteps(List<Step> updated) {
+        return new RoutePlan(provider, mode, distanceMeters, durationSeconds, updated, arrivalConfirmed,
+                estimatedArrivalEpochSeconds);
     }
 
     public static final class Step {

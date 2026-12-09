@@ -5,10 +5,12 @@
 路线开关使用模块内已保存的默认来源。选择「我的位置」时，模块先按定位的新鲜度和精度判断能否把该点用作端点；明确选中两个地标则直接检查这两个地标。正式查询只跨进程传输方式和起终点的 WGS84 坐标。用于恢复 Maps 地点身份的原始端点对象保留在宿主进程。地点搜索的城市、附近半径和联想授权分别生效。
 
 - 高德驾车、步行使用路径规划 2.0，公交额外向高德逆地理查询起终点的城市编码。百度的普通路线查询使用 Direction v2，支持本机计算 SN。两家均保留供应商给出的距离、耗时、分段轨迹，以及公交线路、上车站、下车站和步行接驳。[高德路径规划 2.0](https://lbs.amap.com/api/webservice/guide/api/newroute) · [百度路线规划](https://lbsyun.baidu.com/docs/webapi?title=directionv2/direction-api-v2)
-- 服务在每次网络调用前检查授权和配置，每种方式最多交付三个方案。Maps 常在同一次预览中询问多个方式，模块并行查询，在同一超时内按标签顺序合并。某个未选方式确实无路线时，其余方式仍可交付。当前所选方式无结果或某个查询失败时，把整笔交回 Google。取消、超时、无可用方案、回包超过 IPC 上限或无法转换时，沿用 Maps 的请求生命周期。途经点和带有未支持条件的请求继续交给 Google。
-- Maps 保留原生按钮、路线列表和地图。供应商折线换算为 WGS84 后写入每条方案。步骤优先显示服务商的分段距离，缺失时按该段折线累计估算；步行分段共享同一段步行行程，换乘按实际乘车段分开。公交站名作为上下车提示展示。用户另行开启驾车导航后，符合条件的驾车方案也可用于原生逐向引导。
+- 服务在每次网络调用前检查授权和配置，每种方式最多交付三个方案。Maps 常在同一次预览中询问多个方式，模块并行查询，在同一超时内按标签顺序合并。某个未选方式确实无路线时，其余方式仍可交付。公交标签被选中、查询成功但没有公交方案时，只要同批有其他可用方案，公交标签会保持为空，切换到步行或驾车仍能选择供应商方案。整批没有方案、其他所选方式无结果或某个查询失败时，交由 Google 处理。取消、超时、无可用方案、回包超过 IPC 上限或无法转换时，沿用 Maps 的请求生命周期。途经点和带有未支持条件的请求继续交给 Google。
+- Maps 保留原生按钮、路线列表和地图。供应商折线换算为 WGS84 后写入每条方案。步骤优先显示服务商的分段距离，缺失时按该段折线累计估算；步行分段共享同一段步行行程，换乘按实际乘车段分开。公交站名作为上下车提示展示。用户可按需分别开启驾车、步行和公交导航。只有开启了相应方式、且该方案带有所需引导数据时，才交给 Maps 的实时导航入口。
 
 从外部打开 Google Maps 路线链接时，链接解析响应有时已经附带 Google 算好的方案，Maps 会直接展示；仅切换到已经预取了方案的标签也可能复用它。在固定路线实测中，从原生页交换端点触发了新的在线查询。验证替换时需同时核对实际传输、当前方式和界面上的路线数值。
+
+0.11.0 在「天河体育中心口袋公园」地点卡上复测了另一个入口。此前选中公交时，从卡片点「路线」，百度同批返回公交 0 条、驾车和步行各 1 条。Maps 在公交页显示自己的无路线提示，标签上仍能看见驾车 1 分钟、步行 7 分钟。切到步行后直接点 **Start** 进入百度步行导航，全程保持原方向。[公交空结果与步行标签实屏](verification/1068916962/walking-transit/empty-transit-walking-tab.jpg)
 
 ## 驾车分步预览
 
@@ -54,6 +56,43 @@ Maps 26.49 的导航模型、屏幕和系统服务各自反映不同状态。底
 在体育中心附近另做了同一条 633 米高德进场路线的前台对照。使用新旧提示窗口时，各有 3 条匹配的高德重算方案被实际采用，最后一段均为 7 米。旧窗口的回放没有观察到引擎完成标记，新窗口在离道路终点约 94 米时观察到了该标记。两次的独立到达判定分别在距道路终点约 54、58 米时进入 `ARRIVED`，都显示了原生到达卡，当时均尚未通过最后一个路口。末段修正改善了引擎完成状态，前台能否显示到达卡还取决于 Maps 的独立判定。[同一路线新旧提示窗口对照](verification/1068916962/navigation-arrival-two-source.json)
 
 专门的偏航对照在行驶约 638 米时沿同一路口走向另一条实际道路。模拟位置偏离当时采用的百度路线 177 米，Maps 标记为偏航并因定位变化（`LOCATION_PROCESSING`）发起重算，实际采用了百度新方案的行程标识和全部 71 个顶点。下一次定位距新折线 2 米，导航回到第 0 步。在驶入岔路之前，另有一次路线刷新（`TRIP_UPDATE`）也发起了重算，单看重算次数无法判断车辆是否真的偏离。[百度岔路回放](verification/1068916962/navigation-arrival-two-source.json)
+
+## 原生步行导航
+
+在模块设置中同时开启「使用高德或百度规划大陆路线」和「使用默认来源进行大陆步行导航」。在 Maps 用「我的位置」作起点，重新查询路线并选择步行方案。Maps 依据该方案的步行轨迹和路口指令提供 **Start**。向供应商查询路线时保留实际行进顺序，按每一步进入路段的位置交付指令，并分别保存所选地点和实际步行道路末点。切换备选后，导航使用所选方案的数据。
+
+高德使用路径规划 2.0，百度使用步行路线规划接口。方案须具备逐段轨迹、指令、可用里程与耗时，以及能确认的终点。若行程早段已经经过步行终点附近、沿路却还要走一段，Maps 可能提前结束，该备选会保留为预览。偏离路线后，只有能核对当前步行行程、在线请求和原目的地时，才向该行程原用的来源重新查询步行路线。[高德步行规划](https://lbs.amap.com/api/webservice/guide/api/newroute) · [百度步行规划](https://lbsyun.baidu.com/docs/webapi?title=directionv2/webservice-direction/walking)
+
+在同一 Pixel 的独立 Maps 步行引擎中回放高德、百度各自的广州公开路线，验证了逐步推进、实际采用新的同源步行方案和引擎判定到达。两家的短程分别为 357 米和 309 米，到达判定都发生在最后一个可走顶点约 8–9 米处。另一条 564 米控制路线在偏离原轨迹 167 米后被判定偏航，返回后恢复匹配。[步行引擎与备选回放](verification/1068916962/walking-navigation.json)
+
+在香港科学园的 Google 原生对照中，选两个固定端点时步行页显示 **Preview**，改用「我的位置」后出现 **Start**。点击后真实的导航服务启动，出现街名、下一步指令和剩余时间。[Google 原生入口对照](verification/1068916962/walking-transit-native.json)
+
+| 广州步行前台对照 | 点 Start 后实际观察到的行为 |
+| --- | --- |
+| 高德，357 米，5 步 | 重新查询后路线页显示约 5 分钟。步行服务启动，实屏复测看到距路口 100 米「左转」、随后右转的提示，另一次采样看到距终点 90 米的提示。模拟定位走到道路末点后出现到达面板。[路口指令](verification/1068916962/walking-transit/amap-walk-turn.jpg) · [到达](verification/1068916962/walking-transit/amap-walk-arrival.jpg) |
+| 百度，309 米，3 步 | 导航屏幕显示距下一路口 180 米的「右前方直行」。沿 632 米的绕行轨迹回放，采样位置一度距原路线 118 米，行程中交付了十次同源重算响应。距道路末点 1 米时出现 **Arriving at** 和 **Restart**。[转向](verification/1068916962/walking-transit/baidu-walk-turn.jpg) · [到达](verification/1068916962/walking-transit/baidu-walk-arrival.jpg) |
+
+步行回放独立记录实际偏离原路线的距离和在线重算响应。此次前台日志没有逐笔记录十次重算的触发原因及最后采用的几何。[步行前台记录](verification/1068916962/walking-transit-native.json)
+
+## 原生公交行程跟踪
+
+开启「使用高德或百度规划大陆路线」和「使用默认来源进行大陆公交导航」，在 Maps 从「我的位置」查询公交，点开要乘坐的那条方案，在详情中点 **Start**。Maps 使用自己的 Live Trips 跟踪接驳、乘车和换乘阶段。一条方案至少要有一段乘车，且每段有实际线路名、上车站、下车站和乘车耗时。Maps 还会检查这趟行程的预计到达时刻，决定是否提供开始入口。
+
+高德查询时按中国标准时间传入当前日期和出发分钟，用该时刻加上所选方案的总耗时估计抵达目的地的时间。高德的总耗时包含等车时间。如果高德明确提示线路已停运，该方案仍可预览。百度读取同城回复中整条路线的 `arrive_time`，按中国标准时间解析为确定的日期和时刻。百度跨城方案可能按次日安排，因此保留为预览。两个来源均在处理该次查询时确定全程预计到达值，后续切换页面时继续沿用。线路首末班属于运营时段，逐站实时时间、延误和具体车次需要相应数据。[高德公交规划](https://lbs.amap.com/api/webservice/guide/api/newroute) · [百度公交规划](https://lbsyun.baidu.com/docs/webapi?title=directionv2/webservice-direction/transit) · [广州白天与午夜方案对照](verification/1068916962/transit-provider-timing.json)
+
+另在 Pixel 的独立进程中，将广州塔到天河体育中心的高德、百度回包送入 Maps 原生 Live Trips 引擎，以位置变化驱动跟踪。高德三个备选有两个可开始，另一个含已停运线路。百度三个备选均可开始。五条可用方案都推进至最后一段，并产生原生行程结束事件。[公交引擎阶段与结束验证](verification/1068916962/transit-live-trips.json)
+
+同一批公交方案可能同时包含夜班车和已停运的线路。路线详情保留全部备选供查看。启动当前供应商的 Live Trips 行程时，只将可引导的备选传给引擎，并保留所选方案及其余可用方案的原始顺序。Pixel 的引擎对照中，一批高德方案包含已收班的 5 路、可乘的夜79和已收班的地铁 2 号线，直接传入全部三条会使夜79启动失败，按上述方式传入后正常启动。普通包 `9a9b3b58` 在同城夜班混合方案中保留了三条可见备选，点选约 24 分钟的夜79后启动 Live Trips，并显示乘坐至「迎宾馆2」和下车指引。[实际行程与本地时间](verification/1068916962/walking-transit/amap-transit-local-time.jpg) · [混合备选验证](verification/1068916962/transit-live-trips.json)
+
+公交重算使用 Live Trips 自己的在线请求。模块核对当前公交行程、所用来源、请求的新位置与目的地后，才向同一来源查询替代方案。独立回放中，Maps 接受了高德和百度各自的新方案。普通行程刷新以及过期、重复、目的地不符的请求保留给宿主处理。[公交重算验证](verification/1068916962/transit-live-trips.json)
+
+在香港科学园至大学站的 Google 原生对照中，272A 公交方案的详情页在 **Save trip** 旁显示 **Start**。点选后出现当前行程摘要、前台通知及结束入口，运行的是 Maps 的 `LiveTripsService`。点击 **End** 后服务停止，同一方案重新显示 **Start**。此次对照观察到启动和手动结束，自动下车提醒需沿途单独验证。[原生公交行程对照](verification/1068916962/walking-transit-native.json)
+
+在广州的高德公开夜班公交对照中，路线页给出 **夜79**，约 22 分钟。打开方案详情点 **Start** 后，Maps 启动 `LiveTripsService`，通知先显示 **Take the 夜79**，乘车阶段显示 **Ride to 迎宾馆2**，接近下车站后出现 **Get off (迎宾馆)**。行程随后进入最后 450 米步行，抵达时出现 **Arriving at**，服务自行结束。回放末点距公开轨迹终点约 1 米。[到达实屏](verification/1068916962/walking-transit/amap-transit-arrival.jpg) · [高德公交实屏](verification/1068916962/walking-transit/amap-transit-start.jpg) · [前台记录](verification/1068916962/walking-transit-native.json)
+
+百度在同一区域返回约 23 分钟的 **夜79**。接驳阶段的第一条通知提到草暖公园，上车后出现乘车指引，下车前显示 **Get off at 迎宾馆②站 · 1 stop · 1 min**。到达时出现 **Arriving at**，服务随后自动结束。[百度公交开始](verification/1068916962/walking-transit/baidu-transit-start.jpg) · [下车提示](verification/1068916962/walking-transit/baidu-transit-alight.jpg) · [到达实屏](verification/1068916962/walking-transit/baidu-transit-arrival.jpg)
+
+上车后的时间行曾在本地 01:02 显示 17:02。修复后，行程起止时间随路线携带 `Asia/Shanghai` 时区。同一普通构建（`9a9b3b58`）中，高德在设备当地 01:38 上车时显示 01:38，下车估计和摘要为 01:54。百度在设备当地 01:44 上车时显示 01:44，下车估计和摘要为 01:50。[高德本地时间](verification/1068916962/walking-transit/amap-transit-local-time.jpg) · [百度本地时间实屏](verification/1068916962/walking-transit/baidu-transit-local-time.jpg) · [原生时间格式回归](verification/1068916962/transit-live-trips.json)
 
 ## 线路颜色
 
@@ -184,6 +223,9 @@ Pixel 上还从模块读取已保存的两家来源，合计做了六组在线�
 python3 scripts/trials/routes/test_route_transport.py
 python3 scripts/trials/routes/test_route_ipc.py --serial SERIAL
 python3 scripts/trials/routes/test_route_ipc.py --serial SERIAL --projection
+# 在独立进程回放安装于设备上的 Maps 步行引擎及公交 Live Trips
+python3 scripts/trials/routes/test_route_ipc.py --serial SERIAL --walking-navigation
+python3 scripts/trials/routes/test_route_ipc.py --serial SERIAL --transit-navigation
 # 两个独立进程并发分配颜色，再用第三个进程重开临时数据库
 python3 scripts/trials/routes/test_route_ipc.py --serial SERIAL --color-store
 # 只看当前屏幕的公交结果状态和可见卡片数，保留现有行程

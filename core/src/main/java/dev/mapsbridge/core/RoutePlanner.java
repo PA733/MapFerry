@@ -77,7 +77,13 @@ public final class RoutePlanner {
     /** An active drive requires a replacement with guidance. A preview cannot replace the current trip. */
     public List<RoutePlan> rerouteDrive(Provider provider, Coordinates origin, Coordinates destination,
                                         String key, String signingKey, BooleanSupplier mayRequest) throws IOException {
-        return plan(provider, RoutePlan.Mode.DRIVING, origin, destination, key, signingKey, mayRequest, Purpose.REROUTE);
+        return reroute(provider, RoutePlan.Mode.DRIVING, origin, destination, key, signingKey, mayRequest);
+    }
+
+    /** Recompute the remaining route using the active trip's provider and travel mode. */
+    public List<RoutePlan> reroute(Provider provider, RoutePlan.Mode mode, Coordinates origin, Coordinates destination,
+                                   String key, String signingKey, BooleanSupplier mayRequest) throws IOException {
+        return plan(provider, mode, origin, destination, key, signingKey, mayRequest, Purpose.REROUTE);
     }
 
     private List<RoutePlan> plan(Provider provider, RoutePlan.Mode mode, Coordinates origin,
@@ -101,7 +107,10 @@ public final class RoutePlanner {
         Coordinates start = origin.toGcj02();
         Coordinates end = destination.toGcj02();
         try {
-            if (provider == Provider.AMAP) return AmapRoutes.plan(client, mode, start, end, key.trim(), diagnostics, knownMetroColor);
+            boolean guidedTransit = mode == RoutePlan.Mode.TRANSIT && purpose != Purpose.PREVIEW;
+            if (provider == Provider.AMAP) {
+                return AmapRoutes.plan(client, mode, start, end, key.trim(), diagnostics, knownMetroColor, guidedTransit);
+            }
             if (purpose != Purpose.PREVIEW && mode == RoutePlan.Mode.DRIVING) {
                 try {
                     List<RoutePlan> plans = BaiduRoutes.navigation(client, origin.toWgs84(), destination.toWgs84(),
@@ -113,7 +122,7 @@ public final class RoutePlanner {
                 // A first lookup can still display Direction v2 steps when guidance is empty or unavailable.
                 // The transport rechecks permission/cancellation before this same-source fallback.
             }
-            return BaiduRoutes.plan(client, mode, start, end, key.trim(), signingKey);
+            return BaiduRoutes.plan(client, mode, start, end, key.trim(), signingKey, guidedTransit);
         } catch (JSONException | IllegalArgumentException malformed) {
             throw new SearchException("无法读取地图服务返回的路线。");
         }
@@ -153,7 +162,7 @@ public final class RoutePlanner {
     static RoutePlan.Step ride(String instruction, List<Coordinates> geometry, String name,
                                String departure, String arrival, int meters, int seconds,
                                RoutePlan.Vehicle vehicle, int color, int stops, List<RoutePlan.Stop> viaStops,
-                               String lineCity, String lineId) {
+                               String lineCity, String lineId, String direction) {
         String headsign = "";
         int open = Math.max(name.lastIndexOf('('), name.lastIndexOf('（'));
         if (open > 0 && (name.endsWith(")") || name.endsWith("）"))) {
@@ -162,6 +171,9 @@ public final class RoutePlanner {
             if (separator > 0) headsign = suffix.substring(separator + 2).trim();
             else if (suffix.endsWith("方向")) headsign = suffix.substring(0, suffix.length() - 2).trim();
             if (!headsign.isEmpty()) name = name.substring(0, open).trim();
+        }
+        if (!direction.isEmpty()) {
+            headsign = direction.endsWith("方向") ? direction.substring(0, direction.length() - 2).trim() : direction;
         }
         return new RoutePlan.Step(RoutePlan.Mode.TRANSIT, instruction, geometry, name, departure, arrival,
                 meters, seconds, vehicle, color, headsign, stops, seconds, viaStops, lineCity, lineId);

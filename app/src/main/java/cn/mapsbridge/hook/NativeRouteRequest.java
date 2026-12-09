@@ -72,11 +72,11 @@ final class NativeRouteRequest {
 
     /** Decode only after the online attempt has been bound to a current, owned REROUTE job. */
     static NativeRouteRequest parseReroute(byte[] proto, Coordinates fix, Coordinates previousDestination) {
-        return parseReroute(proto, fix, previousDestination, ignored -> {});
+        return parseReroute(proto, fix, previousDestination, RoutePlan.Mode.DRIVING, ignored -> {});
     }
 
     static NativeRouteRequest parseReroute(byte[] proto, Coordinates fix, Coordinates previousDestination,
-                                          Consumer<String> rejection) {
+                                          RoutePlan.Mode ownedMode, Consumer<String> rejection) {
         if (proto == null || proto.length > 256 * 1024 || fix == null || previousDestination == null
                 || fix.crs != Coordinates.Crs.WGS84 || previousDestination.crs != Coordinates.Crs.WGS84
                 || !RoutePlanner.isMainlandEndpoint(fix) || !RoutePlanner.isMainlandEndpoint(previousDestination)) {
@@ -88,13 +88,18 @@ final class NativeRouteRequest {
             Message body = packet.message(1);
             Message context = body.message(34);
             Message options = body.message(6);
-            // bmkr.G explicitly asks for REROUTE_AND_ALTERNATES_FROM_NEW_LOCATION (#19.1 = 5).
-            if (context.integer(1, -1) != 11 || context.integer(2, -1) != 4 || body.integer(5, -1) != 4
+            // bmkr.G and Live Trips' yao.j both request alternatives from the new location.
+            // Keep the separate road and transit contexts paired with their exact owner.
+            boolean ownerContext = ownedMode == RoutePlan.Mode.TRANSIT
+                    ? !context.hasAny(1) && context.integer(2, -1) == 21
+                    : context.integer(1, -1) == 11 && context.integer(2, -1) == 4;
+            if (!ownerContext || body.integer(5, -1) != 4
                     || body.message(19).integer(1, -1) != 5) {
                 rejection.accept("other-context");
                 return null;
             }
-            if (options.message(17).integer(1, -1) != 0 || !supportsOptions(options, RoutePlan.Mode.DRIVING)) {
+            RoutePlan.Mode requestedMode = mode(options.message(17).integer(1, -1));
+            if (requestedMode == null || requestedMode != ownedMode || !supportsOptions(options, requestedMode)) {
                 rejection.accept("unsupported-options");
                 return null;
             }
@@ -109,8 +114,9 @@ final class NativeRouteRequest {
             Message recorded = packet.message(6).message(5);
             Coordinates packetFix = recorded.fields.isEmpty() ? null
                     : Coordinates.wgs84(recorded.signedE7(1), recorded.signedE7(2));
-            if (packetFix != null && (!RoutePlanner.isMainlandEndpoint(packetFix)
-                    || packetFix.distanceMetersTo(fix) > 5)) {
+            if ((ownedMode == RoutePlan.Mode.TRANSIT && packetFix == null)
+                    || (packetFix != null && (!RoutePlanner.isMainlandEndpoint(packetFix)
+                    || packetFix.distanceMetersTo(fix) > 5))) {
                 rejection.accept("fix-mismatch");
                 return null;
             }
@@ -120,7 +126,7 @@ final class NativeRouteRequest {
                 rejection.accept(origin == null ? "origin-mismatch" : "destination-mismatch");
                 return null;
             }
-            return new NativeRouteRequest(Collections.singletonList(RoutePlan.Mode.DRIVING), Collections.emptyList(),
+            return new NativeRouteRequest(Collections.singletonList(requestedMode), Collections.emptyList(),
                     -1, fix, previousDestination, origin, destination, -1);
         } catch (IllegalArgumentException | BufferUnderflowException malformed) {
             rejection.accept("malformed");

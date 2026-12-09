@@ -8,7 +8,10 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -79,8 +82,9 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
     private Provider requestedProvider;
     private int starts, releases;
     private boolean enabled = true;
-    private boolean navigationEnabled = true;
-    private boolean navigationRequested;
+    private Set<RoutePlan.Mode> allowedModes = Set.of(RoutePlan.Mode.DRIVING);
+    private Set<RoutePlan.Mode> navigationRequested;
+    private RoutePlan.Mode rerouteMode;
     private Consumer<String> aliasReply;
     private int aliasCancels;
 
@@ -114,15 +118,21 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
     }
 
     @Override public boolean enabled() { return enabled; }
-    @Override public boolean navigationEnabled() { return enabled && navigationEnabled; }
-    @Override public boolean navigationSessionAllowed() { return navigationEnabled; }
+    @Override public Set<RoutePlan.Mode> navigationModes() { return allowedModes; }
     @Override public Runnable localAliasName(long high, long low, Consumer<String> reply) {
         check(high == 0xfff1000000000001L && low == -1L, "lookup uses complete feature ID");
         aliasReply = reply;
         return () -> aliasCancels++;
     }
     @Override public Coordinates currentMainlandFix() { throw new AssertionError("fixed-endpoint query requested GPS"); }
-    @Override public Runnable plan(List<RoutePlan.Mode> modes, Coordinates start, Coordinates end, SearchClient.RouteListener listener) {
+    @Override public Runnable plan(List<RoutePlan.Mode> modes, Coordinates start, Coordinates end,
+            SearchClient.RouteListener listener) {
+        throw new AssertionError("Missing per-mode navigation consent");
+    }
+
+    @Override public Runnable plan(List<RoutePlan.Mode> modes, Coordinates start, Coordinates end,
+            Set<RoutePlan.Mode> withNavigation, SearchClient.RouteListener listener) {
+        navigationRequested = Set.copyOf(withNavigation);
         starts++;
         callback = listener;
         plans = new ArrayList<>();
@@ -130,26 +140,26 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         return () -> releases++;
     }
 
-    @Override public Runnable plan(List<RoutePlan.Mode> modes, Coordinates start, Coordinates end,
-            boolean withNavigation, SearchClient.RouteListener listener) {
-        navigationRequested = withNavigation;
-        return plan(modes, start, end, listener);
-    }
-
-    @Override public Runnable reroute(Provider expected, Coordinates start, Coordinates end, SearchClient.RouteListener listener) {
+    @Override public Runnable reroute(Provider expected, RoutePlan.Mode mode, Coordinates start, Coordinates end,
+            SearchClient.RouteListener listener) {
         check(start == RouteRequestFixture.REROUTE_FIX && end == RouteRequestFixture.REROUTE_DESTINATION,
                 "use the current navigation sample and original destination");
         starts++;
         callback = listener;
         requestedProvider = expected;
-        RoutePlan.Mode drive = RoutePlan.Mode.DRIVING;
-        plans = List.of(plan(expected, drive, start, end), completeDrive(expected, start, end));
+        rerouteMode = mode;
+        plans = List.of(plan(expected, mode, start, end), guidedPlan(expected, mode, start, end));
         return () -> releases++;
     }
 
     private static final class Ticket implements NativeRouteTransport.RerouteTicket {
         private final Provider source;
-        Ticket(Provider source) { this.source = source; }
+        private final RoutePlan.Mode mode;
+        Ticket(Provider source, RoutePlan.Mode mode) {
+            this.source = source;
+            this.mode = mode;
+        }
+        public RoutePlan.Mode mode() { return mode; }
         boolean current = true;
         boolean done;
         RoutePlan issuedPlan;
@@ -164,15 +174,21 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
 
     private enum Outcome {
         COMPLETE, STALE, CANCEL, HOST_FINISHED, FAILURE, INCOMPLETE, WRONG_SOURCE, MIXED_SOURCES,
-        NAV_DISABLED, NAV_REVOKED, ALREADY_BACKGROUND, ACTIVITY_PAUSED, CONFIG_CHANGED
+        NAV_DISABLED, NAV_REVOKED, WRONG_REQUEST_MODE, WRONG_RESULT_MODE, ALREADY_BACKGROUND, ACTIVITY_PAUSED, CONFIG_CHANGED
     }
 
-    private void rerouteTrial(Provider source, Outcome outcome) throws Exception {
-        Ticket ticket = new Ticket(source);
-        Request owned = new Request(RouteRequestFixture.sampleReroute());
+    private void rerouteTrial(Provider source, RoutePlan.Mode mode, Outcome outcome) throws Exception {
+        RoutePlan.Mode otherMode = mode == RoutePlan.Mode.DRIVING ? RoutePlan.Mode.WALKING : RoutePlan.Mode.DRIVING;
+        allowedModes = Set.of(mode, RoutePlan.Mode.TRANSIT);
+        Ticket ticket = new Ticket(source, mode);
+        Request owned = new Request(RouteRequestFixture.sampleReroute(outcome == Outcome.WRONG_REQUEST_MODE ? otherMode : mode));
         transport.enableRerouting(payload -> payload == owned ? ticket : null);
         if (outcome == Outcome.NAV_DISABLED) {
-            navigationEnabled = false;
+            allowedModes = Set.of(otherMode);
+            pass(owned);
+            return;
+        }
+        if (outcome == Outcome.WRONG_REQUEST_MODE) {
             pass(owned);
             return;
         }
@@ -181,11 +197,11 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
             transport.clearPreviews();
             pass(new Request(2, 0)); // An active navigation session does not authorize a background preview.
         }
-        pass(new Request(RouteRequestFixture.sampleReroute())); // Byte-identical Google request.
+        pass(new Request(owned.payload)); // Byte-identical Google request.
         Call call = new Call(owned);
         var result = call.a(call.argument);
         mainQueue();
-        check(starts == 1 && call.attempts == 0 && requestedProvider == source,
+        check(starts == 1 && call.attempts == 0 && requestedProvider == source && rerouteMode == mode,
                 "send only to the source of the selected navigation route");
         if (outcome == Outcome.ACTIVITY_PAUSED) {
             enabled = false;
@@ -194,15 +210,17 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         if (outcome == Outcome.CANCEL) result.cancel(false);
         if (outcome == Outcome.FAILURE) callback.onUnavailable();
         else if (outcome == Outcome.INCOMPLETE) callback.onRoutes(plans.subList(0, 1));
-        else if (outcome == Outcome.WRONG_SOURCE || outcome == Outcome.MIXED_SOURCES) {
+        else if (outcome == Outcome.WRONG_RESULT_MODE) {
+            callback.onRoutes(List.of(guidedPlan(source, otherMode, ticket.origin(), ticket.destination())));
+        } else if (outcome == Outcome.WRONG_SOURCE || outcome == Outcome.MIXED_SOURCES) {
             Provider other = source == Provider.AMAP ? Provider.BAIDU : Provider.AMAP;
-            RoutePlan foreign = completeDrive(other, ticket.origin(), ticket.destination());
+            RoutePlan foreign = guidedPlan(other, mode, ticket.origin(), ticket.destination());
             callback.onRoutes(outcome == Outcome.MIXED_SOURCES ? List.of(plans.get(1), foreign) : List.of(foreign));
         } else callback.onRoutes(plans);
         network.drain();
         ticket.done = outcome == Outcome.HOST_FINISHED;
         if (outcome == Outcome.STALE || ticket.done) ticket.current = false;
-        if (outcome == Outcome.NAV_REVOKED) navigationEnabled = false;
+        if (outcome == Outcome.NAV_REVOKED) allowedModes = Set.of(otherMode);
         if (outcome == Outcome.CONFIG_CHANGED) {
             // A settings notification invalidates outstanding work even if navigation stays enabled.
             transport.clear();
@@ -219,6 +237,7 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
             transport.clear();
             check(!transport.isIssuedNavigation(ticket.id), "reauthorizing cannot revive old trip ownership");
             check(ticket.issuedPlan == plans.get(1) && NativeRouteResponse.navigationTripProvider(ticket.id) == source
+                    && NativeRouteResponse.navigationTripMode(ticket.id) == mode
                     && new String(response.payload, StandardCharsets.ISO_8859_1).contains(ticket.id)
                     && call.attempts == 0, "first complete alternative and its actual issued ID");
         } else if (outcome == Outcome.CANCEL || outcome == Outcome.HOST_FINISHED) {
@@ -240,9 +259,11 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         return new RoutePlan(source, mode, 2000, 300, List.of(step));
     }
 
-    private static RoutePlan completeDrive(Provider source, Coordinates start, Coordinates end) {
-        var step = new RoutePlan.Step(RoutePlan.Mode.DRIVING, "继续行驶", List.of(start.toGcj02(), end.toGcj02()), 715, 90);
-        return new RoutePlan(source, RoutePlan.Mode.DRIVING, 715, 90, List.of(step), true);
+    private static RoutePlan guidedPlan(Provider source, RoutePlan.Mode mode, Coordinates start, Coordinates end) {
+        String words = mode.name() + (mode == RoutePlan.Mode.DRIVING ? " 继续行驶" : " 沿人行道步行");
+        var step = new RoutePlan.Step(mode, words, List.of(start.toGcj02(), end.toGcj02()), 715, 90)
+                .withEnteringInstruction(words);
+        return new RoutePlan(source, mode, 715, 90, List.of(step), true);
     }
 
     private static void mainQueue() {
@@ -259,8 +280,9 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         Call call = new Call(new Request(2, mode));
         var result = call.a(call.argument);
         mainQueue();
-        check(navigationRequested == (navigationEnabled && mode == 0),
-                "request driving guidance only when opted in");
+        var requested = NativeRouteRequest.parse(RouteRequestFixture.sampleRequest(2, mode)).selectedMode();
+        check(navigationRequested.equals(allowedModes.contains(requested) ? Set.of(requested) : Set.of()),
+                "navigation consent is specific to the queried mode");
         callback.onRoutes(plans);
         network.drain();
         mainQueue();
@@ -275,14 +297,43 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         var result = call.a(call.argument);
         mainQueue();
         var modes = List.of(RoutePlan.Mode.DRIVING, RoutePlan.Mode.TRANSIT, RoutePlan.Mode.WALKING);
+        check(navigationRequested.equals(allowedModes), "mixed queries preserve per-mode navigation consent");
         check(plans.stream().map(p -> p.mode).toList().equals(modes), "requested modes in order");
+        var query = NativeRouteRequest.parse(call.d.payload);
+        plans.replaceAll(p -> {
+            if (p.mode != RoutePlan.Mode.TRANSIT) return guidedPlan(p.provider, p.mode, query.origin, query.destination);
+            var ride = new RoutePlan.Step(p.mode, "TRANSIT 公交", List.of(query.origin.toGcj02(), query.destination.toGcj02()),
+                    "1路", "甲站", "乙站", 2000, 300, RoutePlan.Vehicle.BUS, -1, "乙站", 1);
+            return new RoutePlan(p.provider, p.mode, 2000, 300, List.of(ride), false, System.currentTimeMillis() / 1000 + 300);
+        });
         callback.onRoutes(plans);
         network.drain();
         mainQueue();
         var response = (Response) result.get(1, TimeUnit.SECONDS);
         String encoded = new String(response.payload, StandardCharsets.ISO_8859_1);
         for (var mode : modes) check(encoded.contains(mode.name()), "mixed response missing " + mode);
+        var ids = Pattern.compile("mapsbridge-(?:drive|walk|transit)-[a-f0-9-]+/AMAP/guidance/[a-f0-9-]+").matcher(encoded);
+        var grantedModes = EnumSet.noneOf(RoutePlan.Mode.class);
+        while (ids.find()) {
+            String id = ids.group();
+            check(transport.isIssuedNavigation(id), "delivered guided trip is tracked by exact ID");
+            grantedModes.add(NativeRouteResponse.navigationTripMode(id));
+        }
+        check(grantedModes.equals(allowedModes), "only authorized modes carry navigation IDs in a mixed response");
         check(starts == 1 && releases == 1 && call.attempts == 0, "mixed provider response completed once");
+    }
+
+    private void revokeMixedMode() throws Exception {
+        allowedModes = Set.of(RoutePlan.Mode.DRIVING, RoutePlan.Mode.WALKING);
+        Call call = new Call(new Request(RouteRequestFixture.sampleMixedRequest()));
+        var result = call.a(call.argument);
+        mainQueue();
+        callback.onRoutes(plans);
+        allowedModes = Set.of(RoutePlan.Mode.DRIVING); // Walking revoked while the mixed response is queued.
+        network.drain();
+        mainQueue();
+        network.drain();
+        assertRestored(call, result);
     }
 
     private void missingWaypointName() throws Exception {
@@ -355,23 +406,30 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         check(response.contains("Gate from stored alias") && aliasCancels == 1, "alias title sent to native model");
     }
 
-    private void emptyTransit(int activeTab, boolean expectProvider) throws Exception {
+    private void emptyTransit(int activeTab) throws Exception {
         Call call = new Call(new Request(RouteRequestFixture.mixedRequest(activeTab)));
         var result = call.a(call.argument);
         mainQueue();
         callback.onRoutes(plans.stream().filter(plan -> plan.mode != RoutePlan.Mode.TRANSIT).toList());
         network.drain();
         mainQueue();
+        var response = (Response) result.get(1, TimeUnit.SECONDS);
+        String encoded = new String(response.payload, StandardCharsets.ISO_8859_1);
+        check(encoded.contains("WALKING") && encoded.contains("DRIVING") && !encoded.contains("TRANSIT"),
+                "available routes survive a successfully empty transit tab");
+        check(starts == 1 && releases == 1 && call.attempts == 0, "one provider batch serves all three tabs");
+    }
+
+    private void missingTransit(Request request, boolean failed) throws Exception {
+        Call call = new Call(request);
+        var result = call.a(call.argument);
+        mainQueue();
+        if (failed) callback.onUnavailable();
+        else callback.onRoutes(List.of());
         network.drain();
-        if (expectProvider) {
-            var response = (Response) result.get(1, TimeUnit.SECONDS);
-            String encoded = new String(response.payload, StandardCharsets.ISO_8859_1);
-            check(encoded.contains("WALKING") && encoded.contains("DRIVING") && !encoded.contains("TRANSIT"),
-                    "returned both available modes without fabricating a transit itinerary");
-            check(starts == 1 && releases == 1 && call.attempts == 0, "delivered selected walking mode");
-        } else {
-            assertRestored(call, result);
-        }
+        mainQueue();
+        network.drain();
+        assertRestored(call, result);
     }
 
     private void unexpectedMode() throws Exception {
@@ -481,19 +539,29 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
 
     public static void main(String[] args) throws Exception {
         for (Provider source : List.of(Provider.AMAP, Provider.BAIDU)) {
-            for (Outcome outcome : Outcome.values()) new RouteTransportFixture().rerouteTrial(source, outcome);
+            for (RoutePlan.Mode mode : List.of(RoutePlan.Mode.DRIVING, RoutePlan.Mode.WALKING)) {
+                for (Outcome outcome : Outcome.values()) new RouteTransportFixture().rerouteTrial(source, mode, outcome);
+            }
         }
         for (int mode : new int[]{0, 2, 3}) new RouteTransportFixture().success(mode);
         var previewOnly = new RouteTransportFixture();
-        previewOnly.navigationEnabled = false;
+        previewOnly.allowedModes = Set.of();
         previewOnly.success(0);
-        new RouteTransportFixture().mixed();
+        for (var consent : List.of(Set.of(RoutePlan.Mode.WALKING), Set.of(RoutePlan.Mode.TRANSIT, RoutePlan.Mode.DRIVING))) {
+            var mixed = new RouteTransportFixture();
+            mixed.allowedModes = consent;
+            mixed.mixed();
+        }
+        new RouteTransportFixture().revokeMixedMode();
         new RouteTransportFixture().missingWaypointName();
         new RouteTransportFixture().localizedCoordinateTitle();
         new RouteTransportFixture().aliasName(false);
         new RouteTransportFixture().aliasName(true);
-        new RouteTransportFixture().emptyTransit(2, true);   // Walking selected.
-        new RouteTransportFixture().emptyTransit(1, false);  // Transit selected.
+        new RouteTransportFixture().emptyTransit(2); // Walking selected.
+        new RouteTransportFixture().emptyTransit(1); // Transit selected.
+        new RouteTransportFixture().missingTransit(new Request(RouteRequestFixture.mixedRequest(1)), false);
+        new RouteTransportFixture().missingTransit(new Request(RouteRequestFixture.mixedRequest(1)), true);
+        new RouteTransportFixture().missingTransit(new Request(2, 3), false);
         new RouteTransportFixture().unexpectedMode();
         new RouteTransportFixture().restore(false, false);
         new RouteTransportFixture().restore(true, false);

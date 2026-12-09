@@ -1,6 +1,9 @@
 package dev.mapsbridge.core;
 
 import java.io.IOException;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +23,9 @@ public final class AmapRoutesTest {
         }
         drivingTurns();
         drivingArrival();
+        walkingGuidance();
         transit();
+        transitArrivalEstimate();
         lineAppearance();
         transferPointNotes();
         cancelledTransit();
@@ -36,8 +41,7 @@ public final class AmapRoutesTest {
                     url.getProtocol() + "://" + url.getHost() + url.getPath()), "AMap route endpoint");
             check("116.427354,39.902830".equals(params.get("origin")) &&
                     "117.210735,39.135140".equals(params.get("destination")), "GCJ longitude/latitude endpoints");
-            String fields = mode == RoutePlan.Mode.DRIVING ? "cost,polyline,navi" : "cost,polyline";
-            check(fields.equals(params.get("show_fields")), "mode-specific AMap route fields");
+            check("cost,polyline,navi".equals(params.get("show_fields")), "AMap road geometry, durations and maneuvers");
             check("fixture &+".equals(params.get("key")), "key is encoded");
             return """
                     {"status":"1","route":{"paths":[
@@ -104,13 +108,34 @@ public final class AmapRoutesTest {
         check(!roadPlan(drive, marked, plain).arrivalConfirmed, "earlier marker and natural language are insufficient");
         check(!roadPlan(drive, marked.replace("assistant_action", "other")).arrivalConfirmed, "missing arrival field");
         check(!roadPlan(drive, marked.replace("到达目的地", "到达途经地")).arrivalConfirmed, "a via point is not a destination");
-        check(!roadPlan(RoutePlan.Mode.WALKING, marked).arrivalConfirmed, "driving confirmation only");
+        check(roadPlan(RoutePlan.Mode.WALKING, marked).arrivalConfirmed, "walking assistant_action identifies the destination");
         check(roadPlan(drive, plain, marker).arrivalConfirmed, "explicit final zero-length marker without shape");
         RoutePlan located = roadPlan(drive, plain, locatedMarker);
         check(located.arrivalConfirmed && located.steps.size() == 1, "zero-length marker at the last vertex");
         check(!roadPlan(drive, plain, locatedMarker.replace("116.402", "116.42")).arrivalConfirmed,
                 "marker at a different location cannot confirm arrival");
         check(!roadPlan(drive, plain, marker, plain).arrivalConfirmed, "a marker before more movement is not final");
+    }
+
+    private static void walkingGuidance() throws Exception {
+        String first = """
+                {"step_distance":23,"cost":{"duration":18},"instruction":"向南步行23米向右前方行走",
+                 "navi":{"action":"向右前方行走"},"polyline":"116.4,39.9;116.401,39.9"}
+                """;
+        String second = """
+                {"step_distance":18,"cost":{"duration":14},"instruction":"沿步道向西步行18米到达目的地",
+                 "navi":{"assistant_action":"到达目的地"},"polyline":"116.401,39.9;116.402,39.9"}
+                """;
+        RoutePlan walk = roadPlan(RoutePlan.Mode.WALKING, first, second);
+        check(walk.arrivalConfirmed && walk.steps.get(0).durationSeconds == 18
+                        && walk.steps.get(1).turn == RoutePlan.Turn.SLIGHT_RIGHT
+                        && walk.steps.get(1).enteringInstruction.equals("向右前方行走")
+                        && walk.steps.get(0).enteringInstruction.equals(walk.steps.get(0).instruction),
+                "AMap delivers the preceding walking action at entry, preserves start words and times");
+        RoutePlan crossing = roadPlan(RoutePlan.Mode.WALKING, first.replace("向右前方行走", "通过人行横道"), second);
+        check(crossing.steps.get(1).turn == RoutePlan.Turn.UNKNOWN
+                        && crossing.steps.get(1).enteringInstruction.equals("通过人行横道"),
+                "keep a pedestrian crossing even without a directional icon");
     }
 
     private static RoutePlan roadPlan(RoutePlan.Mode mode, String... steps) throws Exception {
@@ -146,6 +171,30 @@ public final class AmapRoutesTest {
                 && "乙站".equals(ride.arrivalStop), "structured transit fields");
         check(route.steps.get(0).distanceMeters == 103 && ride.distanceMeters == 11897,
                 "walking access and bus ride use their own distance");
+    }
+
+    private static void transitArrivalEstimate() throws Exception {
+        List<Long> departures = new ArrayList<>();
+        RoutePlanner planner = new RoutePlanner(url -> {
+            if (url.getPath().endsWith("/regeo")) return city("010", "110101");
+            Map<String, String> params = PlaceSearchTest.params(url);
+            if (params.containsKey("date")) {
+                LocalTime time = LocalTime.parse(params.get("time").replace('-', ':'));
+                departures.add(LocalDate.parse(params.get("date")).atTime(time).toEpochSecond(ZoneOffset.ofHours(8)));
+            }
+            String open = "{\"distance\":12000,\"cost\":{\"duration\":1800},"
+                    + "\"segments\":[{\"bus\":{\"buslines\":[" + LINE + "]}}]}";
+            String closed = open.replace("\"departure_stop\"", "\"bustimetag\":\"2\",\"departure_stop\"");
+            return "{\"status\":\"1\",\"route\":{\"transits\":[" + open + "," + closed + "]}}";
+        });
+        RoutePlan preview = planner.plan(Provider.AMAP, RoutePlan.Mode.TRANSIT, ORIGIN, DESTINATION, "fixture", null).get(0);
+        check(preview.estimatedArrivalEpochSeconds == 0 && departures.isEmpty(), "Preview keeps ordinary query");
+        List<RoutePlan> guided = planner.planNavigation(Provider.AMAP, RoutePlan.Mode.TRANSIT,
+                ORIGIN, DESTINATION, "fixture", null, () -> true);
+        check(departures.size() == 1 && guided.get(0).estimatedArrivalEpochSeconds == departures.get(0) + 1800,
+                "Transit ETA uses the same mainland departure minute as the provider and its total duration");
+        check(guided.get(1).estimatedArrivalEpochSeconds == 0 && !guided.get(1).steps.isEmpty(),
+                "A returned line marked out of service remains a preview");
     }
 
     private static void transferPointNotes() throws Exception {

@@ -1,6 +1,11 @@
 package dev.mapsbridge.core;
 
 import java.io.IOException;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -11,12 +16,21 @@ import org.json.JSONObject;
 
 /** Baidu preview and navigation services take lat,lng endpoints and return lng,lat geometry. */
 final class BaiduRoutes {
+    private static final ZoneOffset CHINA_TIME = ZoneOffset.ofHours(8);
+    private static final DateTimeFormatter TRANSIT_ARRIVAL = DateTimeFormatter
+            .ofPattern("uuuu-MM-dd HH:mm:ss", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT);
     private BaiduRoutes() {}
 
     static List<RoutePlan> plan(PlaceSearch client, RoutePlan.Mode mode, Coordinates origin,
                                 Coordinates destination, String key, String signingKey)
             throws IOException, JSONException {
-        return query(client, mode, origin, destination, key, signingKey, false);
+        return plan(client, mode, origin, destination, key, signingKey, false);
+    }
+
+    static List<RoutePlan> plan(PlaceSearch client, RoutePlan.Mode mode, Coordinates origin,
+                                Coordinates destination, String key, String signingKey, boolean guidedTransit)
+            throws IOException, JSONException {
+        return query(client, mode, origin, destination, key, signingKey, guidedTransit);
     }
 
     static List<RoutePlan> navigation(PlaceSearch client, Coordinates origin, Coordinates destination,
@@ -26,7 +40,8 @@ final class BaiduRoutes {
 
     private static List<RoutePlan> query(PlaceSearch client, RoutePlan.Mode mode, Coordinates origin,
                                          Coordinates destination, String key, String signingKey,
-                                         boolean navigation) throws IOException, JSONException {
+                                         boolean guidance) throws IOException, JSONException {
+        boolean navigation = guidance && mode == RoutePlan.Mode.DRIVING;
         String endpoint = navigation ? "/api_navigate/v1/route_plan" : "/direction/v2/" + mode.name().toLowerCase(Locale.ROOT);
         String target = endpoint + "?origin=" + endpointValue(origin)
                 + "&destination=" + endpointValue(destination) + "&coord_type=" + (navigation ? "wgs84" : "gcj02")
@@ -73,14 +88,35 @@ final class BaiduRoutes {
                             String previous = j == 0 ? "" : navigationInstruction(segments.getJSONObject(j - 1));
                             String entering = BaiduDrivingInstruction.entering(previous, navigationInstruction(row), text(row, "road_name"));
                             parsed = parsed.withTurn(BaiduDrivingInstruction.turn(entering)).withEnteringInstruction(entering);
+                        } else if (mode == RoutePlan.Mode.WALKING) {
+                            if (j == 0) {
+                                parsed = parsed.withEnteringInstruction(navigationInstruction(row));
+                            } else {
+                                JSONObject previous = segments.getJSONObject(j - 1);
+                                String cue = walkExitCue(previous);
+                                parsed = parsed.withEnteringInstruction(cue).withTurn(walkTurn(previous, cue));
+                            }
                         }
                         steps.add(parsed);
                     }
                 }
                 boolean arrival = navigation && !steps.isEmpty()
                         && arrivalConfirmed(route, segments, steps.get(steps.size() - 1));
+                if (mode == RoutePlan.Mode.WALKING && !steps.isEmpty()) {
+                    JSONObject last = segments.getJSONObject(segments.length() - 1);
+                    List<Coordinates> shape = steps.get(steps.size() - 1).geometry;
+                    Coordinates end = shape.get(shape.size() - 1);
+                    arrival = BaiduDrivingInstruction.arrives(navigationInstruction(last))
+                            && matchesEndpoint(route.optJSONObject("destinationLocation"), end)
+                            && matchesEndpoint(last.optJSONObject("stepDestinationLocation"), end);
+                }
+                // With no departure filter the local service plans for today; intercity defaults
+                // to tomorrow. Its arrival must not be advertised as a leave-now local trip.
+                long estimatedArrival = guidance && mode == RoutePlan.Mode.TRANSIT && !originCity.isEmpty()
+                        && originCity.equals(destinationCity)
+                        ? transitArrival(text(route, "arrive_time")) : 0;
                 plans.add(new RoutePlan(Provider.BAIDU, mode, route.getInt("distance"),
-                        route.getInt("duration"), steps, arrival));
+                        route.getInt("duration"), steps, arrival, estimatedArrival));
             } catch (JSONException | IllegalArgumentException unusable) {
                 // A missing segment invalidates this alternative, not its siblings.
             }
@@ -89,6 +125,48 @@ final class BaiduRoutes {
             throw new SearchException("无法读取百度返回的完整路线。");
         }
         return plans;
+    }
+
+    private static String walkExitCue(JSONObject step) {
+        // Direction v2 walking instructions give travel, then the action at the far end.
+        // Read the provider words without HTML so complex pedestrian crossings remain intact.
+        String[] clauses = navigationInstruction(step).split("[,，。;；]");
+        if (clauses.length > 1) return clauses[clauses.length - 1].trim();
+        if (clauses.length == 1 && walkingWords(clauses[0].trim()) != RoutePlan.Turn.UNKNOWN) {
+            return clauses[0].trim();
+        }
+        return "";
+    }
+
+    private static RoutePlan.Turn walkTurn(JSONObject previous, String cue) {
+        // direction is an absolute compass bearing. turn_type_id describes the exit maneuver.
+        return switch (previous.optInt("turn_type_id", 0)) {
+            case 1 -> RoutePlan.Turn.STRAIGHT;
+            case 2, 15, 23 -> RoutePlan.Turn.SLIGHT_RIGHT;
+            case 3, 27 -> RoutePlan.Turn.RIGHT;
+            case 4 -> RoutePlan.Turn.SHARP_RIGHT;
+            case 5 -> RoutePlan.Turn.SHARP_LEFT;
+            case 6, 26 -> RoutePlan.Turn.LEFT;
+            case 7, 17, 21 -> RoutePlan.Turn.SLIGHT_LEFT;
+            case 28 -> RoutePlan.Turn.KEEP_LEFT;
+            case 29 -> RoutePlan.Turn.KEEP_RIGHT;
+            default -> walkingWords(cue);
+        };
+    }
+
+    private static RoutePlan.Turn walkingWords(String cue) {
+        // Some v2 responses say “右前方直行” with a turn_type_id outside the published table.
+        if (cue.startsWith("左前方")) return RoutePlan.Turn.SLIGHT_LEFT;
+        if (cue.startsWith("右前方")) return RoutePlan.Turn.SLIGHT_RIGHT;
+        return BaiduDrivingInstruction.turn(cue);
+    }
+
+    private static long transitArrival(String dateTime) {
+        try {
+            return Math.max(0, LocalDateTime.parse(dateTime, TRANSIT_ARRIVAL).toEpochSecond(CHINA_TIME));
+        } catch (DateTimeParseException unavailable) {
+            return 0;
+        }
     }
 
     private static boolean arrivalConfirmed(JSONObject route, JSONArray segments, RoutePlan.Step last) {
@@ -155,11 +233,32 @@ final class BaiduRoutes {
         String arrival = text(detail, "off_station", "arrive_station");
         if (detail != null && departure.isEmpty()) departure = text(detail.optJSONObject("start_info"), "start_name");
         if (detail != null && arrival.isEmpty()) arrival = text(detail.optJSONObject("end_info"), "end_name");
+        int stops = RoutePlanner.optionalInteger(detail, "stop_num");
+        List<RoutePlan.Stop> intermediate = type == 3 && detail != null
+                ? intermediateStops(detail.optJSONArray("stop_info"), stops) : Collections.emptyList();
         return RoutePlanner.ride(instruction(row), RoutePlanner.polyline(row.getString("path")), line, departure, arrival,
                 RoutePlanner.optionalMeters(row, "distance"), RoutePlanner.optionalInteger(row, "duration"),
                 vehicleKind(type, RoutePlanner.optionalInteger(detail, "type")),
-                RoutePlanner.lineColor(text(detail, "line_color")), RoutePlanner.optionalInteger(detail, "stop_num"),
-                Collections.emptyList(), lineCity, "");
+                RoutePlanner.lineColor(text(detail, "line_color")), stops, intermediate,
+                lineCity, text(detail, "line_id"), text(detail, "direct_text"));
+    }
+
+    private static List<RoutePlan.Stop> intermediateStops(JSONArray rows, int stopCount) {
+        if (rows == null || rows.length() != stopCount - 1 || rows.length() > RoutePlan.MAX_VIA_STOPS) {
+            return Collections.emptyList();
+        }
+        List<RoutePlan.Stop> result = new ArrayList<>(rows.length());
+        try {
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.getJSONObject(i);
+                JSONObject location = row.getJSONObject("stop_location");
+                Coordinates point = Coordinates.gcj02(location.getDouble("lat"), location.getDouble("lng"));
+                result.add(new RoutePlan.Stop(text(row, "stop_name"), point));
+            }
+        } catch (JSONException | IllegalArgumentException incomplete) {
+            return Collections.emptyList();
+        }
+        return result;
     }
 
     private static RoutePlan.Vehicle vehicleKind(int type, int localType) {
