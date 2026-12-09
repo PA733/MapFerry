@@ -1,0 +1,190 @@
+package dev.mapsbridge.core;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+
+/** A single provider itinerary. Keep each step's shape separate across transfers and road gaps. */
+public final class RoutePlan {
+    public enum Mode { DRIVING, TRANSIT, WALKING }
+    public enum Vehicle { UNKNOWN, BUS, METRO, TRAM, TRAIN, FERRY, PLANE }
+    /** Maneuver entering a step. For AMap driving, the maneuver starts at the preceding step's last vertex. */
+    public enum Turn {
+        UNKNOWN, STRAIGHT, LEFT, RIGHT, SLIGHT_LEFT, SLIGHT_RIGHT, SHARP_LEFT, SHARP_RIGHT,
+        U_TURN_LEFT, KEEP_LEFT, KEEP_RIGHT, ENTER_ROUNDABOUT, EXIT_ROUNDABOUT
+    }
+    public static final int MAX_ALTERNATIVES = 3;
+    public static final int MAX_VIA_STOPS = 128;
+
+    public static final class Stop {
+        public final String name;
+        public final Coordinates location;
+
+        public Stop(String name, Coordinates location) {
+            if (name == null || name.trim().isEmpty() || location == null || location.crs != Coordinates.Crs.GCJ02) {
+                throw new IllegalArgumentException("无效的途经站点。");
+            }
+            this.name = name;
+            this.location = location;
+        }
+    }
+
+    public final Provider provider;
+    public final Mode mode;
+    public final int distanceMeters;
+    public final int durationSeconds;
+    public final List<Step> steps;
+
+    public RoutePlan(Provider provider, Mode mode, int distanceMeters, int durationSeconds, List<Step> steps) {
+        if (provider != Provider.AMAP && provider != Provider.BAIDU || mode == null
+                || distanceMeters < 0 || durationSeconds < 0 || steps == null || steps.isEmpty()) {
+            throw new IllegalArgumentException("无效的路线方案。");
+        }
+        for (Step step : steps) {
+            if (step == null || mode != Mode.TRANSIT && step.mode != mode) {
+                throw new IllegalArgumentException("无效的路线分段。");
+            }
+        }
+        this.provider = provider;
+        this.mode = mode;
+        this.distanceMeters = distanceMeters;
+        this.durationSeconds = durationSeconds;
+        this.steps = Collections.unmodifiableList(new ArrayList<>(steps));
+    }
+
+    public static final class Step {
+        public final Mode mode;
+        public final String instruction;
+        public final Turn turn;
+        public final List<Coordinates> geometry;
+        /** Distance in metres as reported by the provider; -1 if unavailable. */
+        public final int distanceMeters;
+        public final int durationSeconds;
+        /** Seconds to add when totaling a transfer, including a block-level duration reported only once. */
+        public final int durationContributionSeconds;
+        public final String lineName;
+        /** Provider-confirmed city and source-specific line identifier. Module-side color matching only. */
+        public final String lineCity;
+        public final String lineId;
+        public final String departureStop;
+        public final String arrivalStop;
+        public final Vehicle vehicle;
+        /** Opaque sRGB from the provider, or -1 when it did not specify a line color. */
+        public final int lineColorRgb;
+        public final String headsign;
+        /** Number of stops until alighting, excluding boarding and including alighting. */
+        public final int stopCount;
+        public final List<Stop> viaStops;
+
+        public Step(Mode mode, String instruction, List<Coordinates> geometry) {
+            this(mode, instruction, geometry, -1);
+        }
+
+        public Step(Mode mode, String instruction, List<Coordinates> geometry, int distanceMeters) {
+            this(mode, instruction, geometry, "", "", "", distanceMeters);
+        }
+
+        public Step(Mode mode, String instruction, List<Coordinates> geometry, int distanceMeters, int durationSeconds) {
+            this(mode, instruction, geometry, "", "", "", distanceMeters, durationSeconds, Vehicle.UNKNOWN, -1, "", -1);
+        }
+
+        public Step(Mode mode, String instruction, List<Coordinates> geometry,
+                    String lineName, String departureStop, String arrivalStop) {
+            this(mode, instruction, geometry, lineName, departureStop, arrivalStop, -1);
+        }
+
+        public Step(Mode mode, String instruction, List<Coordinates> geometry,
+                    String lineName, String departureStop, String arrivalStop, int distanceMeters) {
+            this(mode, instruction, geometry, lineName, departureStop, arrivalStop, distanceMeters,
+                    -1, Vehicle.UNKNOWN, -1, "", -1);
+        }
+
+        public Step(Mode mode, String instruction, List<Coordinates> geometry,
+                    String lineName, String departureStop, String arrivalStop, int distanceMeters,
+                    int durationSeconds, Vehicle vehicle, int lineColorRgb, String headsign, int stopCount) {
+            this(mode, instruction, geometry, lineName, departureStop, arrivalStop, distanceMeters, durationSeconds,
+                    vehicle, lineColorRgb, headsign, stopCount, durationSeconds, Collections.emptyList());
+        }
+
+        public Step(Mode mode, String instruction, List<Coordinates> geometry,
+                    String lineName, String departureStop, String arrivalStop, int distanceMeters,
+                    int durationSeconds, Vehicle vehicle, int lineColorRgb, String headsign, int stopCount,
+                    int durationContributionSeconds, List<Stop> viaStops) {
+            this(mode, instruction, geometry, lineName, departureStop, arrivalStop, distanceMeters, durationSeconds,
+                    vehicle, lineColorRgb, headsign, stopCount, durationContributionSeconds, viaStops, "", "");
+        }
+
+        public Step(Mode mode, String instruction, List<Coordinates> geometry,
+                    String lineName, String departureStop, String arrivalStop, int distanceMeters,
+                    int durationSeconds, Vehicle vehicle, int lineColorRgb, String headsign, int stopCount,
+                    int durationContributionSeconds, List<Stop> viaStops, String lineCity, String lineId) {
+            this(mode, instruction, geometry, lineName, departureStop, arrivalStop, distanceMeters, durationSeconds,
+                    vehicle, lineColorRgb, headsign, stopCount, durationContributionSeconds, viaStops, lineCity, lineId,
+                    Turn.UNKNOWN);
+        }
+
+        private Step(Mode mode, String instruction, List<Coordinates> geometry,
+                     String lineName, String departureStop, String arrivalStop, int distanceMeters,
+                     int durationSeconds, Vehicle vehicle, int lineColorRgb, String headsign, int stopCount,
+                     int durationContributionSeconds, List<Stop> viaStops, String lineCity, String lineId, Turn turn) {
+            this.turn = Objects.requireNonNull(turn);
+            if (distanceMeters < -1) throw new IllegalArgumentException("无效的路段距离。");
+            if (durationSeconds < -1 || durationContributionSeconds < -1 || stopCount < -1
+                    || lineColorRgb < -1 || lineColorRgb > 0xffffff || viaStops.size() > MAX_VIA_STOPS) {
+                throw new IllegalArgumentException("无效的路段信息。");
+            }
+            if (geometry == null || mode == null) throw new IllegalArgumentException("缺少路线分段。");
+            List<Coordinates> shape = new ArrayList<>(geometry.size());
+            Coordinates previous = null;
+            for (Coordinates point : geometry) {
+                if (point == null || point.crs != Coordinates.Crs.GCJ02) {
+                    throw new IllegalArgumentException("无效的路线坐标。");
+                }
+                if (previous == null || previous.latitude != point.latitude || previous.longitude != point.longitude) {
+                    shape.add(point);
+                    previous = point;
+                }
+            }
+            if (shape.size() < 2) throw new IllegalArgumentException("缺少路线形状。");
+            this.mode = mode;
+            this.instruction = Objects.requireNonNull(instruction);
+            this.geometry = Collections.unmodifiableList(shape);
+            this.distanceMeters = distanceMeters;
+            this.durationSeconds = durationSeconds;
+            this.durationContributionSeconds = durationContributionSeconds;
+            this.lineName = Objects.requireNonNull(lineName);
+            this.lineCity = Objects.requireNonNull(lineCity);
+            this.lineId = Objects.requireNonNull(lineId);
+            this.departureStop = Objects.requireNonNull(departureStop);
+            this.arrivalStop = Objects.requireNonNull(arrivalStop);
+            this.vehicle = Objects.requireNonNull(vehicle);
+            this.lineColorRgb = lineColorRgb;
+            this.headsign = Objects.requireNonNull(headsign);
+            this.stopCount = stopCount;
+            this.viaStops = Collections.unmodifiableList(new ArrayList<>(viaStops));
+        }
+
+        public Step withLineColor(int rgb) {
+            return new Step(mode, instruction, geometry, lineName, departureStop, arrivalStop, distanceMeters,
+                    durationSeconds, vehicle, rgb, headsign, stopCount, durationContributionSeconds, viaStops, lineCity, lineId, turn);
+        }
+
+        public Step withTurn(Turn turn) {
+            if (this.turn == turn) return this;
+            return new Step(mode, instruction, geometry, lineName, departureStop, arrivalStop, distanceMeters,
+                    durationSeconds, vehicle, lineColorRgb, headsign, stopCount, durationContributionSeconds,
+                    viaStops, lineCity, lineId, turn);
+        }
+
+        /** Estimate the travelled length along the provider's shape only when no distance was supplied. */
+        public int displayDistanceMeters() {
+            if (distanceMeters >= 0) return distanceMeters;
+            double meters = 0;
+            for (int i = 1; i < geometry.size(); i++) {
+                meters += geometry.get(i - 1).distanceMetersTo(geometry.get(i));
+            }
+            return (int) Math.min(Integer.MAX_VALUE, Math.round(meters));
+        }
+    }
+}

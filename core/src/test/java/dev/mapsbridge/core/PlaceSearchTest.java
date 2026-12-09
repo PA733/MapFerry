@@ -21,6 +21,7 @@ public final class PlaceSearchTest {
         checkCityResolution();
         BaiduCitySuggestionTest.main(args);
         PlaceSuggestionTest.main(args);
+        RoutePlannerTest.run();
         checkOffline();
         checkEmptyAndErrors();
         System.out.println("PlaceSearchTest, NearbySearchTest, BaiduCitySuggestionTest, PlaceSuggestionTest, CoordinatesTest and MainlandRegionTest passed");

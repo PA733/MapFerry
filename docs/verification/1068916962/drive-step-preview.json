@@ -1,0 +1,126 @@
+{
+  "environment": {
+    "mapsVersionCode": 1068916962,
+    "device": "Pixel 11 Pro XL",
+    "landmarks": "Guangzhou Canton Tower to Tianhe Sports Center, fixed endpoints",
+    "entry": "Opened fixed directions link and swapped endpoints to trigger a fresh provider route"
+  },
+  "before": {
+    "moduleVersion": "0.8.1",
+    "provider": "AMAP",
+    "directPreview": {
+      "distanceKm": 7.4,
+      "displayedMinutes": 36,
+      "error": "Can't start navigation. Try again",
+      "remainedInOverview": true
+    },
+    "alternativeStepList": {
+      "distanceKm": 7.8,
+      "displayedMinutes": 37,
+      "entry": "Expanded Steps then tapped an instruction",
+      "pageTitle": "Route preview",
+      "instruction": "向西行驶82米左转调头",
+      "next": "向东行驶217米右转",
+      "previousRestoredInstruction": true
+    }
+  },
+  "candidate": {
+    "moduleVersion": "0.9.0",
+    "installedSha256": "90c85f6232ab43eeccfe3292ff00df815e3ee15d6a52b7558586309e6ed74c48",
+    "provider": "AMAP",
+    "directPreviewAndMapStepControls": [
+      {
+        "distanceKm": 7.4,
+        "first": "向西行驶124米右转",
+        "next": "沿艺苑路向北行驶147米向右前方行驶",
+        "mapNextMeanAbsoluteRgbDifference": 21.1,
+        "mapPreviousMeanAbsoluteRgbDifference": 0.0
+      },
+      {
+        "distanceKm": 7.8,
+        "first": "向西行驶82米左转调头",
+        "next": "向东行驶217米右转",
+        "mapNextMeanAbsoluteRgbDifference": 21.6,
+        "mapPreviousMeanAbsoluteRgbDifference": 0.0
+      }
+    ],
+    "bothReturnedToSelectedAlternative": true
+  },
+  "measurement": "Compared in-memory RGB means on a fixed map-only crop of the public landmark route after next and previous. The instruction texts were verified separately through the native step page.",
+  "liveNavigationStarted": false,
+  "integratedBeforeUTurnCorrection": {
+    "moduleVersion": "0.9.0",
+    "installedSha256": "894b94180c9b341aeddd6d72f9ad1e10bc282e3255e86b14104b163c1cc0fe9e",
+    "baidu": {
+      "distanceKm": 6.9,
+      "displayedMinutes": 30,
+      "entry": "Preview",
+      "pageTitle": "Route preview",
+      "first": "无名路",
+      "next": "艺苑路",
+      "previousRestoredInstruction": true,
+      "mapNextMeanAbsoluteRgbDifference": 20.3,
+      "mapPreviousMeanAbsoluteRgbDifference": 0.0,
+      "returnedToSameRouteSummary": true
+    },
+    "amap": {
+      "entry": "Preview button for each selected alternative",
+      "pageTitle": "Route preview",
+      "directPreviewAndMapStepControls": [
+        {
+          "distanceKm": 7.4,
+          "first": "向西行驶124米右转",
+          "next": "沿艺苑路向北行驶147米向右前方行驶",
+          "mapNextMeanAbsoluteRgbDifference": 21.1,
+          "mapPreviousMeanAbsoluteRgbDifference": 0.0
+        },
+        {
+          "distanceKm": 7.8,
+          "first": "向西行驶82米左转调头",
+          "next": "向东行驶217米右转",
+          "mapNextMeanAbsoluteRgbDifference": 21.6,
+          "mapPreviousMeanAbsoluteRgbDifference": 0.0
+        }
+      ],
+      "minutesByAlternative": [
+        38,
+        35
+      ],
+      "bothReturnedToSelectedAlternative": true,
+      "observedRightTurnGlyphOnFirstAlternative": true,
+      "observedDepartureGlyphOnBoth": true,
+      "alternativeStepsMatchedOriginalDetailsEntry": true,
+      "alternativeUTurnGlyph": {
+        "measured": true,
+        "imageViewInHierarchy": true,
+        "drawn": false,
+        "instructionPresent": true
+      }
+    },
+    "finalDefaultProvider": "AMAP",
+    "providerRoutesEnabled": true,
+    "originalLogSettingRestored": true
+  },
+  "installed": {
+    "moduleVersion": "0.9.0",
+    "installedSha256": "dd172bb665a77927c2dd49f601ce2431f0e42f445668f98b2769caf1d8a57761",
+    "amap": {
+      "entry": "Preview button on map-selected alternative",
+      "pageTitle": "Route preview",
+      "alternativeDistanceKm": 7.8,
+      "alternativeDisplayedMinutes": 36,
+      "firstInstruction": "向西行驶82米左转调头",
+      "nextInstruction": "向东行驶217米右转",
+      "leftUTurnGlyphVisible": true,
+      "turnCropBrightPixels": 2601,
+      "previousRestoredInstruction": true,
+      "mapNextMeanAbsoluteRgbDifference": 19.8,
+      "mapPreviousMeanAbsoluteRgbDifference": 0.0,
+      "returnedToSelectedAlternative": true
+    },
+    "finalDefaultProvider": "AMAP",
+    "moduleLeftEnabled": true,
+    "providerRoutesEnabled": true,
+    "routeDebugLogSettingRestored": true
+  }
+}

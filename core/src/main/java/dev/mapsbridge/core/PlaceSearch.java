@@ -227,6 +227,35 @@ public final class PlaceSearch {
         if (provider == null || center == null || key == null || key.trim().isEmpty()) {
             throw new IllegalArgumentException("无法确定搜索城市。");
         }
+        JSONObject address = resolveAddress(provider, center, key, signingKey);
+        if (address == null) return "";
+        String city = string(address, "city");
+        if (!city.isEmpty()) return city;
+        // Direct-administered municipalities may appear only in the province field.
+        String province = string(address, "province");
+        if (province.endsWith("市")) return province;
+        String code = string(address, "citycode");
+        return provider == Provider.AMAP && code.matches("[0-9]{3,4}") ? code : "";
+    }
+
+    /** Transit needs the dialing code; color matching needs the actual city name. */
+    static final class AmapCity {
+        final String code, name;
+        AmapCity(String code, String name) { this.code = code; this.name = name; }
+    }
+
+    AmapCity resolveAmapRouteCity(Coordinates point, String key) throws IOException {
+        JSONObject address = resolveAddress(Provider.AMAP, point, key, null);
+        String code = address == null ? "" : string(address, "citycode");
+        if (!code.matches("[0-9]{3,4}")) throw new SearchException("高德未能识别路线端点所在的城市。");
+        String city = string(address, "city");
+        String province = string(address, "province");
+        if (city.isEmpty() && province.endsWith("市")) city = province;
+        return new AmapCity(code, city);
+    }
+
+    private JSONObject resolveAddress(Provider provider, Coordinates center, String key,
+                                      String signingKey) throws IOException {
         Coordinates point = center.toGcj02();
         boolean amap = provider == Provider.AMAP;
         String url;
@@ -249,15 +278,8 @@ public final class PlaceSearch {
             }
             JSONObject result = response.optJSONObject(amap ? "regeocode" : "result");
             JSONObject address = result == null ? null : result.optJSONObject("addressComponent");
-            if (address == null || !MAINLAND_ADCODE.matcher(address.optString("adcode")).matches()) return "";
-            String city = string(address, "city");
-            if (!city.isEmpty()) return city;
-            // Direct-administered municipalities may appear only in the province field.
-            String province = string(address, "province");
-            if (province.endsWith("市")) return province;
-            // AMap also accepts its citycode for the region of a text search.
-            String code = string(address, "citycode");
-            return amap && code.matches("[0-9]{3,4}") ? code : "";
+            return address != null && MAINLAND_ADCODE.matcher(address.optString("adcode")).matches()
+                    ? address : null;
         } catch (JSONException malformed) {
             throw new SearchException("无法读取地图服务返回的城市。");
         }
@@ -311,26 +333,26 @@ public final class PlaceSearch {
         return baiduSignedUrl(target, signingKey);
     }
 
-    private static String baiduSignedUrl(String target, String signingKey) throws IOException {
+    static String baiduSignedUrl(String target, String signingKey) throws IOException {
         String url = "https://api.map.baidu.com" + target;
         if (signingKey != null && !signingKey.trim().isEmpty()) url += "&sn=" + baiduSignature(target, signingKey.trim());
         return url;
     }
 
-    private String fetch(String url) throws IOException {
+    String fetch(String url) throws IOException {
         try {
             return transport.get(new URL(url));
         } catch (SearchException safeError) {
             throw safeError;
         } catch (SocketTimeoutException timeout) {
-            throw new SearchException("搜索超时，请重试。");
+            throw new SearchException("地图服务响应超时，请重试。");
         } catch (IOException networkError) {
             // Some URLConnection exceptions contain the entire request URL, including the key.
             throw new SearchException("无法连接地图服务，请检查网络后重试。");
         }
     }
 
-    private static String encode(String value) throws IOException {
+    static String encode(String value) throws IOException {
         return URLEncoder.encode(value, "UTF-8");
     }
 
@@ -351,12 +373,20 @@ public final class PlaceSearch {
         }
     }
 
-    private static String download(URL url) throws IOException {
+    static String download(URL url) throws IOException {
+        return download(url, MAX_BYTES);
+    }
+
+    static String download(URL url, int byteLimit) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         try {
             boolean suggestion = BAIDU_SUGGESTION.equals(url.getPath()) || AMAP_SUGGESTION.equals(url.getPath());
             connection.setConnectTimeout(suggestion ? 2000 : 5000);
             connection.setReadTimeout(suggestion ? 2000 : 8000);
+            if (AmapLineColors.PATH.equals(url.getPath())) {
+                connection.setConnectTimeout(800);
+                connection.setReadTimeout(1000);
+            }
             connection.setUseCaches(false);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("Accept", "application/json");
@@ -369,7 +399,7 @@ public final class PlaceSearch {
                 byte[] buffer = new byte[8192];
                 int count;
                 while ((count = in.read(buffer)) != -1) {
-                    if (body.size() + count > MAX_BYTES) throw new SearchException("地图服务返回的数据过大。");
+                    if (body.size() + count > byteLimit) throw new SearchException("地图服务返回的数据过大。");
                     body.write(buffer, 0, count);
                 }
                 return body.toString("UTF-8");

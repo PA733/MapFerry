@@ -76,8 +76,12 @@ public final class SearchSettings {
         return isEnabled(Preference.SUGGESTIONS);
     }
 
+    public boolean routesEnabled() {
+        return isEnabled(Preference.ROUTES);
+    }
+
     enum Preference {
-        NEARBY("nearby"), SUGGESTIONS("providerSuggestions");
+        NEARBY("nearby"), SUGGESTIONS("providerSuggestions"), ROUTES("providerRoutes");
         final String key;
 
         Preference(String key) { this.key = key; }

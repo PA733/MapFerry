@@ -1,0 +1,71 @@
+{
+  "environment": {
+    "device": "Pixel 11 Pro XL",
+    "androidApi": 37,
+    "mapsVersion": "26.49.00.1032234246",
+    "mapsVersionCode": 1068916962,
+    "provider": "AMAP",
+    "entry": "Tap Directions on the existing place card with current location as the origin.",
+    "samePlaceAndDirectionCheckedInMemory": true
+  },
+  "before": {
+    "moduleVersion": "0.8.0",
+    "apkSha256": "17e5021b86146b3c6c651d1317aaa55f090b0b816c8c93d716091468eaa98b1b",
+    "originalScreen": {"selectedMode": "TRANSIT", "visibleCards": 0, "errorLayout": true},
+    "retainedPriorLogs": "No route events in the inspected pre-report interval. The original failure could not be attributed from retrospective logs alone.",
+    "coldProcessSamePlaceCard": {"initialMode": "DRIVING", "afterSelectingTransit": {"visibleCards": 0, "errorLayout": true}},
+    "afterRequeryOriginalDirection": {"visibleCards": 2, "providerCandidates": 3, "acceptedTransitRoutes": 2},
+    "nativeChevronCountsByVisibleStrip": [4, 3],
+    "walkingGlyphsInMeasuredTransferGaps": 0,
+    "darkBlueMapCallout": {"whiteTextOcrZeroMinutes": true, "visibleListContainedPositiveDurations": true}
+  },
+  "cacheReproductionWithDiagnosticBuild": {
+    "apkSha256": "0368e04a6cc15620056786cb2c405209d499afd24385d94efa66a30618e65436",
+    "observedPrefetchPurpose": 3,
+    "prefetchSentToProvider": false,
+    "placeCardClick": {"cachedResponsePresent": true, "usedCachedPreview": true, "startedFreshPreview": false},
+    "selectingTransitStartedProviderRequest": false,
+    "visibleTransitCards": 0
+  },
+  "candidateCacheFix": {
+    "apkSha256": "01dafa9554ef0c75365f6db6abfb665d58cfbe9cbcf1ee7f4897056d5080ad3a",
+    "coldProcessSameCard": true,
+    "placeCardClick": {"cachedResponsePresent": true, "clickOptionOverridePresent": false, "usedCachedPreview": false, "startedFreshPreview": true},
+    "freshRequestPurpose": 2,
+    "selectedMode": "TRANSIT",
+    "acceptedTransitRoutes": 2,
+    "visibleTransitCards": 2,
+    "requiredSwap": false
+  },
+  "correctedRenderingOnSameRouteWithCandidate": {
+    "visibleTransitCards": 2,
+    "walkingAndTransferChevronsVisible": true,
+    "vehicleGlyphsInTextBearingChips": [["metro", "bus"], ["metro"]],
+    "templateIntersectionOverUnion": {"metro": 0.812, "bus": 0.946},
+    "darkBlueMapCallout": {
+      "durationOcrPositive": true,
+      "durationMatchedValueInVisibleCardList": true,
+      "comparedWithSelectedCardTotalAlone": false
+    }
+  },
+  "installedBuild": {
+    "moduleVersion": "0.8.1",
+    "apkSha256": "60d89ebf7666dcdf1b72647120584b1beef4dc1f2361a96e9a6457f5b1e26261",
+    "installedApkSha256Verified": true,
+    "verifiedSignerCertificateSha256": "20ab072c93f0f164eb4e1120d088aa5616f6cf43278d098ee01fe1f07e0f8c02",
+    "openedSameCardInFreshMapsProcess": true,
+    "waitedOnCardBeforeTapSeconds": 10,
+    "placePreviewRefreshEventObserved": false,
+    "freshProviderRequestObserved": true,
+    "providerResultsByMode": {"DRIVING": 3, "TRANSIT": 3, "WALKING": 3},
+    "selectedMode": "TRANSIT",
+    "visibleTransitCards": 3,
+    "requiredSwap": false,
+    "nativeResultListError": false,
+    "finalBuildGlyphAndMapCalloutRemeasured": false,
+    "reasonForIncompleteFinalScreenMeasurement": "The user switched apps after the transit list was verified. Maps kept its task in the background.",
+    "moduleLeftEnabled": true,
+    "routeDebugLogSettingRestored": true,
+    "navigationStarted": false
+  }
+}

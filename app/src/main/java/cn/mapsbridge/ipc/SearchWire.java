@@ -19,6 +19,16 @@ final class SearchWire {
     static final int FETCH_ALIAS_DETAILS = 12;
     static final int PLACE_DETAILS = 13;
     static final int ALIAS_MISSING = 14;
+    static final int PLAN_ROUTE = 15;
+    static final int ROUTE_PLANS = 16;
+    static final String ROUTE_MODES = "routeModes";
+    static final String ROUTE_ENDPOINTS = "wgs84RouteEndpoints";
+    static final String MAX_ROUTE_FORMAT = "maxRouteFormat";
+    static final String ROUTES = "routesV1";
+    static final String STYLED_ROUTES = "routesV2";
+    static final String DETAILED_ROUTES = "routesV3";
+    static final String MANEUVER_ROUTES = "routesV4";
+    static final int ROUTE_TIMEOUT_MS = 30_000;
     static final String MODULE = "cn.mapsbridge";
     static final String SERVICE = "cn.mapsbridge.ipc.SearchService";
     static final String MAPS = "com.google.android.apps.maps";

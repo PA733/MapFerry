@@ -19,15 +19,23 @@ public final class SourceAccess extends ContentProvider {
 
     /** Query off the UI thread. No permission, old module or incomplete settings leave Maps in control. */
     public static boolean suggestionsEnabled(Context maps) {
-        try (Cursor c = maps.getContentResolver().query(CURRENT, new String[]{"suggestions"}, null, null, null)) {
-            return c != null && c.moveToFirst() && c.getInt(c.getColumnIndexOrThrow("suggestions")) == 1;
+        return enabled(maps, "suggestions");
+    }
+
+    public static boolean routesEnabled(Context maps) {
+        return enabled(maps, "routes");
+    }
+
+    private static boolean enabled(Context maps, String column) {
+        try (Cursor c = maps.getContentResolver().query(CURRENT, new String[]{column}, null, null, null)) {
+            return c != null && c.moveToFirst() && c.getInt(c.getColumnIndexOrThrow(column)) == 1;
         } catch (RuntimeException unavailable) {
             return false;
         }
     }
 
     public static void notifyChanged(Context module) {
-        SearchService.forgetSuggestionCity();
+        SearchService.sourceSettingsChanged();
         module.getContentResolver().notifyChange(CURRENT, null);
     }
 
@@ -41,7 +49,7 @@ public final class SourceAccess extends ContentProvider {
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {
         if (!CURRENT.equals(uri)) throw new IllegalArgumentException("Unknown source URI");
         if (!SearchWire.MAPS.equals(getCallingPackage())) throw new SecurityException("Maps access only");
-        String[] columns = projection == null ? new String[]{"source", "suggestions"} : projection;
+        String[] columns = projection == null ? new String[]{"source", "suggestions", "routes"} : projection;
         MatrixCursor result = new MatrixCursor(columns, 1);
         SearchSettings settings = new SearchSettings(getContext());
         Provider source = settings.defaultProvider();
@@ -50,8 +58,8 @@ public final class SourceAccess extends ContentProvider {
             for (String column : columns) {
                 if ("source".equals(column)) {
                     row.add(source.name());
-                } else if ("suggestions".equals(column)) {
-                    boolean enabled = settings.suggestionsEnabled();
+                } else if ("suggestions".equals(column) || "routes".equals(column)) {
+                    boolean enabled = "routes".equals(column) ? settings.routesEnabled() : settings.suggestionsEnabled();
                     if (enabled) {
                         try {
                             SearchSettings.Profile profile = settings.load(source);

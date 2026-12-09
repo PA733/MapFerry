@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">大陆地点搜索</string>
-    <string name="module_description">在中国大陆提交地点搜索时，在 Google Maps 结果页显示高德或百度地点</string>
+    <string name="module_description">在 Google Maps 中用高德或百度搜索大陆地点、规划驾车、公交和步行路线</string>
 </resources>

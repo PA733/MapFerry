@@ -1,0 +1,201 @@
+{
+  "versionCode": 1068916962,
+  "mapsVersion": "26.49.00.1032234246",
+  "device": "Pixel 11 Pro XL",
+  "androidApi": 37,
+  "uiTestApkSha256": "9a77131e04db5b9423cb3ab9b76428d4c7c3f36917284f78db3cec68e65eac40",
+  "fixedRoute": "广州塔附近 → 天河体育中心附近",
+  "startAction": "Swap in Maps after opening the reverse route from a fixed link",
+  "observations": {
+    "amap": {
+      "swap": {
+        "detailViews": [
+          "trip_details_contents",
+          "trip_details_summary_header"
+        ],
+        "selectedTabMeasures": [],
+        "cardMeasures": [
+          "15 min",
+          "7.4 km"
+        ],
+        "transportEvents": [
+          "provider-request-[DRIVING, TRANSIT, WALKING]",
+          "provider-response-[DRIVING, TRANSIT, WALKING]"
+        ],
+        "largestBlueComponent": {
+          "area": 292,
+          "width": 33,
+          "height": 14
+        }
+      },
+      "transit": {
+        "detailViews": [
+          "consistent_trip_card_eta_summary"
+        ],
+        "selectedTabMeasures": [
+          "46 minutes"
+        ],
+        "cardMeasures": [
+          "46 min"
+        ],
+        "transportEvents": [],
+        "publicLineLabelMatches": [
+          "11路"
+        ],
+        "largestBlueComponent": {
+          "area": 384,
+          "width": 35,
+          "height": 80
+        }
+      },
+      "walking": {
+        "detailViews": [
+          "trip_details_contents",
+          "trip_details_summary_header"
+        ],
+        "selectedTabMeasures": [
+          "1 hour",
+          "4 minutes"
+        ],
+        "cardMeasures": [
+          "1 hr",
+          "4 min",
+          "4.8 km",
+          "0 m"
+        ],
+        "transportEvents": [],
+        "largestBlueComponent": {
+          "area": 356,
+          "width": 41,
+          "height": 13
+        }
+      },
+      "driving": {
+        "detailViews": [
+          "trip_details_contents",
+          "trip_details_summary_header"
+        ],
+        "selectedTabMeasures": [
+          "15 minutes"
+        ],
+        "cardMeasures": [
+          "15 min",
+          "7.4 km",
+          "124米",
+          "120 m"
+        ],
+        "transportEvents": [],
+        "largestBlueComponent": {
+          "area": 240,
+          "width": 31,
+          "height": 12
+        }
+      }
+    },
+    "baidu": {
+      "swap": {
+        "detailViews": [
+          "trip_details_contents",
+          "trip_details_summary_header"
+        ],
+        "selectedTabMeasures": [],
+        "cardMeasures": [
+          "11 min",
+          "6.9 km"
+        ],
+        "transportEvents": [
+          "provider-request-[DRIVING, TRANSIT, WALKING]",
+          "provider-response-[DRIVING, TRANSIT, WALKING]"
+        ],
+        "largestBlueComponent": {
+          "area": 281,
+          "width": 30,
+          "height": 14
+        }
+      },
+      "transit": {
+        "detailViews": [
+          "consistent_trip_card_eta_summary"
+        ],
+        "selectedTabMeasures": [
+          "25 minutes"
+        ],
+        "cardMeasures": [
+          "25 min",
+          "46 min",
+          "47 min"
+        ],
+        "transportEvents": [],
+        "publicLineLabelMatches": [
+          "11路",
+          "70路",
+          "APM线"
+        ],
+        "largestBlueComponent": {
+          "area": 412,
+          "width": 31,
+          "height": 58
+        }
+      },
+      "walking": {
+        "detailViews": [
+          "trip_details_contents",
+          "trip_details_summary_header"
+        ],
+        "selectedTabMeasures": [
+          "1 hour",
+          "15 minutes"
+        ],
+        "cardMeasures": [
+          "1 hr",
+          "15 min",
+          "4.9 km",
+          "0 m"
+        ],
+        "transportEvents": [],
+        "largestBlueComponent": {
+          "area": 395,
+          "width": 47,
+          "height": 17
+        }
+      },
+      "driving": {
+        "detailViews": [
+          "trip_details_contents",
+          "trip_details_summary_header"
+        ],
+        "selectedTabMeasures": [
+          "11 minutes"
+        ],
+        "cardMeasures": [
+          "11 min",
+          "6.9 km",
+          "130 m",
+          "150 m"
+        ],
+        "transportEvents": [],
+        "largestBlueComponent": {
+          "area": 272,
+          "width": 30,
+          "height": 14
+        }
+      }
+    }
+  },
+  "geometryMeasurement": "Top-to-bottom 20–70% of the screen at full width, resized to 200×220 RGB. Counted the largest 8-connected component with B≥155, B−R>70, B−G>35 and G−R>5. Transport events and route card values identified each source.",
+  "restorationAndControl": {
+    "routePermission": false,
+    "defaultSource": "AMAP",
+    "providerEventsAfterSwap": 0,
+    "visibleNativeSummary": [
+      [
+        "11 min"
+      ],
+      [
+        "5.7 km"
+      ]
+    ],
+    "installedModuleSha256": "9a77131e04db5b9423cb3ab9b76428d4c7c3f36917284f78db3cec68e65eac40"
+  },
+  "navigationStarted": false
+}

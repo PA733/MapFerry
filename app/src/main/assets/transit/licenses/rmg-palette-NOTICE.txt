@@ -1,0 +1,11 @@
+The metro-colors.tsv data includes line colours from RMG Palette by railmapgen
+and its contributors. The RMG Palette resources and their adaptations in
+the table are distributed under GNU GPL version 3 (GPL-3.0-only).
+See rmg-palette-GPL-3.0.txt in this directory.
+
+Source: https://github.com/railmapgen/rmg-palette/tree/c0cff2216dae790e90432ab6ed8a592cc8ef7879/public/resources
+Upstream commit: c0cff2216dae790e90432ab6ed8a592cc8ef7879
+MapsBridge adaptation (2026-12-09): select city/line names and colour values,
+match them to the AMap rail map index, and output the resulting UTF-8 table.
+The source distribution includes core/data/rmg_palette.py, generate-metro-colors.py,
+amap-metro-colors.tsv, and rmg-palette.md with build and source information.

@@ -20,21 +20,30 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BooleanSupplier;
+import java.util.concurrent.atomic.AtomicLong;
 
 import cn.mapsbridge.ui.SearchSettings;
 import dev.mapsbridge.core.Coordinates;
 import dev.mapsbridge.core.MainlandRegion;
+import dev.mapsbridge.core.MetroColorCatalog;
 import dev.mapsbridge.core.Place;
 import dev.mapsbridge.core.PlaceSearch;
 import dev.mapsbridge.core.Provider;
 import dev.mapsbridge.core.SearchException;
+import dev.mapsbridge.core.RoutePlan;
+import dev.mapsbridge.core.RoutePlanner;
 
 /** Only the target Maps app can perform searches using the module's settings. */
 public final class SearchService extends Service {
+    private static final String ROUTE_TAG = "MapsBridgeRoute";
     private final Messenger endpoint = new Messenger(new Handler(Looper.getMainLooper(), this::receive));
     // Slow autocomplete must not delay an explicit submit. Each queue coalesces edits per client.
     private final RequestQueue submissions = new RequestQueue();
     private final RequestQueue suggestions = new RequestQueue();
+    private final ExecutorService routeWorkers = Executors.newFixedThreadPool(RoutePlan.Mode.values().length);
+    private static final AtomicLong settingsVersion = new AtomicLong();
+    private final RequestQueue routeQueries = new RequestQueue();
     private final RequestQueue aliasLookups = new RequestQueue();
     // Each edit may bind a new service instance. Cache just one approximate cell in the
     // module process so consecutive edits need not repeat the reverse geocoding call.
@@ -55,9 +64,13 @@ public final class SearchService extends Service {
         }
     }
 
-    static void forgetSuggestionCity() { lastCity = null; }
+    static void sourceSettingsChanged() {
+        settingsVersion.incrementAndGet();
+        lastCity = null;
+    }
 
     private static final class Request {
+        final long settingsAtSubmit = settingsVersion.get();
         final long createdAt = SystemClock.elapsedRealtime();
         final Messenger reply;
         final int id;
@@ -95,6 +108,11 @@ public final class SearchService extends Service {
             submissions.cancel(client, request);
             suggestions.cancel(client, request);
             aliasLookups.cancel(client, request);
+            routeQueries.cancel(client, request);
+            return true;
+        }
+        if (msg.what == SearchWire.PLAN_ROUTE) {
+            routeQueries.enqueue(client, new Request(reply, request, "", msg.getData(), msg.what));
             return true;
         }
         if (msg.what == SearchWire.RESOLVE_ALIAS || msg.what == SearchWire.FETCH_ALIAS_DETAILS) {
@@ -127,10 +145,17 @@ public final class SearchService extends Service {
         private final LinkedHashMap<IBinder, Request> pending = new LinkedHashMap<>();
         private Request active;
         private boolean draining;
+        private Thread runner;
+
+        private void cancelActive() {
+            active.cancelled = true;
+            // Route planning waits on separate network workers. Wake the coordinator immediately.
+            if (active.kind == SearchWire.PLAN_ROUTE && runner != null) runner.interrupt();
+        }
 
         synchronized void enqueue(IBinder client, Request request) {
             if (worker.isShutdown()) return;
-            if (active != null && active.reply.getBinder().equals(client)) active.cancelled = true;
+            if (active != null && active.reply.getBinder().equals(client)) cancelActive();
             pending.put(client, request);
             if (!draining) {
                 draining = true;
@@ -141,7 +166,7 @@ public final class SearchService extends Service {
         synchronized void cancel(IBinder client, int id) {
             Request queued = pending.get(client);
             if (queued != null && queued.id == id) pending.remove(client);
-            if (active != null && active.id == id && active.reply.getBinder().equals(client)) active.cancelled = true;
+            if (active != null && active.id == id && active.reply.getBinder().equals(client)) cancelActive();
         }
 
         private void drain() {
@@ -155,6 +180,8 @@ public final class SearchService extends Service {
                     }
                     next = pending.remove(pending.keySet().iterator().next());
                     active = next;
+                    runner = Thread.currentThread();
+                    Thread.interrupted(); // Clear cancellation of the previous job before taking ownership.
                 }
                 if (!next.stopped()) {
                     try {
@@ -168,7 +195,7 @@ public final class SearchService extends Service {
 
         synchronized void close() {
             pending.clear();
-            if (active != null) active.cancelled = true;
+            if (active != null) cancelActive();
             worker.shutdownNow();
         }
     }
@@ -178,6 +205,10 @@ public final class SearchService extends Service {
         int request = job.id;
         String query = job.query;
         Bundle input = job.input;
+        if (job.kind == SearchWire.PLAN_ROUTE) {
+            planRoute(job);
+            return;
+        }
         if (job.kind == SearchWire.RESOLVE_ALIAS || job.kind == SearchWire.FETCH_ALIAS_DETAILS) {
             PlaceAliasStore.Alias alias = SearchWire.readAlias(input);
             if (alias == null) {
@@ -326,6 +357,88 @@ public final class SearchService extends Service {
         }
     }
 
+    private void planRoute(Request job) {
+        SearchSettings settings = new SearchSettings(this);
+        try {
+            double[] endpoints = job.input.getDoubleArray(SearchWire.ROUTE_ENDPOINTS);
+            if (endpoints == null || endpoints.length != 4 || !settings.routesEnabled()) {
+                send(job.reply, job.id, SearchWire.ERROR, new Bundle());
+                return;
+            }
+            String[] names = job.input.getStringArray(SearchWire.ROUTE_MODES);
+            if (names == null || names.length == 0 || names.length > RoutePlan.Mode.values().length) {
+                throw new IllegalArgumentException("Invalid route modes");
+            }
+            List<RoutePlan.Mode> modes = new ArrayList<>(names.length);
+            for (String name : names) {
+                RoutePlan.Mode mode = RoutePlan.Mode.valueOf(name);
+                if (modes.contains(mode)) throw new IllegalArgumentException("Duplicate route mode");
+                modes.add(mode);
+            }
+            Coordinates origin = Coordinates.wgs84(endpoints[0], endpoints[1]);
+            Coordinates destination = Coordinates.wgs84(endpoints[2], endpoints[3]);
+            Provider provider = settings.defaultProvider();
+            SearchSettings.Profile profile = settings.load(provider);
+            if (profile == null || profile.key.isEmpty()) {
+                send(job.reply, job.id, SearchWire.ERROR, new Bundle());
+                return;
+            }
+            // In particular, recheck before each transit reverse-geocode and the final query.
+            BooleanSupplier allowed = () -> {
+                if (job.stopped() || settingsVersion.get() != job.settingsAtSubmit
+                        || SystemClock.elapsedRealtime() - job.createdAt >= SearchWire.ROUTE_TIMEOUT_MS
+                        || !settings.routesEnabled() || settings.defaultProvider() != provider) return false;
+                try {
+                    SearchSettings.Profile current = settings.load(provider);
+                    return current != null && profile.key.equals(current.key)
+                            && profile.signingKey.equals(current.signingKey);
+                } catch (IOException unreadable) {
+                    return false;
+                }
+            };
+            long remaining = SearchWire.ROUTE_TIMEOUT_MS - (SystemClock.elapsedRealtime() - job.createdAt);
+            List<RoutePlan> routes = RouteBatch.query(routeWorkers, modes, remaining,
+                    mode -> planMode(provider, mode, origin, destination, profile, allowed));
+            if (job.stopped()) return;
+            if (!allowed.getAsBoolean()) {
+                send(job.reply, job.id, SearchWire.ERROR, new Bundle());
+                return;
+            }
+            routes = TransitLineColors.apply(this, routes);
+            Bundle result = new Bundle();
+            // Every mode completed successfully, including modes returning an empty list.
+            result.putStringArray(SearchWire.ROUTE_MODES, names);
+            RoutePayload.writeReply(result, job.input, routes);
+            if (allowed.getAsBoolean()) {
+                send(job.reply, job.id, SearchWire.ROUTE_PLANS, result);
+                return;
+            }
+        } catch (IOException | IllegalArgumentException unavailable) {
+            // A failed or oversized route is returned to Maps' normal planner.
+        }
+        if (!job.stopped()) send(job.reply, job.id, SearchWire.ERROR, new Bundle());
+    }
+
+    private List<RoutePlan> planMode(Provider provider, RoutePlan.Mode mode, Coordinates origin,
+                                     Coordinates destination, SearchSettings.Profile profile,
+                                     BooleanSupplier allowed) throws IOException {
+        MetroColorCatalog catalog = mode == RoutePlan.Mode.TRANSIT ? TransitLineColors.catalog(this) : null;
+        boolean debug = Log.isLoggable(ROUTE_TAG, Log.DEBUG);
+        String source = " provider=" + provider + " mode=" + mode;
+        RoutePlanner planner = new RoutePlanner(debug ? (stage, candidates, accepted, statusCode) -> {
+            Log.d(ROUTE_TAG, "provider-stage" + source + " stage=" + stage + " candidates=" + candidates
+                    + " accepted=" + accepted + " code=" + statusCode);
+        } : null, step -> catalog == null ? -1 : catalog.rgb(provider, step));
+        try {
+            List<RoutePlan> plans = planner.plan(provider, mode, origin, destination, profile.key, profile.signingKey, allowed);
+            if (debug) Log.d(ROUTE_TAG, "provider-mode-result" + source + " count=" + plans.size());
+            return plans;
+        } catch (IOException | RuntimeException failure) {
+            if (debug) Log.d(ROUTE_TAG, "provider-mode-failed" + source);
+            throw failure;
+        }
+    }
+
     private void fetchDetails(Request job, PlaceAliasStore.Alias alias, PlaceAliasStore.PlaceRef ref) {
         SearchSettings settings = new SearchSettings(this);
         try {
@@ -443,6 +556,8 @@ public final class SearchService extends Service {
         submissions.close();
         suggestions.close();
         aliasLookups.close();
+        routeQueries.close();
+        routeWorkers.shutdownNow();
         super.onDestroy();
     }
 }

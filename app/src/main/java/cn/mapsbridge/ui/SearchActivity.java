@@ -55,6 +55,7 @@ public final class SearchActivity extends Activity {
     private Button submit;
     private Switch preferNearby;
     private Switch providerSuggestions;
+    private Switch providerRoutes;
     private CheckBox alignPinToImagery;
     private LinearLayout results;
     private SearchSession session;
@@ -93,6 +94,7 @@ public final class SearchActivity extends Activity {
         submit = findViewById(R.id.submit_search);
         preferNearby = findViewById(R.id.prefer_nearby);
         providerSuggestions = findViewById(R.id.provider_suggestions);
+        providerRoutes = findViewById(R.id.provider_routes);
         alignPinToImagery = findViewById(R.id.align_pin_to_imagery);
         results = findViewById(R.id.search_results);
 
@@ -162,6 +164,7 @@ public final class SearchActivity extends Activity {
     private void showPreferences() {
         showPreference(preferNearby, SearchSettings.Preference.NEARBY);
         showPreference(providerSuggestions, SearchSettings.Preference.SUGGESTIONS);
+        showPreference(providerRoutes, SearchSettings.Preference.ROUTES);
     }
 
     private void showPreference(Switch toggle, SearchSettings.Preference preference) {
@@ -381,6 +384,7 @@ public final class SearchActivity extends Activity {
             requestedValue = enabled;
             screen.preferNearby.setEnabled(false);
             screen.providerSuggestions.setEnabled(false);
+            screen.providerRoutes.setEnabled(false);
             preferenceWrites.execute(() -> {
                 try {
                     settings.setEnabled(preference, enabled);

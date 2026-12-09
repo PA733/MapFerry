@@ -1,0 +1,128 @@
+{
+  "environment": {
+    "hostVersionCode": 1068916962,
+    "moduleVersion": "0.8.0",
+    "apkSHA256": "17e5021b86146b3c6c651d1317aaa55f090b0b816c8c93d716091468eaa98b1b",
+    "device": "Pixel 11 Pro XL",
+    "androidApi": 37
+  },
+  "googleReference": {
+    "destination": "Hong Kong Disneyland",
+    "observedWhileModuleDisabled": true,
+    "listCardCountInViewport": 2,
+    "nativeLayout": [
+      "directions_group_list",
+      "consistent_trip_card_eta_summary",
+      "trip_details_contents",
+      "details_cardlist",
+      "details_non_transit_leg",
+      "transit_trip_details_departure_content",
+      "transit_trip_details_footer"
+    ],
+    "compactLineBadgeColorCategories": [
+      "yellow/sky",
+      "pink"
+    ],
+    "nativeRideAndWalkRows": true
+  },
+  "fixedMainlandRoute": {
+    "origin": "广州南站",
+    "destination": "广州塔"
+  },
+  "providers": {
+    "amap": {
+      "providerResponseOnNativeSwap": true,
+      "cards": 2,
+      "publicMetroChips": [
+        {
+          "line": "18号线",
+          "screenshotRGB": "3040B6",
+          "catalogRGB": "3040B6",
+          "maxChannelDelta": 0
+        }
+      ],
+      "openedCard": 1,
+      "visibleStopCounts": [
+        3,
+        6
+      ],
+      "mostCompleteVisibleSequence": [
+        "details_non_transit_leg",
+        "transit_trip_details_departure_content",
+        "details_non_transit_leg",
+        "transit_trip_details_departure_content",
+        "details_non_transit_leg"
+      ],
+      "returnedToList": true
+    },
+    "baidu": {
+      "providerResponseOnNativeSwap": true,
+      "cards": 3,
+      "publicMetroChips": [
+        {
+          "line": "2号线",
+          "screenshotRGB": "00629B",
+          "catalogRGB": "00629B",
+          "maxChannelDelta": 0
+        },
+        {
+          "line": "7号线",
+          "screenshotRGB": "97D700",
+          "catalogRGB": "97D700",
+          "maxChannelDelta": 0
+        },
+        {
+          "line": "18号线",
+          "screenshotRGB": "3040B6",
+          "catalogRGB": "3040B6",
+          "maxChannelDelta": 0
+        },
+        {
+          "line": "22号线",
+          "screenshotRGB": "D24C1E",
+          "catalogRGB": "D24C1E",
+          "maxChannelDelta": 0
+        }
+      ],
+      "openedCardSelection": "Itinerary containing two distinct public line chips",
+      "detailChips": [
+        {
+          "line": "22号线",
+          "screenshotRGB": "D24C1E",
+          "catalogRGB": "D24C1E",
+          "maxChannelDelta": 0
+        },
+        {
+          "line": "18号线",
+          "screenshotRGB": "3040B6",
+          "catalogRGB": "3040B6",
+          "maxChannelDelta": 0
+        }
+      ],
+      "visibleStopCounts": [
+        2,
+        4
+      ],
+      "mostCompleteVisibleSequence": [
+        "details_non_transit_leg",
+        "transit_trip_details_departure_content",
+        "details_non_transit_leg",
+        "transit_trip_details_departure_content",
+        "details_non_transit_leg"
+      ],
+      "returnedToList": true
+    }
+  },
+  "measurement": "Used public waypoint names, swapped the endpoints in the native preview to trigger a provider response, then selected transit. Each full-row sequence is in display order. Chip RGB was sampled in the actual line TextView bounds on screen, including two boarding rows in the same Baidu itinerary; checks cover labels and sections, not pixel-accurate map overlay alignment.",
+  "finalDeviceState": {
+    "moduleEnabled": true,
+    "mapsScope": true,
+    "modulePathAndHashVerified": true,
+    "routesEnabled": true,
+    "defaultProvider": "AMAP",
+    "restoredReference": "Hong Kong Disneyland",
+    "restoredReferenceTransitRowsVisible": 2,
+    "originalLogTagRestored": true,
+    "navigationStarted": false
+  }
+}

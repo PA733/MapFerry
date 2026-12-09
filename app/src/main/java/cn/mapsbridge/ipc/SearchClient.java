@@ -12,11 +12,16 @@ import android.os.Message;
 import android.os.Messenger;
 import android.os.RemoteException;
 
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.function.Consumer;
 
 import dev.mapsbridge.core.Coordinates;
+import dev.mapsbridge.core.RoutePlan;
 
 /** One connection per active Maps search request. Call on the main thread. */
 public final class SearchClient implements AutoCloseable {
@@ -28,6 +33,11 @@ public final class SearchClient implements AutoCloseable {
             onResults(query, providerLabel, places);
         }
         void onError(String query, String message, boolean needsSettings);
+    }
+
+    public interface RouteListener {
+        void onRoutes(List<RoutePlan> routes);
+        void onUnavailable();
     }
 
     public interface AliasListener {
@@ -87,9 +97,10 @@ public final class SearchClient implements AutoCloseable {
     private boolean suggesting;
     private String suggestionProvider;
     private boolean wantAliases;
-    private Consumer<Message> aliasReply;
-    private int aliasKind;
-    private long aliasHigh, aliasLow;
+    private Consumer<Message> singleReply;
+    private int singleKind;
+    private Bundle singleInput;
+    private int replyTimeout;
     private int generation;
     private boolean closed;
 
@@ -155,14 +166,67 @@ public final class SearchClient implements AutoCloseable {
     }
 
     private static Runnable requestAlias(Context context, long high, long low, int kind, Consumer<Message> reply) {
+        Bundle data = new Bundle();
+        data.putLong(SearchWire.ALIAS_HIGH, high);
+        data.putLong(SearchWire.ALIAS_LOW, low);
+        // A zero half cannot be a local alias.
+        return singleRequest(context, kind, high == 0 || low == 0 ? null : data,
+                kind == SearchWire.FETCH_ALIAS_DETAILS ? 16_000 : 6000, reply);
+    }
+
+    /** Start/cancel on the main thread for an explicit two-endpoint route preview. */
+    public static Runnable planRoute(Context context, RoutePlan.Mode mode, Coordinates origin,
+                                     Coordinates destination, RouteListener callback) {
+        return planRoutes(context, Collections.singletonList(mode), origin, destination, callback);
+    }
+
+    /** Plan every requested mode against one saved source and publish a single ordered reply. */
+    public static Runnable planRoutes(Context context, List<RoutePlan.Mode> modes, Coordinates origin,
+                                      Coordinates destination, RouteListener callback) {
+        if (callback == null) throw new IllegalArgumentException("Missing route listener");
+        List<RoutePlan.Mode> requested = modes == null ? Collections.emptyList() : new ArrayList<>(modes);
+        String[] names = new String[requested.size()];
+        Bundle data = null;
+        if (!requested.isEmpty() && requested.size() <= RoutePlan.Mode.values().length
+                && !requested.contains(null) && new HashSet<>(requested).size() == requested.size()
+                && origin != null && destination != null
+                && origin.crs == Coordinates.Crs.WGS84 && destination.crs == Coordinates.Crs.WGS84) {
+            data = new Bundle();
+            for (int i = 0; i < names.length; i++) names[i] = requested.get(i).name();
+            data.putStringArray(SearchWire.ROUTE_MODES, names);
+            data.putInt(SearchWire.MAX_ROUTE_FORMAT, RoutePayload.CURRENT_FORMAT);
+            data.putDoubleArray(SearchWire.ROUTE_ENDPOINTS, new double[]{origin.latitude, origin.longitude,
+                    destination.latitude, destination.longitude});
+        }
+        return singleRequest(context, SearchWire.PLAN_ROUTE, data, SearchWire.ROUTE_TIMEOUT_MS, msg -> {
+            if (msg == null || msg.what != SearchWire.ROUTE_PLANS) {
+                callback.onUnavailable();
+                return;
+            }
+            List<RoutePlan> routes;
+            try {
+                Bundle result = msg.getData();
+                if (!Arrays.equals(names, result.getStringArray(SearchWire.ROUTE_MODES))) {
+                    throw new IOException("Incomplete route reply");
+                }
+                routes = RoutePayload.readReply(result, requested);
+            } catch (IOException | RuntimeException invalidReply) {
+                callback.onUnavailable();
+                return;
+            }
+            callback.onRoutes(routes);
+        });
+    }
+
+    private static Runnable singleRequest(Context context, int kind, Bundle data, int timeout,
+                                          Consumer<Message> reply) {
         SearchClient client = new SearchClient(context, null);
-        client.aliasReply = reply;
-        client.aliasKind = kind;
-        client.aliasHigh = high;
-        client.aliasLow = low;
+        client.singleReply = reply;
+        client.singleKind = kind;
+        client.singleInput = data;
+        client.replyTimeout = timeout;
         client.generation++;
-        // Both fields carry 64 bits verbatim; a zero in either field cannot be a local alias.
-        client.main.post(high == 0 || low == 0 ? client::connectionFailed : client::connect);
+        client.main.post(data == null ? client::connectionFailed : client::connect);
         return client::close;
     }
 
@@ -229,15 +293,13 @@ public final class SearchClient implements AutoCloseable {
             if (this != connection) return;
             main.removeCallbacks(bindingTimeout);
             endpoint = new Messenger(binder);
-            if (aliasReply != null) {
+            if (singleReply != null) {
                 // Older services ignore unknown requests. Report unavailable if they never reply.
-                main.postDelayed(bindingTimeout, aliasKind == SearchWire.FETCH_ALIAS_DETAILS ? 16_000 : 6000);
-                Message msg = Message.obtain(null, aliasKind, generation, 0);
+                main.postDelayed(bindingTimeout, replyTimeout);
+                Message msg = Message.obtain(null, singleKind, generation, 0);
                 msg.replyTo = replies;
-                Bundle data = new Bundle();
-                data.putLong(SearchWire.ALIAS_HIGH, aliasHigh);
-                data.putLong(SearchWire.ALIAS_LOW, aliasLow);
-                msg.setData(data);
+                msg.setData(singleInput);
+                singleInput = null;
                 try {
                     endpoint.send(msg);
                 } catch (RemoteException unavailable) {
@@ -287,9 +349,9 @@ public final class SearchClient implements AutoCloseable {
 
     private boolean receive(Message msg) {
         if (closed || msg.arg1 != generation) return true;
-        if (aliasReply != null) {
-            Consumer<Message> callback = aliasReply;
-            aliasReply = null;
+        if (singleReply != null) {
+            Consumer<Message> callback = singleReply;
+            singleReply = null;
             close();
             callback.accept(msg);
             return true;
@@ -325,8 +387,8 @@ public final class SearchClient implements AutoCloseable {
     }
 
     private void connectionFailed() {
-        if (aliasReply != null) {
-            Consumer<Message> callback = aliasReply;
+        if (singleReply != null) {
+            Consumer<Message> callback = singleReply;
             close();
             callback.accept(null);
             return;
@@ -354,7 +416,7 @@ public final class SearchClient implements AutoCloseable {
 
     /** Stop any previous edit immediately; the binding can be reused for the next debounced query. */
     public void cancelPending() {
-        if (endpoint != null && (pendingQuery != null || aliasReply != null)) {
+        if (endpoint != null && (pendingQuery != null || singleReply != null)) {
             Message cancel = Message.obtain(null, SearchWire.CANCEL, generation, 0);
             cancel.replyTo = replies;
             try {
@@ -366,7 +428,8 @@ public final class SearchClient implements AutoCloseable {
         pendingQuery = null;
         pendingCenter = null;
         suggestionProvider = null;
-        aliasReply = null;
+        singleReply = null;
+        singleInput = null;
     }
 
     @Override public void close() {

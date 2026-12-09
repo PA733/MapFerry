@@ -20,6 +20,8 @@
     <string name="search_nearby_help">开启后，如果你在中国大陆且未指定搜索城市，在 Google 地图提交搜索时会将当前位置发送给所选的高德或百度。</string>
     <string name="search_provider_suggestions">使用高德或百度的搜索联想</string>
     <string name="search_provider_suggestions_help">在中国大陆，输入停顿时会将已输入的关键词发送给默认地点来源。开启「优先搜索附近地点」且未指定城市时，也会发送当前位置。</string>
+    <string name="provider_routes">使用高德或百度规划大陆路线</string>
+    <string name="provider_routes_help">在 Google 地图查询驾车、公交或步行路线时，如果起终点都在中国大陆，会将两地坐标发送给已保存的默认来源。</string>
     <string name="search_save_source">保存到本机并设为默认来源</string>
     <string name="search_saved">已保存搜索范围和密钥。</string>
     <string name="search_change_key">更换密钥</string>

@@ -1,0 +1,201 @@
+package cn.mapsbridge.ipc;
+
+import android.os.Bundle;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+import dev.mapsbridge.core.Coordinates;
+import dev.mapsbridge.core.Provider;
+import dev.mapsbridge.core.RoutePlan;
+
+/** Negotiated Messenger payload. All versions use named modes and GCJ-02 E7 pairs. */
+final class RoutePayload {
+    private static final String[] FORMAT_KEYS = {SearchWire.ROUTES, SearchWire.STYLED_ROUTES,
+            SearchWire.DETAILED_ROUTES, SearchWire.MANEUVER_ROUTES};
+    static final int CURRENT_FORMAT = FORMAT_KEYS.length;
+    // The Binder transaction buffer is shared with other transactions in flight.
+    static final int MAX_BYTES = 240 * 1024;
+    private static final int MAX_STEPS = 2048;
+    private static final int MAX_INSTRUCTION_CHARS = 2048;
+    private static final int MAX_STOP_CHARS = 256;
+    private static final double E7 = 10_000_000.0;
+
+    static void writeReply(Bundle reply, Bundle request, List<RoutePlan> routes) throws IOException {
+        // A running Maps process may still have the old module classes after an APK update.
+        int format = Math.min(request.getInt(SearchWire.MAX_ROUTE_FORMAT, 1), CURRENT_FORMAT);
+        require(format >= 1);
+        reply.putByteArray(FORMAT_KEYS[format - 1], encode(routes, format));
+    }
+
+    static List<RoutePlan> readReply(Bundle reply, List<RoutePlan.Mode> expectedModes) throws IOException {
+        int format = 0;
+        for (int i = 0; i < FORMAT_KEYS.length; i++) {
+            if (reply.containsKey(FORMAT_KEYS[i])) {
+                require(format == 0);
+                format = i + 1;
+            }
+        }
+        require(format != 0);
+        return decode(reply.getByteArray(FORMAT_KEYS[format - 1]), expectedModes, format);
+    }
+
+    private static byte[] encode(List<RoutePlan> routes, int format) throws IOException {
+        require(routes.size() <= RoutePlan.MAX_ALTERNATIVES * RoutePlan.Mode.values().length);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeByte(routes.size());
+        for (RoutePlan route : routes) {
+            require(route.steps.size() <= MAX_STEPS);
+            out.writeUTF(route.provider.name());
+            out.writeUTF(route.mode.name());
+            out.writeInt(route.distanceMeters);
+            out.writeInt(route.durationSeconds);
+            out.writeShort(route.steps.size());
+            for (RoutePlan.Step step : route.steps) {
+                out.writeUTF(step.mode.name());
+                out.writeInt(step.distanceMeters);
+                writeText(out, step.instruction, MAX_INSTRUCTION_CHARS);
+                writeText(out, step.lineName, MAX_STOP_CHARS);
+                writeText(out, step.departureStop, MAX_STOP_CHARS);
+                writeText(out, step.arrivalStop, MAX_STOP_CHARS);
+                if (format >= 2) {
+                    out.writeInt(step.durationSeconds);
+                    if (step.mode == RoutePlan.Mode.TRANSIT) {
+                        out.writeUTF(step.vehicle.name());
+                        out.writeInt(step.lineColorRgb);
+                        writeText(out, step.headsign, MAX_STOP_CHARS);
+                        out.writeInt(step.stopCount);
+                    }
+                }
+                if (format >= 3) {
+                    out.writeInt(step.durationContributionSeconds);
+                    if (step.mode == RoutePlan.Mode.TRANSIT) {
+                        require(step.viaStops.size() <= RoutePlan.MAX_VIA_STOPS);
+                        out.writeShort(step.viaStops.size());
+                        for (RoutePlan.Stop stop : step.viaStops) {
+                            writeText(out, stop.name, MAX_STOP_CHARS);
+                            writePoint(out, stop.location);
+                        }
+                    }
+                }
+                if (format >= 4 && step.mode == RoutePlan.Mode.DRIVING) out.writeUTF(step.turn.name());
+                out.writeInt(step.geometry.size());
+                require(bytes.size() + 8L * step.geometry.size() <= MAX_BYTES);
+                for (Coordinates point : step.geometry) {
+                    writePoint(out, point);
+                }
+            }
+        }
+        require(bytes.size() <= MAX_BYTES);
+        return bytes.toByteArray();
+    }
+
+    private static List<RoutePlan> decode(byte[] payload, List<RoutePlan.Mode> expectedModes, int format) throws IOException {
+        require(payload != null && payload.length <= MAX_BYTES);
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload));
+        int count = in.readUnsignedByte();
+        require(!expectedModes.isEmpty() && count <= RoutePlan.MAX_ALTERNATIVES * expectedModes.size());
+        int modeIndex = -1, countInMode = 0;
+        List<RoutePlan> routes = new ArrayList<>(count);
+        try {
+            for (int i = 0; i < count; i++) {
+                Provider provider = Provider.valueOf(in.readUTF());
+                RoutePlan.Mode mode = RoutePlan.Mode.valueOf(in.readUTF());
+                int index = expectedModes.indexOf(mode);
+                require(index >= 0 && index >= modeIndex);
+                if (index != modeIndex) {
+                    modeIndex = index;
+                    countInMode = 0;
+                }
+                countInMode++;
+                require(countInMode <= RoutePlan.MAX_ALTERNATIVES);
+                int meters = in.readInt();
+                int seconds = in.readInt();
+                int stepCount = in.readUnsignedShort();
+                require(provider != Provider.SAMPLE && meters >= 0 && seconds >= 0
+                        && stepCount > 0 && stepCount <= MAX_STEPS);
+                require(routes.isEmpty() || routes.get(0).provider == provider);
+                List<RoutePlan.Step> steps = new ArrayList<>(stepCount);
+                for (int s = 0; s < stepCount; s++) {
+                    RoutePlan.Mode stepMode = RoutePlan.Mode.valueOf(in.readUTF());
+                    int stepMeters = in.readInt();
+                    require(stepMeters >= -1);
+                    String instruction = readText(in, MAX_INSTRUCTION_CHARS);
+                    String line = readText(in, MAX_STOP_CHARS);
+                    String departure = readText(in, MAX_STOP_CHARS);
+                    String arrival = readText(in, MAX_STOP_CHARS);
+                    int stepSeconds = format >= 2 ? in.readInt() : -1;
+                    RoutePlan.Vehicle vehicle = RoutePlan.Vehicle.UNKNOWN;
+                    int color = -1, stops = -1;
+                    String headsign = "";
+                    if (format >= 2 && stepMode == RoutePlan.Mode.TRANSIT) {
+                        vehicle = RoutePlan.Vehicle.valueOf(in.readUTF());
+                        color = in.readInt();
+                        headsign = readText(in, MAX_STOP_CHARS);
+                        stops = in.readInt();
+                    }
+                    require(stepSeconds >= -1 && stops >= -1 && color >= -1 && color <= 0xffffff);
+                    int contribution = format >= 3 ? in.readInt() : stepSeconds;
+                    require(contribution >= -1);
+                    List<RoutePlan.Stop> via = Collections.emptyList();
+                    if (format >= 3 && stepMode == RoutePlan.Mode.TRANSIT) {
+                        int countVia = in.readUnsignedShort();
+                        require(countVia <= RoutePlan.MAX_VIA_STOPS);
+                        via = new ArrayList<>(countVia);
+                        for (int v = 0; v < countVia; v++) {
+                            via.add(new RoutePlan.Stop(readText(in, MAX_STOP_CHARS), readPoint(in)));
+                        }
+                    }
+                    RoutePlan.Turn turn = format >= 4 && stepMode == RoutePlan.Mode.DRIVING
+                            ? RoutePlan.Turn.valueOf(in.readUTF()) : RoutePlan.Turn.UNKNOWN;
+                    int points = in.readInt();
+                    require(points >= 2 && points <= in.available() / 8);
+                    List<Coordinates> geometry = new ArrayList<>(points);
+                    for (int p = 0; p < points; p++) {
+                        geometry.add(readPoint(in));
+                    }
+                    RoutePlan.Step step = new RoutePlan.Step(stepMode, instruction, geometry, line, departure, arrival,
+                            stepMeters, stepSeconds, vehicle, color, headsign, stops, contribution, via);
+                    steps.add(step.withTurn(turn));
+                }
+                routes.add(new RoutePlan(provider, mode, meters, seconds, steps));
+            }
+        } catch (IllegalArgumentException invalidValue) {
+            throw new IOException("Invalid route payload");
+        }
+        require(in.available() == 0);
+        return routes;
+    }
+
+    private static Coordinates readPoint(DataInputStream in) throws IOException {
+        return Coordinates.gcj02(in.readInt() / E7, in.readInt() / E7);
+    }
+
+    private static void writePoint(DataOutputStream out, Coordinates point) throws IOException {
+        require(point.crs == Coordinates.Crs.GCJ02);
+        out.writeInt((int) Math.round(point.latitude * E7));
+        out.writeInt((int) Math.round(point.longitude * E7));
+    }
+
+    private static String readText(DataInputStream in, int limit) throws IOException {
+        String value = in.readUTF();
+        require(value.length() <= limit);
+        return value;
+    }
+
+    private static void writeText(DataOutputStream out, String value, int limit) throws IOException {
+        require(value.length() <= limit);
+        out.writeUTF(value);
+    }
+
+    private static void require(boolean valid) throws IOException {
+        if (!valid) throw new IOException("Unsupported route payload");
+    }
+}

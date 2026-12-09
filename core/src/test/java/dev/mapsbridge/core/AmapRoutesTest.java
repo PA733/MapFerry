@@ -1,0 +1,275 @@
+package dev.mapsbridge.core;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+public final class AmapRoutesTest {
+    private static final Coordinates ORIGIN = Coordinates.gcj02(39.902830, 116.427354);
+    private static final Coordinates DESTINATION = Coordinates.gcj02(39.135140, 117.210735);
+    private static final String WALK = """
+            {"instruction":"步行至车站","distance":"103","polyline":{"polyline":"116.427354,39.902830;116.428,39.901"}}""";
+    private static final String LINE = """
+            {"name":"示例线路","distance":11897,"departure_stop":{"name":"甲站"},"arrival_stop":{"name":"乙站"},
+             "polyline":{"polyline":"116.428,39.901;117.210735,39.135140"}}""";
+
+    static void run() throws Exception {
+        for (RoutePlan.Mode mode : List.of(RoutePlan.Mode.DRIVING, RoutePlan.Mode.WALKING)) {
+            roadRoutes(mode);
+        }
+        drivingTurns();
+        transit();
+        lineAppearance();
+        transferPointNotes();
+        cancelledTransit();
+        responseErrors();
+        diagnosticOutcomes();
+    }
+
+    private static void roadRoutes(RoutePlan.Mode mode) throws Exception {
+        RoutePlanner planner = new RoutePlanner(url -> {
+            Map<String, String> params = PlaceSearchTest.params(url);
+            String path = mode == RoutePlan.Mode.DRIVING ? "driving" : "walking";
+            check(("https://restapi.amap.com/v5/direction/" + path).equals(
+                    url.getProtocol() + "://" + url.getHost() + url.getPath()), "AMap route endpoint");
+            check("116.427354,39.902830".equals(params.get("origin")) &&
+                    "117.210735,39.135140".equals(params.get("destination")), "GCJ longitude/latitude endpoints");
+            String fields = mode == RoutePlan.Mode.DRIVING ? "cost,polyline,navi" : "cost,polyline";
+            check(fields.equals(params.get("show_fields")), "mode-specific AMap route fields");
+            check("fixture &+".equals(params.get("key")), "key is encoded");
+            return """
+                    {"status":"1","route":{"paths":[
+                      {"distance":"10","cost":{"duration":"3"},"steps":[{"polyline":"116.0,39.9"}]},
+                      {"distance":"300","cost":{"duration":"35"},"steps":[
+                       {"instruction":"直行","step_distance":"300","distance":"999","polyline":"116.427354,39.902830;116.428,39.901"},
+                       {"instruction":"左转","step_distance":"0","polyline":"116.428,39.901;116.432,39.901"},
+                       {"instruction":"到达目的地","step_distance":"0","polyline":"116.432,39.901"}]}]}}
+                    """;
+        });
+        List<RoutePlan> plans = planner.plan(Provider.AMAP, mode, ORIGIN, DESTINATION, "fixture &+", null);
+        check(plans.size() == 1, "only complete alternative is shown");
+        RoutePlan route = plans.get(0);
+        check(route.distanceMeters == 300 && route.durationSeconds == 35, "units");
+        check(route.mode == mode && route.provider == Provider.AMAP && route.steps.size() == 2, "step boundaries");
+        Coordinates point = route.steps.get(0).geometry.get(0);
+        check(point.crs == Coordinates.Crs.GCJ02 && point.longitude == ORIGIN.longitude
+                && point.latitude == ORIGIN.latitude, "shape CRS/order");
+        check("左转".equals(route.steps.get(1).instruction), "second step label");
+        check(route.steps.get(0).distanceMeters == 300 && route.steps.get(1).distanceMeters == 0,
+                "prefer step_distance and keep zero distance with usable geometry");
+    }
+
+    private static void drivingTurns() throws Exception {
+        String trip = """
+                {"distance":400,"cost":{"duration":120},"steps":[
+                  {"instruction":"沿甲路行驶后右转","navi":{"action":"右转"},"polyline":"116.4,39.9;116.401,39.9"},
+                  {"instruction":"沿乙路行驶后左转","navi":{"action":"左转"},"polyline":"116.401,39.9;116.401,39.899"},
+                  {"navi":{"action":"减速行驶"},"polyline":"116.401,39.899;116.402,39.899"},
+                  {"navi":{"action":"左转调头"},"polyline":"116.402,39.899;116.403,39.899"},
+                  {"navi":{"action":"左转"},"polyline":"116.403,39.89917;116.402,39.89917"},
+                  {"step_distance":"0"},
+                  {"navi":{"action":"右转"},"polyline":"116.402,39.89917;116.402,39.900"},
+                  {"step_distance":"0","polyline":"116.402,39.900"},
+                  {"navi":{"assistant_action":"进入主路"},"polyline":"116.402,39.900;116.403,39.900"},
+                  {"polyline":"116.403,39.900;116.404,39.900"}]}""";
+        RoutePlanner planner = new RoutePlanner(url -> "{\"status\":\"1\",\"route\":{\"paths\":[" + trip + "," + trip + "]}}");
+        for (RoutePlan plan : planner.plan(Provider.AMAP, RoutePlan.Mode.DRIVING, ORIGIN, DESTINATION, "fixture", null)) {
+            List<RoutePlan.Turn> turns = plan.steps.stream().map(step -> step.turn).toList();
+            check(turns.equals(List.of(RoutePlan.Turn.UNKNOWN, RoutePlan.Turn.RIGHT, RoutePlan.Turn.LEFT,
+                            RoutePlan.Turn.UNKNOWN, RoutePlan.Turn.U_TURN_LEFT, RoutePlan.Turn.UNKNOWN,
+                            RoutePlan.Turn.UNKNOWN, RoutePlan.Turn.UNKNOWN)),
+                    "retain end-of-step U-turn across divided carriageways; clear actions across skipped rows");
+            check(plan.steps.get(1).instruction.equals("沿乙路行驶后左转"), "retain original step wording");
+        }
+    }
+
+    private static String city(String cityCode, String adcode) {
+        return "{\"status\":\"1\",\"regeocode\":{\"addressComponent\":{\"citycode\":\"" + cityCode
+                + "\",\"adcode\":\"" + adcode + "\"}}}";
+    }
+
+    private static void transit() throws Exception {
+        List<String> locations = new ArrayList<>();
+        RoutePlanner planner = new RoutePlanner(url -> {
+            Map<String, String> params = PlaceSearchTest.params(url);
+            if ("/v3/geocode/regeo".equals(url.getPath())) {
+                locations.add(params.get("location"));
+                return locations.size() == 1 ? city("010", "110101") : city("022", "120102");
+            }
+            check("/v5/direction/transit/integrated".equals(url.getPath()), "transit endpoint");
+            check(locations.equals(List.of("116.427354,39.902830", "117.210735,39.135140")),
+                    "both endpoint cities resolved");
+            check("010".equals(params.get("city1")) && "022".equals(params.get("city2")),
+                    "use corresponding city codes including leading zeros");
+            return "{\"status\":\"1\",\"route\":{\"transits\":[{\"distance\":\"12000\",\"cost\":{\"duration\":\"1800\"},"
+                    + "\"segments\":[{\"walking\":{\"steps\":[" + WALK + "]},\"bus\":{\"buslines\":[" + LINE + "," + LINE
+                    + "]},\"railway\":[],\"taxi\":{}}]}]}}";
+        });
+        RoutePlan route = planner.plan(Provider.AMAP, RoutePlan.Mode.TRANSIT, ORIGIN, DESTINATION, "fixture", null).get(0);
+        check(route.mode == RoutePlan.Mode.TRANSIT && route.durationSeconds == 1800, "transit summary");
+        check(route.steps.size() == 2 && route.steps.get(0).mode == RoutePlan.Mode.WALKING, "walk then ride");
+        RoutePlan.Step ride = route.steps.get(1);
+        check(ride.mode == RoutePlan.Mode.TRANSIT && "示例线路 甲站 → 乙站".equals(ride.instruction),
+                "chosen line and stops");
+        check("示例线路".equals(ride.lineName) && "甲站".equals(ride.departureStop)
+                && "乙站".equals(ride.arrivalStop), "structured transit fields");
+        check(route.steps.get(0).distanceMeters == 103 && ride.distanceMeters == 11897,
+                "walking access and bus ride use their own distance");
+    }
+
+    private static void transferPointNotes() throws Exception {
+        String entry = """
+                {"instruction":"进入车站","step_distance":12,"polyline":"116.4,39.9;116.4,39.9"}""";
+        String corridor = """
+                {"instruction":"穿过通道","step_distance":80,"polyline":{"polyline":"116.4,39.9;116.401,39.9"}}""";
+        String exit = """
+                {"instruction":"前往站台","distance":7,"polyline":"116.401,39.9"}""";
+        // Unconnected zero-length arrivals used to be skipped, including after the last movement.
+        String optional = "{\"step_distance\":0,\"polyline\":\"117,39\"}";
+        String valid = transferAlternative(optional + "," + entry + "," + corridor + "," + exit + "," + optional);
+        String unconnected = transferAlternative(entry.replace("116.4,", "117.4,") + "," + corridor);
+        String malformed = transferAlternative(entry.replace("116.4,", "invalid,") + "," + corridor);
+        String solePoint = transferAlternative(entry);
+        String body = "{\"status\":\"1\",\"route\":{\"transits\":[" + unconnected + "," + malformed + ","
+                + solePoint + "," + valid + "]}}";
+        RoutePlanner planner = new RoutePlanner(url ->
+                url.getPath().equals("/v3/geocode/regeo") ? city("010", "110101") : body);
+        List<RoutePlan> plans = planner.plan(Provider.AMAP, RoutePlan.Mode.TRANSIT, ORIGIN, DESTINATION, "fixture", null);
+        check(plans.size() == 1, "keep only a connected point annotation");
+        RoutePlan route = plans.get(0);
+        check(route.steps.size() == 2 && route.distanceMeters == 12000 && route.durationSeconds == 1800,
+                "keep transit summary and ride");
+        RoutePlan.Step access = route.steps.get(0);
+        check(access.geometry.size() == 2 && access.geometry.get(0).longitude == 116.4
+                        && access.geometry.get(1).longitude == 116.401, "keep the original transfer shape");
+        check("进入车站，穿过通道，前往站台".equals(access.instruction)
+                        && access.distanceMeters == 99, "preserve maneuver order and reported distances");
+    }
+
+    private static void lineAppearance() throws Exception {
+        String metro = LINE.replace("\"示例线路\"", """
+                "地铁示例线(甲--终站)","type":"地铁线路","id":"110100123456","via_num":"1",
+                "cost":{"duration":"200"},"via_stops":[{"name":"示例中间站","location":"116.45,39.92"}]""".trim());
+        String walking = "{\"cost\":{\"duration\":\"95\"},\"steps\":[" + WALK + "," + WALK + "]}";
+        String segment = "{\"walking\":" + walking + ",\"bus\":{\"buslines\":[" + metro + "]}}";
+        String trip = "{\"distance\":12000,\"cost\":{\"duration\":330},\"segments\":[" + segment + "]}";
+        List<String> lookups = new ArrayList<>();
+        PlaceSearch.Transport lookup = url -> {
+            switch (url.getPath()) {
+                case "/v3/geocode/regeo":
+                    return city("010", "110101").replace("\"citycode\"", "\"city\":[],\"province\":\"北京市\",\"citycode\"");
+                case "/v3/bus/lineid":
+                    String id = PlaceSearchTest.params(url).get("id");
+                    lookups.add(id);
+                    return """
+                            {"status":"1","buslines":[{"id":"110100111111","uicolor":"FFFFFF"},
+                            {"id":"110100123456","uicolor":"0083BF"}]}""";
+                default: return "{\"status\":\"1\",\"route\":{\"transits\":[" + trip + "," + trip + "]}}";
+            }
+        };
+        RoutePlanner planner = new RoutePlanner(lookup);
+        List<RoutePlan> plans = planner.plan(Provider.AMAP, RoutePlan.Mode.TRANSIT, ORIGIN, DESTINATION, "fixture", null);
+        check(lookups.equals(List.of("110100123456")), "share the exact line lookup across alternatives");
+        for (RoutePlan plan : plans) {
+            List<RoutePlan.Step> steps = plan.steps;
+            check(steps.get(0).durationSeconds == -1 && steps.get(1).durationSeconds == -1
+                    && steps.get(0).durationContributionSeconds == 95 && steps.get(1).durationContributionSeconds == 0,
+                    "retain group-only time once");
+            RoutePlan.Step ride = steps.get(2);
+            check(ride.vehicle == RoutePlan.Vehicle.METRO && ride.lineColorRgb == 0x0083bf && ride.durationSeconds == 200
+                    && ride.headsign.equals("终站") && ride.lineName.equals("地铁示例线")
+                    && ride.lineCity.equals("北京市") && ride.lineId.equals("110100123456"), "real metro styling");
+            check(ride.stopCount == 2 && ride.viaStops.size() == 1 && ride.viaStops.get(0).name.equals("示例中间站")
+                    && ride.viaStops.get(0).location.longitude == 116.45, "alighting counted, intermediate stop retained");
+        }
+        lookups.clear();
+        List<RoutePlan> matched = new RoutePlanner(lookup, null, step ->
+                step.lineCity.equals("北京市") && step.lineName.equals("地铁示例线") ? 0x55aa66 : -1)
+                .plan(Provider.AMAP, RoutePlan.Mode.TRANSIT, ORIGIN, DESTINATION, "fixture", null);
+        check(lookups.isEmpty() && matched.get(0).steps.get(2).lineColorRgb == 0x55aa66, "prefer catalog to optional HTTP");
+        RoutePlanner noCatalog = new RoutePlanner(url -> {
+            if (url.getPath().equals("/v3/geocode/regeo")) return city("010", "110101");
+            if (url.getPath().equals("/v3/bus/lineid")) throw new IOException("catalog unavailable");
+            return "{\"status\":\"1\",\"route\":{\"transits\":[" + trip + "]}}";
+        });
+        RoutePlan.Step ride = noCatalog.plan(Provider.AMAP, RoutePlan.Mode.TRANSIT, ORIGIN, DESTINATION, "fixture", null)
+                .get(0).steps.get(2);
+        check(ride.vehicle == RoutePlan.Vehicle.METRO && ride.lineColorRgb == -1 && ride.stopCount == 2,
+                "optional catalog failure preserves itinerary");
+    }
+
+    private static String transferAlternative(String walkSteps) {
+        return "{\"distance\":12000,\"cost\":{\"duration\":1800},\"segments\":[{\"walking\":{\"steps\":["
+                + walkSteps + "]},\"bus\":{\"buslines\":[" + LINE + "]}}]}";
+    }
+
+    private static void cancelledTransit() throws Exception {
+        List<String> paths = new ArrayList<>();
+        RoutePlanner planner = new RoutePlanner(url -> {
+            paths.add(url.getPath());
+            return city("010", "110101");
+        });
+        try {
+            planner.plan(Provider.AMAP, RoutePlan.Mode.TRANSIT, ORIGIN, DESTINATION, "fixture", null, paths::isEmpty);
+            throw new AssertionError("cancelled transit should stop");
+        } catch (SearchException expected) {
+            check(paths.equals(List.of("/v3/geocode/regeo")), "cancel before destination geocoding and route query");
+        }
+    }
+
+    private static void responseErrors() throws Exception {
+        RoutePlanner empty = new RoutePlanner(url -> "{\"status\":\"1\",\"count\":\"0\"}");
+        check(empty.plan(Provider.AMAP, RoutePlan.Mode.DRIVING, ORIGIN, DESTINATION, "fixture", null).isEmpty(),
+                "valid zero alternatives");
+        for (String response : List.of("{\"status\":\"0\",\"info\":\"private-value\"}",
+                "{\"status\":\"1\",\"route\":{\"paths\":[{\"steps\":[]}]}}")) {
+            RoutePlanner bad = new RoutePlanner(url -> response);
+            try {
+                bad.plan(Provider.AMAP, RoutePlan.Mode.WALKING, ORIGIN, DESTINATION, "fixture", null);
+                throw new AssertionError("unusable result must trigger fallback");
+            } catch (SearchException expected) {
+                check(!expected.getMessage().contains("private-value"), "sanitized route error");
+            }
+        }
+    }
+
+    private record Event(RoutePlanner.Stage stage, int candidates, int accepted, int statusCode) {}
+
+    private static void diagnosticOutcomes() throws Exception {
+        checkDiagnostic("{\"status\":\"1\",\"count\":0,\"infocode\":\"10000\"}", false,
+                new Event(RoutePlanner.Stage.COMPLETE, 0, 0, 10000));
+        checkDiagnostic("{\"status\":\"0\",\"infocode\":\"private response\"}", true,
+                new Event(RoutePlanner.Stage.STATUS, -1, -1, -1));
+        checkDiagnostic("{\"status\":\"0\",\"infocode\":\"10003\"}", true,
+                new Event(RoutePlanner.Stage.STATUS, -1, -1, 10003));
+        String partial = """
+                {"status":"1","infocode":"10000","route":{"paths":[
+                  {"steps":[{"polyline":"116,39"}],"distance":"4","cost":{"duration":3}},
+                  {"steps":[{"polyline":"116,39;116.0001,39.0001"}],"distance":"10","cost":{"duration":8}}]}}
+                """;
+        checkDiagnostic(partial, false, new Event(RoutePlanner.Stage.COMPLETE, 2, 1, 10000));
+        String malformed = """
+                {"status":"1","infocode":"10000","route":{"paths":[
+                  {"steps":[{"polyline":{"polyline":"116,39;116,39"}}],"distance":"4","cost":{"duration":3}}]}}
+                """;
+        checkDiagnostic(malformed, true, new Event(RoutePlanner.Stage.INVALID_ALTERNATIVES, 1, 0, 10000));
+    }
+
+    private static void checkDiagnostic(String body, boolean fails, Event... expected) throws Exception {
+        List<Event> actual = new ArrayList<>();
+        RoutePlanner planner = new RoutePlanner(url -> body, (stage, candidates, accepted, code) ->
+                actual.add(new Event(stage, candidates, accepted, code)));
+        try {
+            planner.plan(Provider.AMAP, RoutePlan.Mode.WALKING, ORIGIN, DESTINATION, "fixture", null);
+            check(!fails, "expected provider failure");
+        } catch (SearchException failure) {
+            check(fails, "expected usable route response");
+        }
+        check(actual.equals(List.of(expected)), "provider report: " + actual);
+    }
+
+    private static void check(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+}

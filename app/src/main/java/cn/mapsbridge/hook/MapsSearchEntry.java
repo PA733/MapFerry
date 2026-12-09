@@ -23,6 +23,7 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.lang.reflect.Method;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -32,6 +33,7 @@ import cn.mapsbridge.ipc.SearchClient;
 import cn.mapsbridge.ipc.SourceAccess;
 import dev.mapsbridge.core.Coordinates;
 import dev.mapsbridge.core.Place;
+import dev.mapsbridge.core.RoutePlan;
 import io.github.libxposed.api.XposedModule;
 
 /** Keeps the host editor and results surface intact. Adapt only the verified Maps build. */
@@ -44,7 +46,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private final DeviceRegion region = new DeviceRegion();
     private final Handler main = new Handler(Looper.getMainLooper());
     private Activity foreground;
-    private Activity resumedActivity;
+    private volatile Activity resumedActivity;
     private boolean discoveryStarted;
     private boolean referencePending;
     private final AtomicReference<JSONObject> verifiedProfile = new AtomicReference<>();
@@ -53,12 +55,18 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private NativePlaceResponse responses;
     private NativeResultPins pins;
     private NativeSuggestions suggestions;
+    private NativeRouteTransport routes;
+    private volatile boolean routeAccess;
     private boolean suggestEnabled;
     private int preferenceGeneration;
     private final ExecutorService preferences = Executors.newSingleThreadExecutor();
     private final ContentObserver preferenceObserver = new ContentObserver(main) {
         @Override public void onChange(boolean selfChange) {
-            if (foreground != null) refreshSuggestionPreference(foreground);
+            if (routes != null) {
+                routeAccess = false;
+                routes.clear();
+            }
+            if (resumedActivity != null) refreshPreferences(resumedActivity);
         }
     };
     private Context observedContext;
@@ -90,19 +98,22 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
                     referencePending = false;
                     installHost(activity, profile);
                 }
-                Object result = chain.proceed();
                 resumedActivity = activity;
+                Object result = chain.proceed();
                 resumed(activity);
                 return result;
             });
             hook(pause).setId("maps-pause").intercept(chain -> {
                 Object result = chain.proceed();
                 Activity activity = (Activity) chain.getArg(0);
-                if (resumedActivity == activity) resumedActivity = null;
+                if (resumedActivity == activity) {
+                    resumedActivity = null;
+                    if (routes != null) routes.clear();
+                }
                 if (foreground == activity) {
                     foreground = null;
-                    stopObservingSuggestions();
-                    execution.clear();
+                    stopObservingPreferences();
+                    if (execution != null) execution.clear();
                     region.pause(activity);
                 }
                 return result;
@@ -120,6 +131,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
             long code = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
             if (code == VERSION_CODE) {
                 referencePending = true;
+                installRoutes(host);
                 return;
             }
             String modulePath = getModuleApplicationInfo().sourceDir;
@@ -157,6 +169,68 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
         }
     }
 
+    private void installRoutes(Context context) {
+        HostHooks hooks = new HostHooks(this);
+        try {
+            // The reference search adapter also supports this versionCode. Route schemas
+            // are verified separately against this installed code APK.
+            if (!ApkInstallIdentity.matches(new String[]{context.getApplicationInfo().sourceDir},
+                    Collections.singletonList("76703314:da1b2f58a3b9ba9202b59e557cb43310d2e83a75fb4e188ffebe4c82d94fd779"),
+                    Build.VERSION.SDK_INT >= 28)) return;
+            HostSymbols routeSymbols = new HostSymbols(context.getClassLoader());
+            NativeRouteTransport.Delegate routeDelegate = new NativeRouteTransport.Delegate() {
+                @Override public boolean enabled() { return routeAccess && resumedActivity != null; }
+
+                @Override public Coordinates currentMainlandFix() {
+                    Activity owner = resumedActivity;
+                    return owner == null ? null : region.mainlandCenter(owner);
+                }
+
+                @Override public Runnable plan(List<RoutePlan.Mode> modes, Coordinates origin, Coordinates destination,
+                                               SearchClient.RouteListener listener) {
+                    if (!enabled()) {
+                        listener.onUnavailable();
+                        return () -> {};
+                    }
+                    return SearchClient.planRoutes(context, modes, origin, destination, listener);
+                }
+            };
+            routes = NativeRouteTransport.install(hooks, routeSymbols, routeDelegate);
+            NativeTransitStopCount.install(hooks, routeSymbols);
+            hooks.activate();
+            HostHooks placeHooks = new HostHooks(this);
+            try {
+                PlaceDirectionsPreview.install(placeHooks, routeSymbols, routeDelegate);
+                placeHooks.activate();
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                placeHooks.discard();
+                Log.w(TAG, "Place directions refresh unavailable: " + unavailable.getClass().getSimpleName());
+            }
+            HostHooks previewHooks = new HostHooks(this);
+            try {
+                NativeDrivePreview.install(previewHooks, routeSymbols, routeDelegate);
+                previewHooks.activate();
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                previewHooks.discard();
+                Log.w(TAG, "Driving step preview unavailable: " + unavailable.getClass().getSimpleName());
+            }
+            // Deep links can start a route on the first resume. Warm the preference at app startup.
+            readRoutePreference(context, preferenceGeneration);
+        } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
+            hooks.discard();
+            Log.w(TAG, "Maps route integration unavailable: " + incompatible.getClass().getSimpleName());
+        }
+    }
+
+    private void readRoutePreference(Context context, int generation) {
+        preferences.execute(() -> {
+            boolean allowed = SourceAccess.routesEnabled(context);
+            main.post(() -> {
+                if (preferenceGeneration == generation) routeAccess = allowed;
+            });
+        });
+    }
+
     private void installHost(Activity activity, JSONObject profile) {
         HostHooks hooks = new HostHooks(this);
         try {
@@ -188,28 +262,30 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     }
 
     private void resumed(Activity activity) {
-        if (execution != null) {
+        if (execution != null || routes != null) {
             foreground = activity;
             region.resume(activity);
-            if (suggestions != null) {
-                Context context = activity.getApplicationContext();
-                if (observedContext == null) {
-                    try {
-                        context.getContentResolver().registerContentObserver(
-                                SourceAccess.CURRENT, false, preferenceObserver);
-                        observedContext = context;
-                    } catch (SecurityException unavailable) {
-                        // Settings can become visible after the user configures the first source.
-                    }
+        }
+        if (routes != null || suggestions != null && execution != null) {
+            Context context = activity.getApplicationContext();
+            if (observedContext == null) {
+                try {
+                    context.getContentResolver().registerContentObserver(
+                            SourceAccess.CURRENT, false, preferenceObserver);
+                    observedContext = context;
+                } catch (SecurityException unavailable) {
+                    // Settings can become visible after the user configures the first source.
                 }
-                refreshSuggestionPreference(activity);
             }
+            refreshPreferences(activity);
         }
     }
 
-    private void refreshSuggestionPreference(Activity activity) {
+    private void refreshPreferences(Activity activity) {
         int current = ++preferenceGeneration;
         Context context = activity.getApplicationContext();
+        if (routes != null) readRoutePreference(context, current);
+        if (suggestions == null || execution == null) return;
         suggestEnabled = false;
         suggestions.clear();
         preferences.execute(() -> {
@@ -220,8 +296,9 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
         });
     }
 
-    private void stopObservingSuggestions() {
+    private void stopObservingPreferences() {
         ++preferenceGeneration;
+        routeAccess = false;
         suggestEnabled = false;
         if (suggestions != null) suggestions.clear();
         if (observedContext != null) {
