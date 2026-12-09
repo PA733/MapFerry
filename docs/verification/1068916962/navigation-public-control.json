@@ -1,0 +1,72 @@
+{
+  "hostVersionCode": 1068916962,
+  "device": "Pixel 11 Pro XL",
+  "publicLandmarks": [
+    "Canton Tower",
+    "Tianhe Sports Center"
+  ],
+  "googleControl": {
+    "moduleRouteSetting": false,
+    "fixedEndpointsPreview": {
+      "enteredNativeRoutePreview": true,
+      "fixedEndpointAllowlistMatchedBeforeSampling": true,
+      "detail": "TURN_BY_TURN",
+      "tripField26Present": true,
+      "tripField45": false,
+      "modelQ": true,
+      "steps": 8,
+      "vertices": 152,
+      "stepsWithStrictlyIncreasingVertexIndex": 8,
+      "stepsWithPositiveDistanceAndTime": 7,
+      "sumStepDistanceMeters": 5666,
+      "sumStepTimeSeconds": 650,
+      "cues": {
+        "total": 19,
+        "ACT": 7,
+        "PREPARE": 5,
+        "SUCCESS": 7,
+        "stepsWithCues": 8
+      },
+      "penultimateStepCues": [
+        {
+          "kind": "ACT",
+          "rangeEndMeters": 0,
+          "minDurationSeconds": 10,
+          "minDistanceMeters": 100,
+          "nextStepRelevant": true
+        },
+        {
+          "kind": "SUCCESS",
+          "rangeEndMeters": 100,
+          "minDurationSeconds": 0,
+          "minDistanceMeters": 99,
+          "nextStepRelevant": false
+        }
+      ],
+      "arrivalStepCues": [
+        {
+          "kind": "ACT",
+          "rangeEndMeters": 0,
+          "minDurationSeconds": 0,
+          "minDistanceMeters": 60,
+          "nextStepRelevant": false
+        }
+      ]
+    },
+    "foregroundNavigation": {
+      "entry": "Start with Your location at the public route start",
+      "simulation": "Fake Location normal route simulation in single-run mode",
+      "targetShape": "152 vertices from the fixed-endpoint Google control",
+      "startControlVisible": true,
+      "navigationServiceStarted": true,
+      "navigationExitControlAndManeuverVisible": true,
+      "instructionChangedMultipleTimesDuringPlayback": true,
+      "simulatedRouteReachedLastVertex": true,
+      "mockFlagSeenInSystemLocationDump": false,
+      "lastShapeVertexToRequestedDestinationMetersApprox": 19,
+      "arrivalScreenObserved": false,
+      "endedManuallyAndServiceStopVerified": true,
+      "limitations": "The single-run simulator stopped producing fresh destination fixes. At the end of the run the native navigation UI still displayed a left turn more than 500 m away. The reference did not measure the native guider's internal distance to the last simulated fix. Audio playback was not measured."
+    }
+  }
+}

@@ -86,12 +86,12 @@ public final class DrivePreviewFixture implements NativeRouteTransport.Delegate 
         DrivePreviewFixture fixture = new DrivePreviewFixture();
         Field prefix = NativeRouteResponse.class.getDeclaredField("DRIVE_ID_PREFIX");
         prefix.setAccessible(true);
-        Trip first = new Trip(prefix.get(null) + "route-0");
-        Trip second = new Trip(prefix.get(null) + "route-1");
+        Trip first = new Trip(prefix.get(null) + "AMAP/route-0");
+        Trip second = new Trip(prefix.get(null) + "BAIDU/route-1");
         Group group = new Group(first, second);
         fixture.check(group, first, true);
         fixture.check(group, second, true);
-        fixture.check(group, new Trip(prefix.get(null) + "expired-trip"), false);
+        fixture.check(group, new Trip(prefix.get(null) + "BAIDU/expired-trip"), false);
         Trip google = new Trip("unrelated-host-id");
         fixture.check(new Group(first, google), google, false);
         group.storage = new Item(first, second); // Stale storage points at a different alternative.

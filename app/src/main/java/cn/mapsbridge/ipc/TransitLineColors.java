@@ -107,7 +107,8 @@ final class TransitLineColors {
                 }
             }
             result.add(steps == null ? route
-                    : new RoutePlan(route.provider, route.mode, route.distanceMeters, route.durationSeconds, steps));
+                    : new RoutePlan(route.provider, route.mode, route.distanceMeters, route.durationSeconds, steps,
+                            route.arrivalConfirmed));
         }
         return result;
     }

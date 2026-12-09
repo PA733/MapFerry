@@ -28,12 +28,16 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
+import cn.mapsbridge.ipc.PlaceAliasStore;
 import cn.mapsbridge.ipc.SearchClient;
 import cn.mapsbridge.ipc.SourceAccess;
 import dev.mapsbridge.core.Coordinates;
 import dev.mapsbridge.core.Place;
+import dev.mapsbridge.core.Provider;
 import dev.mapsbridge.core.RoutePlan;
+import dev.mapsbridge.core.RoutePlanner;
 import io.github.libxposed.api.XposedModule;
 
 /** Keeps the host editor and results surface intact. Adapt only the verified Maps build. */
@@ -57,6 +61,8 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private NativeSuggestions suggestions;
     private NativeRouteTransport routes;
     private volatile boolean routeAccess;
+    private volatile boolean navigationAccess;
+    private volatile boolean nativeNavigationAvailable;
     private boolean suggestEnabled;
     private int preferenceGeneration;
     private final ExecutorService preferences = Executors.newSingleThreadExecutor();
@@ -64,9 +70,14 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
         @Override public void onChange(boolean selfChange) {
             if (routes != null) {
                 routeAccess = false;
+                navigationAccess = false;
                 routes.clear();
             }
-            if (resumedActivity != null) refreshPreferences(resumedActivity);
+            if (resumedActivity != null) {
+                refreshPreferences(resumedActivity);
+            } else if (routes != null && observedContext != null) {
+                readRoutePreference(observedContext, ++preferenceGeneration);
+            }
         }
     };
     private Context observedContext;
@@ -108,11 +119,11 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
                 Activity activity = (Activity) chain.getArg(0);
                 if (resumedActivity == activity) {
                     resumedActivity = null;
-                    if (routes != null) routes.clear();
+                    if (routes != null) routes.clearPreviews();
                 }
                 if (foreground == activity) {
                     foreground = null;
-                    stopObservingPreferences();
+                    pausePreferences();
                     if (execution != null) execution.clear();
                     region.pause(activity);
                 }
@@ -181,6 +192,23 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
             NativeRouteTransport.Delegate routeDelegate = new NativeRouteTransport.Delegate() {
                 @Override public boolean enabled() { return routeAccess && resumedActivity != null; }
 
+                @Override public boolean navigationEnabled() {
+                    return resumedActivity != null && navigationSessionAllowed();
+                }
+
+                @Override public boolean navigationSessionAllowed() {
+                    return routeAccess && navigationAccess && nativeNavigationAvailable;
+                }
+
+                @Override public Runnable localAliasName(long high, long low, Consumer<String> reply) {
+                    return SearchClient.resolveAlias(context, high, low, new SearchClient.AliasListener() {
+                        @Override public void onResolved(PlaceAliasStore.PlaceRef place) {
+                            reply.accept(place == null ? null : place.displayName);
+                        }
+                        @Override public void onUnavailable() { reply.accept(null); }
+                    });
+                }
+
                 @Override public Coordinates currentMainlandFix() {
                     Activity owner = resumedActivity;
                     return owner == null ? null : region.mainlandCenter(owner);
@@ -188,16 +216,63 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
 
                 @Override public Runnable plan(List<RoutePlan.Mode> modes, Coordinates origin, Coordinates destination,
                                                SearchClient.RouteListener listener) {
-                    if (!enabled()) {
+                    return plan(modes, origin, destination, false, listener);
+                }
+
+                @Override public Runnable plan(List<RoutePlan.Mode> modes, Coordinates origin, Coordinates destination,
+                                               boolean navigationRequested, SearchClient.RouteListener listener) {
+                    if (!enabled() || navigationRequested && !navigationEnabled()) {
                         listener.onUnavailable();
                         return () -> {};
                     }
-                    return SearchClient.planRoutes(context, modes, origin, destination, listener);
+                    return SearchClient.planRoutes(context, modes, origin, destination, navigationRequested, listener);
+                }
+
+                @Override public Runnable reroute(Provider provider, Coordinates origin, Coordinates destination,
+                                                  SearchClient.RouteListener listener) {
+                    if (!navigationSessionAllowed()) {
+                        listener.onUnavailable();
+                        return () -> {};
+                    }
+                    return SearchClient.rerouteDrive(context, provider, origin, destination, listener);
                 }
             };
             routes = NativeRouteTransport.install(hooks, routeSymbols, routeDelegate);
             NativeTransitStopCount.install(hooks, routeSymbols);
             hooks.activate();
+            HostHooks nameHooks = new HostHooks(this);
+            try {
+                RouteWaypointNames names = RouteWaypointNames.install(nameHooks, routeSymbols, context.getResources(),
+                        () -> routeDelegate.enabled() || routeDelegate.navigationSessionAllowed());
+                routes.useWaypointNames(names);
+                nameHooks.activate();
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                nameHooks.discard();
+                Log.w(TAG, "Route waypoint labels unavailable: " + unavailable.getClass().getSimpleName());
+            }
+            HostHooks navigationHooks = new HostHooks(this);
+            try {
+                RerouteOwner owner = RerouteOwner.install(navigationHooks, routeSymbols,
+                        routeDelegate::navigationSessionAllowed,
+                        (origin, goal) -> RoutePlanner.isMainlandEndpoint(origin) && RoutePlanner.isMainlandEndpoint(goal),
+                        false);
+                navigationHooks.activate();
+                routes.enableRerouting(owner);
+                nativeNavigationAvailable = true;
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                navigationHooks.discard();
+                Log.w(TAG, "Driving navigation unavailable: " + unavailable.getClass().getSimpleName());
+            }
+            HostHooks arrivalHooks = new HostHooks(this);
+            try {
+                NativeArrivalPlace arrival = NativeArrivalPlace.install(arrivalHooks, routeSymbols,
+                        routeDelegate::navigationSessionAllowed, routes::isIssuedNavigation, routes::activeDestinationTitle);
+                routes.clearArrivalWith(arrival::clear);
+                arrivalHooks.activate();
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                arrivalHooks.discard();
+                Log.w(TAG, "Arrival place label unavailable: " + unavailable.getClass().getSimpleName());
+            }
             HostHooks placeHooks = new HostHooks(this);
             try {
                 PlaceDirectionsPreview.install(placeHooks, routeSymbols, routeDelegate);
@@ -225,8 +300,12 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private void readRoutePreference(Context context, int generation) {
         preferences.execute(() -> {
             boolean allowed = SourceAccess.routesEnabled(context);
+            boolean navigation = allowed && SourceAccess.navigationEnabled(context);
             main.post(() -> {
-                if (preferenceGeneration == generation) routeAccess = allowed;
+                if (preferenceGeneration == generation) {
+                    routeAccess = allowed;
+                    navigationAccess = navigation;
+                }
             });
         });
     }
@@ -296,11 +375,15 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
         });
     }
 
-    private void stopObservingPreferences() {
-        ++preferenceGeneration;
-        routeAccess = false;
+    private void pausePreferences() {
         suggestEnabled = false;
         if (suggestions != null) suggestions.clear();
+        // A navigation session may continue after MapsActivity pauses. Keep the
+        // application-context observer alive so revocation and source changes cancel it.
+        if (routes != null && observedContext != null) return;
+        ++preferenceGeneration;
+        routeAccess = false;
+        navigationAccess = false;
         if (observedContext != null) {
             observedContext.getContentResolver().unregisterContentObserver(preferenceObserver);
             observedContext = null;

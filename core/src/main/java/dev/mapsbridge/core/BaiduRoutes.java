@@ -9,16 +9,28 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Baidu Direction v2 takes lat,lng endpoints and returns lng,lat step geometry. */
+/** Baidu preview and navigation services take lat,lng endpoints and return lng,lat geometry. */
 final class BaiduRoutes {
     private BaiduRoutes() {}
 
     static List<RoutePlan> plan(PlaceSearch client, RoutePlan.Mode mode, Coordinates origin,
                                 Coordinates destination, String key, String signingKey)
             throws IOException, JSONException {
-        String endpoint = mode.name().toLowerCase(Locale.ROOT);
-        String target = "/direction/v2/" + endpoint + "?origin=" + endpointValue(origin)
-                + "&destination=" + endpointValue(destination) + "&coord_type=gcj02&ret_coordtype=gcj02";
+        return query(client, mode, origin, destination, key, signingKey, false);
+    }
+
+    static List<RoutePlan> navigation(PlaceSearch client, Coordinates origin, Coordinates destination,
+                                      String key, String signingKey) throws IOException, JSONException {
+        return query(client, RoutePlan.Mode.DRIVING, origin, destination, key, signingKey, true);
+    }
+
+    private static List<RoutePlan> query(PlaceSearch client, RoutePlan.Mode mode, Coordinates origin,
+                                         Coordinates destination, String key, String signingKey,
+                                         boolean navigation) throws IOException, JSONException {
+        String endpoint = navigation ? "/api_navigate/v1/route_plan" : "/direction/v2/" + mode.name().toLowerCase(Locale.ROOT);
+        String target = endpoint + "?origin=" + endpointValue(origin)
+                + "&destination=" + endpointValue(destination) + "&coord_type=" + (navigation ? "wgs84" : "gcj02")
+                + "&ret_coordtype=gcj02";
         if (mode == RoutePlan.Mode.DRIVING) target += "&alternatives=1&steps_info=1";
         if (mode == RoutePlan.Mode.TRANSIT) target += "&page_size=" + RoutePlan.MAX_ALTERNATIVES;
         target += "&output=json&ak=" + PlaceSearch.encode(key);
@@ -55,11 +67,20 @@ final class BaiduRoutes {
                     if (mode == RoutePlan.Mode.TRANSIT) {
                         appendTransitGroup(steps, segments, j, originCity, destinationCity, lineCity);
                     } else {
-                        steps.add(step(segments.getJSONObject(j), mode));
+                        JSONObject row = segments.getJSONObject(j);
+                        RoutePlan.Step parsed = step(row, mode);
+                        if (navigation) {
+                            String previous = j == 0 ? "" : navigationInstruction(segments.getJSONObject(j - 1));
+                            String entering = BaiduDrivingInstruction.entering(previous, navigationInstruction(row), text(row, "road_name"));
+                            parsed = parsed.withTurn(BaiduDrivingInstruction.turn(entering)).withEnteringInstruction(entering);
+                        }
+                        steps.add(parsed);
                     }
                 }
+                boolean arrival = navigation && !steps.isEmpty()
+                        && arrivalConfirmed(route, segments, steps.get(steps.size() - 1));
                 plans.add(new RoutePlan(Provider.BAIDU, mode, route.getInt("distance"),
-                        route.getInt("duration"), steps));
+                        route.getInt("duration"), steps, arrival));
             } catch (JSONException | IllegalArgumentException unusable) {
                 // A missing segment invalidates this alternative, not its siblings.
             }
@@ -68,6 +89,26 @@ final class BaiduRoutes {
             throw new SearchException("无法读取百度返回的完整路线。");
         }
         return plans;
+    }
+
+    private static boolean arrivalConfirmed(JSONObject route, JSONArray segments, RoutePlan.Step last) {
+        JSONObject lastRow = segments.optJSONObject(segments.length() - 1);
+        if (!BaiduDrivingInstruction.arrives(navigationInstruction(lastRow))) return false;
+        Coordinates lastVertex = last.geometry.get(last.geometry.size() - 1);
+        return matchesEndpoint(route.optJSONObject("destination"), lastVertex)
+                && matchesEndpoint(lastRow.optJSONObject("end_location"), lastVertex);
+    }
+
+    // Compare the provider's road-bound driving destination with its geometry.
+    // The user's requested POI can be well inside a building or otherwise off-road.
+    private static boolean matchesEndpoint(JSONObject endpoint, Coordinates vertex) {
+        if (endpoint == null) return false;
+        try {
+            Coordinates point = Coordinates.gcj02(endpoint.getDouble("lat"), endpoint.getDouble("lng"));
+            return vertex.distanceMetersTo(point) <= 2; // paths and end_location can use different decimal precision
+        } catch (JSONException | IllegalArgumentException invalid) {
+            return false;
+        }
     }
 
     private static String endpointValue(Coordinates point) throws IOException {
@@ -137,6 +178,10 @@ final class BaiduRoutes {
     private static RoutePlan.Step step(JSONObject row, RoutePlan.Mode mode) throws JSONException {
         return new RoutePlan.Step(mode, instruction(row), RoutePlanner.polyline(row.getString("path")),
                 RoutePlanner.optionalMeters(row, "distance"), RoutePlanner.optionalInteger(row, "duration"));
+    }
+
+    private static String navigationInstruction(JSONObject row) {
+        return text(row, "instruction", "instructions").replaceAll("<[^<>]+>", "").trim();
     }
 
     private static String instruction(JSONObject row) {

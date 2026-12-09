@@ -1,0 +1,25 @@
+{
+  "hostVersionCode": 1068916962,
+  "moduleVersion": "0.9.0",
+  "device": "Pixel 11 Pro XL",
+  "scenario": "Driving from Your location to a fixed public landmark in Guangzhou. The original direction was restored by swapping endpoints twice.",
+  "provider": {
+    "source": "AMAP",
+    "locationEndpointRecognizedByModuleBothDirections": true,
+    "bothDirectionsReceivedProviderResponse": true,
+    "locationUnavailableEventObserved": false,
+    "originalDirectionOverview": {"startVisible": false, "previewVisible": true}
+  },
+  "googleControl": {
+    "moduleRouteSetting": false,
+    "initialOverview": {"startVisible": true, "previewVisible": false},
+    "afterSwappingAndRestoringDirection": {"startVisible": true, "previewVisible": false}
+  },
+  "restoredProvider": {
+    "moduleRouteSetting": true,
+    "bothDirectionsReceivedProviderResponse": true,
+    "originalDirectionOverview": {"startVisible": false, "previewVisible": true}
+  },
+  "temporaryDebugSettingRestored": true,
+  "liveNavigationStarted": false
+}

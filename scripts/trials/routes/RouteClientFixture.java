@@ -34,7 +34,8 @@ import dev.mapsbridge.core.RoutePlan;
 public final class RouteClientFixture extends ContextWrapper implements SearchClient.RouteListener {
     private enum Case { WALK, DRIVE, TRANSIT, LEGACY_REPLY, V2_REPLY, V3_REPLY, EMPTY, FAIL, WRONG_MODE, TRUNCATED, CANCEL, SILENT, MIXED,
         MIXED_EMPTY_SLOT, MIXED_ALL_EMPTY, MIXED_MISSING, MIXED_DUPLICATE, MIXED_OUT_OF_ORDER, MIXED_TOO_MANY,
-        MIXED_FAIL, MIXED_WRONG_SOURCE, MIXED_CANCEL }
+        MIXED_FAIL, MIXED_WRONG_SOURCE, MIXED_CANCEL, REROUTE, REROUTE_WRONG_SOURCE,
+        BAIDU_REROUTE, BAIDU_REROUTE_WRONG_SOURCE, NAVIGATION }
     private static final Coordinates START = Coordinates.wgs84(39.9087, 116.3975);
     private static final Coordinates END = Coordinates.wgs84(39.9025, 116.4272);
     private final Handler main = new Handler(Looper.getMainLooper(), this::receive);
@@ -46,7 +47,7 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
     private RouteClientFixture(Case scenario) {
         super(null);
         this.scenario = scenario;
-        this.mode = scenario == Case.DRIVE || scenario == Case.V3_REPLY ? RoutePlan.Mode.DRIVING :
+        this.mode = rerouting() || scenario == Case.DRIVE || scenario == Case.NAVIGATION || scenario == Case.V3_REPLY ? RoutePlan.Mode.DRIVING :
                 scenario == Case.TRANSIT || scenario == Case.LEGACY_REPLY || scenario == Case.V2_REPLY
                         ? RoutePlan.Mode.TRANSIT : RoutePlan.Mode.WALKING;
     }
@@ -70,6 +71,16 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
 
     private boolean cancelled() { return scenario == Case.CANCEL || scenario == Case.MIXED_CANCEL; }
 
+    private boolean rerouting() { return rerouteSource() != null; }
+
+    private Provider rerouteSource() {
+        return switch (scenario) {
+            case REROUTE, REROUTE_WRONG_SOURCE -> Provider.AMAP;
+            case BAIDU_REROUTE, BAIDU_REROUTE_WRONG_SOURCE -> Provider.BAIDU;
+            default -> null;
+        };
+    }
+
     private static RoutePlan route(RoutePlan.Mode mode) {
         List<Coordinates> shape = Arrays.asList(START.toGcj02(), END.toGcj02());
         List<RoutePlan.Stop> via = Arrays.asList(new RoutePlan.Stop("王府井", Coordinates.gcj02(39.9083, 116.4177)),
@@ -83,7 +94,7 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
                 Arrays.asList(new RoutePlan.Step(RoutePlan.Mode.WALKING, "步行至车站", shape, "", "", "", -1, -1,
                         RoutePlan.Vehicle.UNKNOWN, -1, "", -1, 95, Collections.emptyList()), step) :
                 Collections.singletonList(step);
-        return new RoutePlan(Provider.AMAP, mode, 3100, 800, steps);
+        return new RoutePlan(Provider.AMAP, mode, 3100, 800, steps, mode == RoutePlan.Mode.DRIVING);
     }
 
     private static Bundle roundTrip(Bundle data) {
@@ -97,17 +108,26 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
         }
     }
 
+    public static List<RoutePlan> roundTripDriving(List<RoutePlan> plans) throws java.io.IOException {
+        Bundle request = new Bundle(), reply = new Bundle();
+        request.putInt(SearchWire.MAX_ROUTE_FORMAT, RoutePayload.CURRENT_FORMAT);
+        RoutePayload.writeReply(reply, request, plans);
+        return RoutePayload.readReply(roundTrip(reply), Collections.singletonList(RoutePlan.Mode.DRIVING));
+    }
+
     private boolean receive(Message request) {
         if (request.what == SearchWire.CANCEL) {
             cancellations++;
             return true;
         }
-        check(request.what == SearchWire.PLAN_ROUTE);
+        if (rerouting()) check(request.what == (rerouteSource() == Provider.AMAP
+                ? SearchWire.REROUTE_AMAP_DRIVING : SearchWire.REROUTE_BAIDU_DRIVING));
+        else check(request.what == (scenario == Case.NAVIGATION ? SearchWire.PLAN_NAVIGATION : SearchWire.PLAN_ROUTE));
         requests++;
         Bundle args = roundTrip(request.getData());
         List<RoutePlan.Mode> requested = requestedModes();
         String[] names = args.getStringArray(SearchWire.ROUTE_MODES);
-        check(args.size() == 3 && args.getInt(SearchWire.MAX_ROUTE_FORMAT) == 4
+        check(args.size() == 3 && args.getInt(SearchWire.MAX_ROUTE_FORMAT) == RoutePayload.CURRENT_FORMAT
                 && names != null && names.length == requested.size());
         for (int i = 0; i < names.length; i++) check(names[i].equals(requested.get(i).name()));
         check(Arrays.equals(args.getDoubleArray(SearchWire.ROUTE_ENDPOINTS),
@@ -121,8 +141,11 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
                 if (scenario == Case.EMPTY || scenario == Case.MIXED_ALL_EMPTY
                         || scenario == Case.MIXED_EMPTY_SLOT && option == RoutePlan.Mode.WALKING) continue;
                 RoutePlan row = route(scenario == Case.WRONG_MODE ? RoutePlan.Mode.DRIVING : option);
-                if (scenario == Case.MIXED_WRONG_SOURCE && option == RoutePlan.Mode.DRIVING)
+                if ((scenario == Case.MIXED_WRONG_SOURCE || scenario == Case.REROUTE_WRONG_SOURCE)
+                        && option == RoutePlan.Mode.DRIVING)
                     row = new RoutePlan(Provider.BAIDU, row.mode, row.distanceMeters, row.durationSeconds, row.steps);
+                if (scenario == Case.BAIDU_REROUTE)
+                    row = new RoutePlan(Provider.BAIDU, row.mode, row.distanceMeters, row.durationSeconds, row.steps, true);
                 payload.add(row);
                 if (scenario == Case.MIXED_TOO_MANY && option == RoutePlan.Mode.WALKING)
                     payload.addAll(Collections.nCopies(RoutePlan.MAX_ALTERNATIVES, row));
@@ -137,8 +160,8 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
             if (scenario == Case.V3_REPLY) args.putInt(SearchWire.MAX_ROUTE_FORMAT, 3);
             RoutePayload.writeReply(data, scenario == Case.LEGACY_REPLY ? new Bundle() : args, payload);
             if (scenario == Case.TRUNCATED) {
-                byte[] bytes = data.getByteArray(SearchWire.MANEUVER_ROUTES);
-                data.putByteArray(SearchWire.MANEUVER_ROUTES, Arrays.copyOf(bytes, bytes.length - 1));
+                byte[] bytes = data.getByteArray(SearchWire.PROVIDER_ARRIVAL_ROUTES);
+                data.putByteArray(SearchWire.PROVIDER_ARRIVAL_ROUTES, Arrays.copyOf(bytes, bytes.length - 1));
             }
             reply.setData(roundTrip(data));
             if (cancelled()) cancel.run();
@@ -165,13 +188,16 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
             check(routes.isEmpty());
             return;
         }
-        check(scenario == Case.DRIVE || scenario == Case.WALK || scenario == Case.TRANSIT
+        check(scenario == Case.DRIVE || scenario == Case.NAVIGATION || scenario == Case.REROUTE || scenario == Case.BAIDU_REROUTE
+                || scenario == Case.WALK || scenario == Case.TRANSIT
                 || scenario == Case.LEGACY_REPLY || scenario == Case.V2_REPLY || scenario == Case.V3_REPLY);
         check(routes.size() == 1);
         RoutePlan expected = route(mode);
         RoutePlan actual = routes.get(0);
-        check(actual.provider == expected.provider && actual.mode == mode && actual.distanceMeters == 3100
+        check(actual.provider == (rerouting() ? rerouteSource() : expected.provider)
+                && actual.mode == mode && actual.distanceMeters == 3100
                 && actual.durationSeconds == 800 && actual.steps.size() == expected.steps.size());
+        check(actual.arrivalConfirmed == (scenario == Case.DRIVE || scenario == Case.NAVIGATION || rerouting()));
         for (int i = 0; i < actual.steps.size(); i++) {
             RoutePlan.Step step = actual.steps.get(i);
             check(step.mode == expected.steps.get(i).mode && step.instruction.equals(expected.steps.get(i).instruction));
@@ -204,7 +230,8 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
         notifications++;
         check(scenario == Case.FAIL || scenario == Case.WRONG_MODE || scenario == Case.TRUNCATED || scenario == Case.SILENT
                 || scenario == Case.MIXED_MISSING || scenario == Case.MIXED_DUPLICATE || scenario == Case.MIXED_OUT_OF_ORDER
-                || scenario == Case.MIXED_TOO_MANY || scenario == Case.MIXED_FAIL || scenario == Case.MIXED_WRONG_SOURCE);
+                || scenario == Case.MIXED_TOO_MANY || scenario == Case.MIXED_FAIL || scenario == Case.MIXED_WRONG_SOURCE
+                || scenario == Case.REROUTE_WRONG_SOURCE || scenario == Case.BAIDU_REROUTE_WRONG_SOURCE);
     }
 
     private static void oversized() {
@@ -240,6 +267,30 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
         byte[] expectedV2 = Base64.getDecoder().decode(
                 "AQAEQU1BUAAHVFJBTlNJVAAAA+YAAAB7AAEAB1RSQU5TSVQAAALQAARyaWRlAAJNMQABQQABQgAAAC0ABU1FVFJPAAAAAAABQwAAAAEAAAACF8hBwEVhOwAXyEWoRWFC0A==");
         check(v2Reply.size() == 1 && Arrays.equals(expectedV2, v2Reply.getByteArray(SearchWire.STYLED_ROUTES)));
+    }
+
+    private static void arrivalPayload() throws IOException {
+        RoutePlan marked = route(RoutePlan.Mode.DRIVING);
+        RoutePlan plain = new RoutePlan(marked.provider, marked.mode, marked.distanceMeters, marked.durationSeconds,
+                marked.steps);
+        List<RoutePlan> plans = Arrays.asList(marked, plain);
+        for (int version = 1; version <= RoutePayload.CURRENT_FORMAT; version++) {
+            Bundle request = new Bundle(), reply = new Bundle();
+            request.putInt(SearchWire.MAX_ROUTE_FORMAT, version);
+            RoutePayload.writeReply(reply, request, plans);
+            List<RoutePlan> result = RoutePayload.readReply(roundTrip(reply), Collections.singletonList(marked.mode));
+            check(result.size() == 2 && result.get(0).arrivalConfirmed == (version >= 5)
+                    && !result.get(1).arrivalConfirmed);
+            RoutePlan.Step turn = marked.steps.get(0).withTurn(RoutePlan.Turn.U_TURN).withEnteringInstruction("调头");
+            RoutePlan baidu = new RoutePlan(Provider.BAIDU, marked.mode, marked.distanceMeters,
+                    marked.durationSeconds, Collections.singletonList(turn), true);
+            Bundle baiduReply = new Bundle();
+            RoutePayload.writeReply(baiduReply, request, Collections.singletonList(baidu));
+            RoutePlan decoded = RoutePayload.readReply(roundTrip(baiduReply), List.of(marked.mode)).get(0);
+            check(decoded.provider == Provider.BAIDU && decoded.arrivalConfirmed == (version >= 6));
+            check(decoded.steps.get(0).turn == (version >= 6 ? RoutePlan.Turn.U_TURN : RoutePlan.Turn.UNKNOWN));
+            check(decoded.steps.get(0).enteringInstruction.equals(version >= 6 ? "调头" : ""));
+        }
     }
 
     private static void parallelBatch() throws Exception {
@@ -321,12 +372,21 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
     public static void main(String[] args) throws Exception {
         if (Looper.getMainLooper() == null) Looper.prepareMainLooper();
         legacyPayload();
+        arrivalPayload();
         oversized();
         parallelBatch();
         List<RouteClientFixture> peers = new ArrayList<>();
         for (Case scenario : Case.values()) {
             RouteClientFixture peer = new RouteClientFixture(scenario);
             peers.add(peer);
+            if (peer.rerouting()) {
+                peer.cancel = SearchClient.rerouteDrive(peer, peer.rerouteSource(), START, END, peer);
+                continue;
+            }
+            if (scenario == Case.NAVIGATION) {
+                peer.cancel = SearchClient.planRoutes(peer, peer.requestedModes(), START, END, true, peer);
+                continue;
+            }
             peer.cancel = scenario.name().startsWith("MIXED") ?
                     SearchClient.planRoutes(peer, peer.requestedModes(), START, END, peer) :
                     SearchClient.planRoute(peer, peer.mode, START, END, peer);

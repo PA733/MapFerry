@@ -22,6 +22,8 @@
     <string name="search_provider_suggestions_help">在中国大陆，输入停顿时会将已输入的关键词发送给默认地点来源。开启「优先搜索附近地点」且未指定城市时，也会发送当前位置。</string>
     <string name="provider_routes">使用高德或百度规划大陆路线</string>
     <string name="provider_routes_help">在 Google 地图查询驾车、公交或步行路线时，如果起终点都在中国大陆，会将两地坐标发送给已保存的默认来源。</string>
+    <string name="driving_navigation">使用默认来源进行大陆驾车导航</string>
+    <string name="driving_navigation_help">偏离路线时，会将当时的位置和目的地发送给当前行程使用的来源以重新规划。使用百度驾车导航需要为服务端 AK 开通「小客车标准导航」。</string>
     <string name="search_save_source">保存到本机并设为默认来源</string>
     <string name="search_saved">已保存搜索范围和密钥。</string>
     <string name="search_change_key">更换密钥</string>

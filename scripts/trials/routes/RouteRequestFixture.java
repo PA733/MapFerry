@@ -86,6 +86,40 @@ public final class RouteRequestFixture {
         return request(context, mode, BEIJING_STATION, TIANANMEN, EMPTY, EMPTY);
     }
 
+    static byte[] sampleAliasDestination(String feature) {
+        return request(2, 0, BEIJING_STATION, concat(TIANANMEN,
+                message(2, feature.getBytes(java.nio.charset.StandardCharsets.UTF_8))), EMPTY, EMPTY);
+    }
+
+    static final Coordinates REROUTE_FIX = Coordinates.wgs84(39.901434, 116.391247);
+    static final Coordinates REROUTE_DESTINATION = Coordinates.wgs84(39.907316, 116.391247);
+
+    static byte[] sampleReroute(int purpose, int detail, byte[] extraOptions, boolean via) {
+        return concat(rerouteBody(purpose, detail, extraOptions, via), recordedFix(REROUTE_FIX));
+    }
+
+    private static byte[] recordedFix(Coordinates fix) {
+        return message(6, message(5, fixed32(1, fix.latitude), fixed32(2, fix.longitude)));
+    }
+
+    private static byte[] fixed32(int tag, double coordinate) {
+        return concat(varint(tag << 3 | 5), ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
+                .putInt((int) Math.round(coordinate * 1e7)).array());
+    }
+
+    private static byte[] rerouteBody(int purpose, int detail, byte[] extraOptions, boolean via) {
+        return rerouteBody(purpose, detail, extraOptions, via, 5);
+    }
+
+    private static byte[] rerouteBody(int purpose, int detail, byte[] extraOptions, boolean via, int reason) {
+        return message(1, message(34, integer(1, 11), integer(2, purpose)), integer(5, detail), message(19, integer(1, reason)),
+                message(6, message(17, integer(1, 0)), extraOptions),
+                message(1, integer(5, 0), integer(6, 4)),
+                via ? message(1, BEIJING_STATION) : EMPTY, message(1, TIANANMEN));
+    }
+
+    static byte[] sampleReroute() { return sampleReroute(4, 4, EMPTY, false); }
+
     private static void check(boolean condition) {
         if (!condition) throw new AssertionError();
     }
@@ -95,6 +129,27 @@ public final class RouteRequestFixture {
     }
 
     public static void main(String[] args) {
+        byte[] reroute = sampleReroute();
+        String shape = NativeRouteRequest.rerouteShape(reroute);
+        check(shape.contains("context=11/4 detail=4 mode=0 waypoints=2"));
+        check("unavailable".equals(NativeRouteRequest.rerouteShape(new byte[]{-1})));
+        // The report is identical for different byte strings inside the same field.
+        check(NativeRouteRequest.rerouteShape(sampleReroute(4, 4, message(42, new byte[]{1}), false)).equals(
+                NativeRouteRequest.rerouteShape(sampleReroute(4, 4, message(42, new byte[]{2, 3}), false))));
+        check(NativeRouteRequest.parse(reroute) == null);
+        NativeRouteRequest recalculation = NativeRouteRequest.parseReroute(reroute, REROUTE_FIX, REROUTE_DESTINATION);
+        check(recalculation != null && !recalculation.needsCurrentLocation()
+                && recalculation.selectedMode() == RoutePlan.Mode.DRIVING);
+        for (byte[] unrelated : new byte[][]{sampleRequest(2, 0), sampleReroute(23, 4, EMPTY, false),
+                concat(rerouteBody(4, 4, EMPTY, false, 1), recordedFix(REROUTE_FIX)),
+                rerouteBody(4, 4, EMPTY, false),
+                concat(rerouteBody(4, 4, EMPTY, false), recordedFix(REROUTE_DESTINATION)),
+                sampleReroute(4, 6, EMPTY, false), sampleReroute(4, 4, EMPTY, true),
+                sampleReroute(4, 4, message(2, integer(1, 1)), false)}) {
+            check(NativeRouteRequest.parseReroute(unrelated, REROUTE_FIX, REROUTE_DESTINATION) == null);
+        }
+        check(NativeRouteRequest.parseReroute(reroute, REROUTE_DESTINATION, REROUTE_FIX) == null);
+        check(NativeRouteRequest.parseReroute(reroute, REROUTE_FIX, Coordinates.wgs84(22.3, 114.2)) == null);
         int[] modes = {0, 3, 2};
         RoutePlan.Mode[] expected = {RoutePlan.Mode.DRIVING, RoutePlan.Mode.TRANSIT, RoutePlan.Mode.WALKING};
         for (int i = 0; i < modes.length; i++) {

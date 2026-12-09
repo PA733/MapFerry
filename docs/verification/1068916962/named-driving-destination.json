@@ -1,0 +1,227 @@
+{
+  "mapsVersionCode": 1068916962,
+  "device": "Pixel 11 Pro XL",
+  "foreground": {
+    "finalAmap": {
+      "regularBuildSha256": "7f8aeee64425984e695c7c77dad2cdffb4767b7e94c61b4bc20f07fb254fb2d2",
+      "selectedPlace": "天河体育中心口袋公园",
+      "routeMeters": 319,
+      "entry": "The first directions overview from the real place card offered Start and showed 1 min / 300 m.",
+      "rerouteObservation": "One AMap replacement response was delivered and the session stayed on the provider route.",
+      "terminalBannerAt80m": "天河体育中心口袋公园",
+      "arrivalDashboardPrimaryText": "天河体育中心口袋公园",
+      "distanceToRoadEndpointWhenObservedMeters": 1,
+      "screenshots": [
+        "named-driving/amap-final-step.png",
+        "named-driving/amap-arrival.png"
+      ],
+      "separateControl": "A longer wait at the start ended with route-reroute-restore after two replacement candidates. Its coordinate-only card was excluded from the AMap arrival result.",
+      "endpointRerouteControl": {
+        "foreground": "During the separate run the first replacement produced route-reroute-response. The capture of the final road approach ended normally on a simulated fix within 2 m of the road endpoint, about 2.5 seconds before the next reroute request. AMap reported SUCCESS with 2 candidates parsed. The transport then emitted route-reroute-restore, and the arrival card displayed coordinates.",
+        "replay": "Requeried the public POI from both GPX endpoint-hold positions using the production request fields. The positions are about 1.55 m apart. Replayed each actual provider reply through the driving planner and replacement response encoder.",
+        "atOriginalEndpoint": {
+          "routeMeters": [
+            1
+          ],
+          "guidanceAlternativesEncoded": 1
+        },
+        "atNorthHoldPosition": {
+          "routeMeters": [
+            1325,
+            1272
+          ],
+          "steps": [
+            4,
+            7
+          ],
+          "explicitArrivalOnBoth": true,
+          "identicalFirstAndLastRoadVertexOnBoth": true,
+          "firstUTurnAfterMeters": 144,
+          "earlyPassGuardRejectedBoth": true,
+          "guidanceAlternativesEncoded": 0
+        },
+        "limits": "The live capture retained counts and transport outcome. It did not retain the exact navigation fix, response bytes or subsequent trip identity. The replay reproduces the two-candidate failure at a real hold position. The restore log shows that the module resumed the host request rather than observing a completed host-task future."
+      },
+      "waypointNameInRequest": "The ordinary production build did not record request text."
+    },
+    "finalBaidu": {
+      "regularBuildSha256": "7f8aeee64425984e695c7c77dad2cdffb4767b7e94c61b4bc20f07fb254fb2d2",
+      "selectedPlace": "天河体育中心口袋公园",
+      "routeMeters": 403,
+      "entry": "The first directions overview from the real place card offered Start and showed 2 min / 400 m.",
+      "rerouteObservation": "One same-provider Baidu reroute response was delivered, with no recorded cancellation or handback.",
+      "terminalBannerAt120m": "天河体育中心口袋公园",
+      "arrivalDashboardHeading": "Arriving at",
+      "arrivalDashboardPrimaryText": "天河体育中心口袋公园",
+      "arrivalActionsObserved": [
+        "Restart",
+        "How was this trip?"
+      ],
+      "distanceToRoadEndpointWhenObservedMeters": 1,
+      "screenshots": [
+        "named-driving/baidu-final-step.png",
+        "named-driving/baidu-arrival.png"
+      ],
+      "waypointNameInRequest": "The ordinary production build did not record request text."
+    },
+    "baiduBeforeCoordinateLabelFix": {
+      "buildSha256Prefix": "25b69075",
+      "source": "Baidu",
+      "selectedPlace": "天河体育中心口袋公园",
+      "placeCardAndDirectionsDestination": "天河体育中心口袋公园",
+      "terminalBannerAt170m": "天河体育中心口袋公园",
+      "arrivalDashboardHeading": "Arriving at",
+      "arrivalDashboardPrimaryText": "The public POI latitude and longitude in degrees, minutes and seconds",
+      "arrivalActionsObserved": [
+        "Restart",
+        "How was this trip?"
+      ],
+      "waypointNameInRequest": "The foreground run did not log the request text."
+    },
+    "baiduAfterWaypointEncodingFix": {
+      "regularBuildSha256Prefix": "8497f5c5",
+      "diagnosticBuildSha256Prefix": "9d67",
+      "selectedPlace": "天河体育中心口袋公园",
+      "regularResult": "The arrival dashboard still displayed the POI coordinates after fixing the original waypoint label.",
+      "diagnosticResult": "The selected title, terminal maneuver, and initially published placemark matched the place name. The placemark supplied to Compose aogm and ahpt was a different instance from both observed earlier placemarks; its primary label and the visible card were DMS coordinates."
+    },
+    "baiduAfterRestoredSingleCandidateFix": {
+      "regularBuildSha256": "f4ec3ffec1a067b5cb3a0ee0a1d8eb58cf179c56615373591f3b579b6da94a51",
+      "selectedPlace": "天河体育中心口袋公园",
+      "entry": "Start appeared on the first directions overview from the public place card (1 min, 400 m)",
+      "routeMeters": 403,
+      "rerouteObservation": "Two same-provider reroute responses, with no recorded cancellation or handback.",
+      "terminalBannerAt250m": "天河体育中心口袋公园",
+      "arrivalDashboardPrimaryText": "天河体育中心口袋公园",
+      "distanceToRoadEndpointWhenObservedMeters": [
+        0,
+        1
+      ],
+      "waypointNameInRequest": "The ordinary production build did not record request text."
+    },
+    "amapAfterRestoredSingleCandidateFix": {
+      "regularBuildSha256Prefix": "f4ec3ffe",
+      "selectedPlace": "天河体育中心口袋公园",
+      "entry": "The first directions overview from the public place card offered Start and showed 1 min / 300 m.",
+      "routeMeters": 319,
+      "sourceGeometryVertices": 11,
+      "rerouteObservation": "Two further AMap reroute responses were delivered.",
+      "terminalBannerAt300m": "天河体育中心口袋公园",
+      "arrivalDashboardPrimaryText": "天河体育中心口袋公园",
+      "distanceToRoadEndpointWhenObservedMeters": 1,
+      "waypointNameInRequest": "The ordinary production build did not record request text."
+    },
+    "baiduWithLiveSelectionKeyOnly": {
+      "regularBuildSha256Prefix": "ad41d05e",
+      "selectedPlace": "天河体育中心口袋公园",
+      "routeMeters": 403,
+      "result": "On the same Baidu drive the Arriving at primary line again showed DMS coordinates.",
+      "rerouteObservation": "After the initial Baidu response a further Baidu request produced one candidate. The native job was then canceled before the arrival card. This observation does not identify the cause of the display change."
+    },
+    "baiduAfterDashboardUpdateFix": {
+      "regularBuildSha256": "9fbb83f80f20a209958560ef4c11a158fba8c2d918162e48e34f6fb70ad323d9",
+      "source": "Baidu",
+      "selectedPlace": "天河体育中心口袋公园",
+      "route": "403 m provider route; Maps offered Start and showed 1 min / 400 m",
+      "terminalBannerAt210m": "天河体育中心口袋公园",
+      "arrivalDashboardHeading": "Arriving at",
+      "arrivalDashboardPrimaryText": "天河体育中心口袋公园",
+      "arrivalActionsObserved": [
+        "Restart",
+        "How was this trip?"
+      ],
+      "distanceToRoadEndpointWhenObservedMeters": [
+        0,
+        2
+      ],
+      "waypointNameInRequest": "The ordinary production build did not record request text."
+    }
+  },
+  "isolatedArt": {
+    "command": "python3 scripts/trials/routes/test_route_ipc.py --serial SERIAL --navigation-reroute",
+    "host": "Installed Maps 26.49 classes and resources in a separate app_process",
+    "inputs": {
+      "sharedCoordinates": "One fixed mainland endpoint for every case",
+      "namedFixtures": "Synthetic names 公开场馆东门 and 公开场馆售票处, with distinct feature IDs. Both initial input waypoints have blank title fields and no name text. The fixture supplies the verified title to the same response conversion used after resolving the selected place.",
+      "reroutePacket": "Maps bmmn.e omits these selected titles when it reserializes the active placemark. The positive controls recover the active title before building the response.",
+      "coordinateOnly": "No destination feature ID or user-selected name. After rerouting the waypoint still has no explicit title field; the host supplies its localized Point on map label."
+    },
+    "initial": "NativeRouteResponse.build, yho.j, aail.aQ and yij.q",
+    "reroute": "Active waypoint serialized by Maps bmmn.e, decoded by NativeRouteRequest, recovered from the selected active destination, and accepted by bmmj.a",
+    "observations": {
+      "overview": "aail.aX",
+      "lastManeuver": "Read final yja.q in the installed host. bmyk.b presents this value in the primary step label when the fixture has no structured cue.",
+      "arrivalCardFormatter": "yij.w().aq(resources, true)",
+      "publishedArrivalPlacemark": "anzh.b placemark writer ool.S, ool.a, ooi.a and yjm.aq",
+      "arrivalDashboardPrimary": "Maps Compose path avjm.en to avjm.em to ahpt(20) reads ooi.bA() from the published placemark."
+    },
+    "results": [
+      {"input": "公开场馆东门", "phase": "initial", "allFiveLabels": "公开场馆东门"},
+      {"input": "公开场馆东门", "phase": "reroute", "allFiveLabels": "公开场馆东门"},
+      {"input": "公开场馆售票处", "phase": "initial", "allFiveLabels": "公开场馆售票处"},
+      {"input": "公开场馆售票处", "phase": "reroute", "allFiveLabels": "公开场馆售票处"},
+      {"input": "coordinate only", "phase": "initial", "allFiveLabels": "Point on map"},
+      {"input": "coordinate only", "phase": "reroute", "allFiveLabels": "Point on map"}
+    ],
+    "negativeControl": {
+      "input": "公开场馆东门",
+      "change": "Build the candidate from the serialized reroute request without restoring the selected destination title",
+      "allFiveLabels": "Point on map"
+    },
+    "foreground": "This isolated process did not open Maps or capture the navigation banner or arrival card on screen.",
+    "identity": "The host retains the initial FeatureID. Recovery refuses the other feature ID at identical coordinates.",
+    "latePlaceUpdate": {
+      "input": "Host-built ooi details arriving after the selected named itinerary and its yhs snapshot are established",
+      "restoredRoute": "The installed yzq.F restores a single issued candidate by its full trip ID. For multiple candidates, observing the real restore input and output preserves an explicitly selected index 0 or 1. An absent index, another alternative or an unobserved snapshot sharing the same underlying response cannot update the title. Both before-arrival and after-arrival restoration orders passed.",
+      "matched": "For matching DMS or decimal text, only the dashboard receives a copy with the selected place name. Reverting its primary label reproduces the input place-details protobuf byte for byte.",
+      "unchanged": [
+        "another trip at the same endpoint",
+        "another alternative in the same route response",
+        "non-module driving trip ID",
+        "different feature ID",
+        "unowned trip",
+        "ordinary address",
+        "coordinates of a different point"
+      ]
+    },
+    "coordinateLabelControl": {
+      "waypoint": "A validated place title in cjur field 4 and DMS coordinate text in field 1",
+      "routeAndLastManeuver": "selected name",
+      "originalDestinationAq": "selected name",
+      "publishedPlacemarkAq": "DMS coordinates",
+      "arrivalDashboardPrimaryOoiBA": "DMS coordinates",
+      "productionOutputAfterMatchingDMSRepair": "Selected name in all five fields",
+      "nonMatchingControls": [
+        "The original place name was retained above the map. An ordinary street address remained the published dashboard address.",
+        "DMS for another location remained unchanged.",
+        "Decimal coordinates matching this destination were replaced by its verified title."
+      ]
+    }
+  },
+  "nativeArrivalManagerReplay": {
+    "host": "Maps 26.49 / 1068916962 ARM64, Pixel 11 Pro XL isolated app_process",
+    "data": "Stored Baidu 1388 m public approach to 天河体育中心口袋公园, two road steps and 23 distinct geometry vertices, parsed by the module and its IPC codec. Controlled waypoint titles and labels were supplied to the host.",
+    "sequence": "ArrivalManagerJni creates the native manager, nativeStart(cfzr) returns true, nativeOnRouteUpdate(cfzx) supplies the route, then nativeOnProgressUpdate(cfzv,cfzu) returns cfzt at each location. Finally nativeStop and nativeDeleteArrivalManager release it.",
+    "config": "cfzr uses fixed start fields c=1,d=0,e=false; the remaining-distance, distance-precheck and off-road submessages copy numeric values from installed cgcu/cgcv/cgcw default instances. Optional pre-arrival and cancel settings were omitted. This is an enabled isolated configuration, not a capture of the foreground process's experiment flags.",
+    "inputs": "Route signal uses the model's route ID, last road vertex, selected destination, number of real cue events, and driving mode. Progress uses the supplied fix, actual LegacyGuider current cue and remaining meters; this fixture is single-level, with no floor data.",
+    "event": {
+      "samplesPerCase": 170,
+      "initial": "cfzt.b=0 NOT_ARRIVED",
+      "firstArrival": "cfzt.b=1 ARRIVED",
+      "firstArrivalSampleOneBased": 121,
+      "distanceToRoadEndMeters": 98,
+      "distanceToPOIMeters": 116,
+      "routeEndpointToPOIMeters": 49
+    },
+    "outputBoundary": "cfzt's schema includes the state enum and repeated debug messages, without a placemark or place-title field. At the real transition into ARRIVED the harness replays the host anzh.b placemark writer (ool.S and ool.a) and reads its ooi.bA primary Compose text and underlying cqyu.l. The application dispatcher and visible screen belong to the separate foreground test.",
+    "results": [
+      {"projection": "old", "waypointTitle": "天河体育中心口袋公园", "waypointLabel": "DMS corresponding to destination", "arrivalPlacemarkPrimary": "23°08'36.7\"N 113°19'20.5\"E"},
+      {"projection": "corrected", "waypointTitle": "天河体育中心口袋公园", "waypointLabel": "same corresponding DMS", "arrivalPlacemarkPrimary": "天河体育中心口袋公园"},
+      {"projection": "corrected", "waypointTitle": "天河体育中心口袋公园", "waypointLabel": "DMS for a different coordinate", "arrivalPlacemarkPrimary": "23°08'38.3\"N 113°19'20.4\"E"}
+    ]
+  },
+  "priorGoogleControl": {
+    "record": "hong-kong-arrival.json",
+    "destinationInput": "A numerical coordinate in a directions link. This run did not select a named Google place."
+  }
+}

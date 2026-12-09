@@ -29,10 +29,17 @@ public final class PlaceAliasStore implements AutoCloseable {
     public static final class PlaceRef {
         public final Provider provider;
         public final String poiId;
+        /** Last complete name supplied by this POI's provider, if available on this device. */
+        public final String displayName;
 
         PlaceRef(Provider provider, String poiId) {
+            this(provider, poiId, null);
+        }
+
+        PlaceRef(Provider provider, String poiId, String displayName) {
             this.provider = provider;
             this.poiId = poiId;
+            this.displayName = displayName;
         }
     }
 
@@ -94,11 +101,14 @@ public final class PlaceAliasStore implements AutoCloseable {
                         + " next_low INTEGER NOT NULL CHECK(typeof(next_low)='integer'))");
                 // Maps groups native pins by the low half alone, including across different providers.
                 db.execSQL("CREATE TABLE aliases (low INTEGER PRIMARY KEY CHECK(low<>0),"
-                        + " provider TEXT NOT NULL, poi_id TEXT NOT NULL, UNIQUE(provider,poi_id))");
+                        + " provider TEXT NOT NULL, poi_id TEXT NOT NULL, display_name TEXT, UNIQUE(provider,poi_id))");
                 db.execSQL("INSERT INTO installation(singleton,high,next_low) VALUES(1,?,-1)",
                         new Object[]{INSTALL_PREFIX | RANDOM.nextLong()});
-                db.setVersion(2);
-            } else if (version != 2) {
+                db.setVersion(3);
+            } else if (version == 2) {
+                db.execSQL("ALTER TABLE aliases ADD COLUMN display_name TEXT");
+                db.setVersion(3);
+            } else if (version != 3) {
                 throw new SQLiteException("Unsupported place alias database version");
             }
             long value = DatabaseUtils.longForQuery(db, "SELECT high FROM installation WHERE singleton=1", null);
@@ -111,6 +121,10 @@ public final class PlaceAliasStore implements AutoCloseable {
     }
 
     public Alias getOrCreate(Provider provider, String poiId) {
+        return getOrCreate(provider, poiId, null);
+    }
+
+    public Alias getOrCreate(Provider provider, String poiId, String displayName) {
         if ((provider != Provider.AMAP && provider != Provider.BAIDU)
                 || poiId == null || poiId.trim().isEmpty()) {
             throw new IllegalArgumentException("An online provider and a POI ID are required");
@@ -125,11 +139,13 @@ public final class PlaceAliasStore implements AutoCloseable {
             if (low == 0) {
                 low = DatabaseUtils.longForQuery(db, "SELECT next_low FROM installation WHERE singleton=1", null);
                 if (low == 0) throw new SQLiteException("Place alias ID space exhausted");
-                db.execSQL("INSERT INTO aliases(low,provider,poi_id) VALUES(?,?,?)",
-                        new Object[]{low, provider.name(), poiId});
+                db.execSQL("INSERT INTO aliases(low,provider,poi_id,display_name) VALUES(?,?,?,?)",
+                        new Object[]{low, provider.name(), poiId, SearchWire.completeDisplayName(displayName)});
                 // Decrement the unsigned 64-bit pattern in Java. MIN_VALUE - 1 gives MAX_VALUE.
                 // SQL subtraction at that boundary would promote the value to a floating-point number.
                 db.execSQL("UPDATE installation SET next_low=? WHERE singleton=1", new Object[]{low - 1L});
+            } else {
+                rememberDisplayName(new Alias(high, low), displayName);
             }
             db.setTransactionSuccessful();
             return new Alias(high, low);
@@ -139,12 +155,22 @@ public final class PlaceAliasStore implements AutoCloseable {
         }
     }
 
+    /** A verified detail response may refresh a name without allocating any new identity. */
+    void rememberDisplayName(Alias alias, String displayName) {
+        String name = SearchWire.completeDisplayName(displayName);
+        if (alias.high == high && alias.low != 0 && name != null) {
+            db.execSQL("UPDATE aliases SET display_name=? WHERE low=? AND display_name IS NOT ?",
+                    new Object[]{name, alias.low, name});
+        }
+    }
+
     /** A miss never allocates a binding. Only the complete pair identifies a place in this store. */
     public PlaceRef resolve(long candidateHigh, long low) {
         if (candidateHigh != high || low == 0) return null;
-        try (Cursor row = db.rawQuery("SELECT provider,poi_id FROM aliases WHERE low=?",
+        try (Cursor row = db.rawQuery("SELECT provider,poi_id,display_name FROM aliases WHERE low=?",
                 new String[]{Long.toString(low)})) {
-            return row.moveToFirst() ? new PlaceRef(Provider.valueOf(row.getString(0)), row.getString(1)) : null;
+            return row.moveToFirst()
+                    ? new PlaceRef(Provider.valueOf(row.getString(0)), row.getString(1), row.getString(2)) : null;
         }
     }
 

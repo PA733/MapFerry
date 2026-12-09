@@ -1,0 +1,83 @@
+{
+  "hostVersionCode": 1068916962,
+  "device": "Pixel 11 Pro XL",
+  "publicLandmarks": [
+    "Canton Tower",
+    "Tianhe Sports Center"
+  ],
+  "initialFullRun": {
+    "diagnosticApkSha256": "afbf3e2696085987d894e6e21345493ab263016100888f10713a93f6f26a2837",
+    "entry": "Start from the deliberately selected 7.8 km provider alternative, with two fixed public endpoints and a simulated location at the public origin",
+    "selectedProviderReportedDistanceMeters": 7840,
+    "fixedWaypointGateBothMatched": true,
+    "completeProviderCandidates": 3,
+    "startControlVisible": true,
+    "navigationServiceStarted": true,
+    "foregroundServiceObserved": true,
+    "simulatedShape": "Selected AMap alternative converted from GCJ-02 to WGS84; a separate staging point was prepended to initialize the mock location at the original public query origin.",
+    "maxSimulatedPolylineProgressMetersRounded": 7979,
+    "simulatedShapeEndToRequestedDestinationMetersApprox": 79,
+    "nextInstructionChangedDuringPlayback": true,
+    "finalManeuverShown": "TURN_RIGHT",
+    "finalDistanceToThatManeuver": "50 to 500 meters",
+    "arrivalScreenObserved": false,
+    "serviceRunningAtEndOfSingleRunPlayback": true,
+    "endedManuallyAndServiceStopVerified": true,
+    "limitations": "This run verified the foreground action and displayed navigation UI. Its passive same-trip observer did not initialize correctly, so this run alone cannot prove the native engine retained that alternative. Simulator location reports were no longer fresh after single-run playback ended. Audio was not recorded or verified."
+  },
+  "unadjustedSimulation": {
+    "diagnosticApkSha256": "98378df703d3884e91db076fe0fd112a6042637e569acf83e8ae3a716bf7beb8",
+    "selectedDistanceMeters": 7840,
+    "startMode": "Two explicit public endpoints with a simulated nearby origin",
+    "appCurrentLocationWhenSimulatorUsedUnmodifiedPublicWgs84": "forward-offset from the public origin",
+    "explicitCoordinatesGate": "expected",
+    "nativeFirstLocation": "forward-offset from the public origin",
+    "nativeCandidateIdAndVerticesMatched": true,
+    "legacyAndActiveNavigationInitiallyAdoptedSelectedIdAndVertices": true,
+    "initialOnRoute": false,
+    "selectedRouteStepsObserved": [
+      0
+    ],
+    "rerouteObserved": true,
+    "bothManagersThenAdoptedUnownedDifferentIdAndVertices": true,
+    "note": "Counts of route candidates alone did not establish adoption. This run read the current models from both managers as well as the location update and automatic reroute paths."
+  },
+  "calibratedShortRun": {
+    "diagnosticApkSha256": "98378df703d3884e91db076fe0fd112a6042637e569acf83e8ae3a716bf7beb8",
+    "origin": "Your location via normal Maps UI",
+    "terminal": "Tianhe Sports Center, fixed public destination",
+    "selection": "7.8 km AMap alternative, including the initial U-turn, rather than the default 7.4 km alternative",
+    "simulationCalibration": "Only this short public test input was inversely transformed, to counteract the forward offset confirmed in both the Maps request and its native location callback on this device. Module coordinates and system mock settings were not modified for the calibration. The route sample ended after approximately 528 m, far before the destination.",
+    "visibleAction": "Start",
+    "navigationServiceAndForegroundUiStarted": true,
+    "actualEngineFirstFix": "expected public origin",
+    "initialCandidateAndAdoptedSelectedIdAndAllVerticesMatched": true,
+    "bothManagerAdoptionChecksMatched": true,
+    "matchedSelectedRouteStepsObservedOnRoute": [
+      0,
+      1,
+      2
+    ],
+    "rerouteCallbackObserved": true,
+    "followingCandidateOwnedByModule": false,
+    "followingCandidateVertexSequenceMatched": false,
+    "bothManagersSubsequentlyAdoptedDifferentRoute": true,
+    "terminalCompletionFailedOrSuccessful": "not tested in this short sample",
+    "audioVerified": false
+  },
+  "restoration": {
+    "installedModuleVersion": "0.9.0",
+    "installedApkSha256Verified": "dd172bb665a77927c2dd49f601ce2431f0e42f445668f98b2769caf1d8a57761",
+    "defaultProvider": "AMAP",
+    "providerRoutesEnabled": true,
+    "testLogPropertiesRestored": true,
+    "navigationForegroundServiceStopped": true,
+    "simulatorRoutePlaybackStopped": true,
+    "simulatorForegroundServiceStopped": true,
+    "simulatorInputSpeedRestoredToPreviousValue": true,
+    "simulatorSavedRoutesListEmptyAsBefore": true,
+    "createdDownloadFilesRemoved": true,
+    "systemMockAppConfigurationModified": false,
+    "simulatorEditor": "The simulator keeps the last public path as an inactive editor draft. Its normal controls allowed deleting the three named saved paths but did not accept saving an empty editor. No user app data was cleared."
+  }
+}

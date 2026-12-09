@@ -1,0 +1,60 @@
+{
+  "host": "Google Maps 26.49, versionCode 1068916962, Pixel 11 Pro XL",
+  "control": {
+    "moduleVersion": "0.9.0",
+    "moduleApkSha256DuringTrial": "dd172bb665a77927c2dd49f601ce2431f0e42f445668f98b2769caf1d8a57761",
+    "lsposedEnableModuleSwitchVerifiedBeforeAndAfter": [
+      true,
+      false
+    ],
+    "mapsProcessStoppedBeforeFreshLaunch": true,
+    "origin": "Science Park West Avenue, Hong Kong Science Park",
+    "destination": "Science Park East Avenue, Phase 2 car park surface access, Hong Kong",
+    "googleShapeExportedOnlyForFixedPublicEndpointsBeforeDisablingModule": true,
+    "googleShapeVertices": 25,
+    "googleShapeLengthMetersApprox": 691,
+    "googleLastVertexToRequestedDestinationMetersApprox": 1.4
+  },
+  "observations": {
+    "originWasMyLocation": true,
+    "freshGpsAndFusedAtSimulatedOrigin": true,
+    "nativeStartTapped": true,
+    "navigationAndForegroundServiceStarted": true,
+    "lastObservedPreArrivalScreen": "130 m, Turn right, then destination; Science Park E Ave; moving car icon",
+    "playbackSpeedMetersPerSecondApprox": 7.5,
+    "freshFinalFusedFixDistanceToRequestedPointMetersRange": [
+      0,
+      2
+    ],
+    "endHoldMethod": "Repeated simulated fixes within 1.7 m of the requested public endpoint after traversing the Google polyline.",
+    "automaticallyDisplayedArrivalSheetWithoutTap": true,
+    "arrivalSheetTitle": "Arriving at",
+    "arrivalSheetSubtitle": "Hong Kong, New Territories, Science Park",
+    "arrivalSheetActions": [
+      "Restart",
+      "Walk",
+      "Save parking",
+      "Close"
+    ],
+    "feedbackPrompt": "How was this trip? Help improve Maps.",
+    "doneButtonVisible": false,
+    "timeBetweenFirstArrivalSheetObservationAndLastUnclosedCheckSeconds": 84,
+    "navigationServiceStillForegroundAtLastUnclosedCheck": true,
+    "navigationServiceAfterManuallyClosingArrivalSheet": false
+  },
+  "limitations": "The exact first trigger distance was not measured. Moving-map accessibility snapshots intermittently timed out; the maneuver and arrival screens were verified visually. This run measures the arrival UI and the Android service state, not the engine's private completion flag or voice playback.",
+  "restorationAndHandoff": {
+    "lsposedModuleEnabled": true,
+    "mapsRestartedAfterReenable": true,
+    "baselineApkSha256Verified": "dd172bb665a77927c2dd49f601ce2431f0e42f445668f98b2769caf1d8a57761",
+    "defaultProvider": "AMAP",
+    "providerRoutesEnabled": true,
+    "simulationActive": false,
+    "navigationActive": false,
+    "originalCustomSpeedMetersPerSecond": 3,
+    "speedRestoredNumerically": true,
+    "savedSimulationRoutesEmpty": true,
+    "bothTemporaryGpxFilesRemoved": true,
+    "lastEditorDraft": "Fake Location retained the stopped public test track in its separate editor."
+  }
+}

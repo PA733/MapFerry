@@ -18,7 +18,8 @@ import dev.mapsbridge.core.RoutePlan;
 /** Negotiated Messenger payload. All versions use named modes and GCJ-02 E7 pairs. */
 final class RoutePayload {
     private static final String[] FORMAT_KEYS = {SearchWire.ROUTES, SearchWire.STYLED_ROUTES,
-            SearchWire.DETAILED_ROUTES, SearchWire.MANEUVER_ROUTES};
+            SearchWire.DETAILED_ROUTES, SearchWire.MANEUVER_ROUTES, SearchWire.ARRIVAL_ROUTES,
+            SearchWire.PROVIDER_ARRIVAL_ROUTES};
     static final int CURRENT_FORMAT = FORMAT_KEYS.length;
     // The Binder transaction buffer is shared with other transactions in flight.
     static final int MAX_BYTES = 240 * 1024;
@@ -57,6 +58,10 @@ final class RoutePayload {
             out.writeUTF(route.mode.name());
             out.writeInt(route.distanceMeters);
             out.writeInt(route.durationSeconds);
+            if (format >= 5 && route.mode == RoutePlan.Mode.DRIVING) {
+                // A v5 client accepts arrival confirmation only for an AMap driving plan.
+                out.writeBoolean(route.arrivalConfirmed && (format >= 6 || route.provider == Provider.AMAP));
+            }
             out.writeShort(route.steps.size());
             for (RoutePlan.Step step : route.steps) {
                 out.writeUTF(step.mode.name());
@@ -85,7 +90,14 @@ final class RoutePayload {
                         }
                     }
                 }
-                if (format >= 4 && step.mode == RoutePlan.Mode.DRIVING) out.writeUTF(step.turn.name());
+                if (format >= 4 && step.mode == RoutePlan.Mode.DRIVING) {
+                    RoutePlan.Turn turn = step.turn;
+                    if (format < 6 && turn == RoutePlan.Turn.U_TURN) turn = RoutePlan.Turn.UNKNOWN;
+                    out.writeUTF(turn.name());
+                    if (format >= 6 && route.provider == Provider.BAIDU) {
+                        writeText(out, step.enteringInstruction, MAX_INSTRUCTION_CHARS);
+                    }
+                }
                 out.writeInt(step.geometry.size());
                 require(bytes.size() + 8L * step.geometry.size() <= MAX_BYTES);
                 for (Coordinates point : step.geometry) {
@@ -118,6 +130,8 @@ final class RoutePayload {
                 require(countInMode <= RoutePlan.MAX_ALTERNATIVES);
                 int meters = in.readInt();
                 int seconds = in.readInt();
+                int arrivalFlag = format >= 5 && mode == RoutePlan.Mode.DRIVING ? in.readUnsignedByte() : 0;
+                require(arrivalFlag <= 1 && (arrivalFlag == 0 || format >= 6 || provider == Provider.AMAP));
                 int stepCount = in.readUnsignedShort();
                 require(provider != Provider.SAMPLE && meters >= 0 && seconds >= 0
                         && stepCount > 0 && stepCount <= MAX_STEPS);
@@ -155,6 +169,8 @@ final class RoutePayload {
                     }
                     RoutePlan.Turn turn = format >= 4 && stepMode == RoutePlan.Mode.DRIVING
                             ? RoutePlan.Turn.valueOf(in.readUTF()) : RoutePlan.Turn.UNKNOWN;
+                    String entering = format >= 6 && provider == Provider.BAIDU && stepMode == RoutePlan.Mode.DRIVING
+                            ? readText(in, MAX_INSTRUCTION_CHARS) : "";
                     int points = in.readInt();
                     require(points >= 2 && points <= in.available() / 8);
                     List<Coordinates> geometry = new ArrayList<>(points);
@@ -163,9 +179,9 @@ final class RoutePayload {
                     }
                     RoutePlan.Step step = new RoutePlan.Step(stepMode, instruction, geometry, line, departure, arrival,
                             stepMeters, stepSeconds, vehicle, color, headsign, stops, contribution, via);
-                    steps.add(step.withTurn(turn));
+                    steps.add(step.withTurn(turn).withEnteringInstruction(entering));
                 }
-                routes.add(new RoutePlan(provider, mode, meters, seconds, steps));
+                routes.add(new RoutePlan(provider, mode, meters, seconds, steps, arrivalFlag == 1));
             }
         } catch (IllegalArgumentException invalidValue) {
             throw new IOException("Invalid route payload");

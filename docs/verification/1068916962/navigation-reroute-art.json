@@ -1,0 +1,26 @@
+{
+  "mapsVersionCode": 1068916962,
+  "device": "Pixel 11 Pro XL",
+  "mode": "Isolated ART, fixed off-route location and destination in mainland China",
+  "command": "python3 scripts/trials/routes/test_route_ipc.py --serial SERIAL --navigation-reroute",
+  "request": {
+    "builderInputs": "Fixed driving preferences, current-location waypoint, named coordinate destination and location fix",
+    "serializer": "Maps bmmn.e using xsv.c",
+    "purpose": "ACTIVE_NAVIGATION (4)",
+    "detail": "TURN_BY_TURN (4)",
+    "start": "MY_LOCATION without inline coordinates",
+    "fix": "cqzl field 6, nested field 5, signed fixed32 E7 latitude and longitude",
+    "checkedBothWaypointsWithHostResolver": true,
+    "ordinaryPreviewDecoderIgnoredThisRequest": true,
+    "mismatchedOriginOrDestinationRejected": true
+  },
+  "response": {
+    "input": "Two synthetic provider alternatives, first without confirmed arrival and second with complete driving guidance",
+    "nativeCandidateReader": "bmmj.a",
+    "nativeEligibility": "bmmc.j applied to selected yiq route",
+    "previewOnlyCandidateEligible": false,
+    "firstCompleteAlternativeEligible": true,
+    "issuedIdMatchedSelectedNativeTrip": true
+  },
+  "scope": "No network request, navigation service or device location. The online/offline race and final foreground adoption require a separate test."
+}

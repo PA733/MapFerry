@@ -1,0 +1,168 @@
+{
+  "hostVersionCode": 1068916962,
+  "architecture": "arm64-v8a",
+  "fixture": "scripts/trials/routes/test_route_ipc.py --navigation-replay",
+  "engine": "Maps legacy guider via bmdh, RouteGuiderJni and active location callback",
+  "input": {
+    "source": "Fixed synthetic east, north, east driving route with four maneuver cues including arrival",
+    "vertices": 4,
+    "fixAccuracyMeters": 4,
+    "sampleIntervalSeconds": 3,
+    "finalStationarySeconds": 24,
+    "detourLateralDistanceMetersApprox": 167,
+    "normalHostConstructor": true,
+    "isolatedProcess": true,
+    "systemLocationModified": false,
+    "foregroundNavigationStarted": false,
+    "gpsAccurateVariants": [
+      false,
+      true
+    ],
+    "satellitesForBothVariants": 12,
+    "overshootBeyondFinalSampleMetersApprox": 68
+  },
+  "publicProviderReplay": {
+    "source": "AMap v5, Guangzhou Canton Tower to Tianhe Sports Center, both endpoints fixed",
+    "routeCount": 3,
+    "providerDistancesMeters": [
+      7366,
+      7041,
+      7840
+    ],
+    "polylineVertices": [
+      153,
+      147,
+      182
+    ],
+    "maneuverEvents": [
+      22,
+      18,
+      20
+    ],
+    "routeSamplesExcludingStationaryAndDetour": [
+      294,
+      287,
+      326
+    ],
+    "geometricProgressAtEndMeters": [
+      7486,
+      7208,
+      7980
+    ],
+    "remainingDistanceAtEndMeters": [
+      0,
+      0,
+      0
+    ],
+    "arrivalRecognizedOnAnyRoute": false,
+    "allThreeDetourRunsWentOffRouteAndRejoined": true,
+    "note": "The online public-landmark test passed the raw responses in memory. The checked-in replay uses fixed synthetic points and makes no network request.",
+    "stepIndicesWhenGpsAccurateFalse": [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        0
+      ]
+    ],
+    "metersToNextStepAtEndWhenGpsAccurateFalse": [
+      -7486,
+      -7208,
+      -7980
+    ],
+    "successiveStepsWhenGpsAccurateTrue": [
+      22,
+      18,
+      20
+    ],
+    "metersToNextStepAtEndWhenGpsAccurateTrue": [
+      0,
+      0,
+      0
+    ],
+    "afterEndpointStopSeconds": 24,
+    "overshootPastEndpointMeters": 70,
+    "lastRoadVertexToRequestedPoiMetersRounded": 79,
+    "lastRoadStepMeters": 7,
+    "secondAlternativeDestinationControl": {
+      "inputEndpoints": [
+        "requested public POI",
+        "same as last road vertex"
+      ],
+      "reachedLastStepForBoth": true,
+      "remainingDistanceWasZeroForBoth": true,
+      "completedAfterStopOrOvershootForEither": false
+    }
+  },
+  "limitations": "This exercise used fixed positions inside an isolated native guider, without foreground navigation, full Maps session services or audio. No system location was modified. The isolated engine reported incomplete nearby map data on detour. A final maneuver with zero remaining distance did not establish arrival completion on the three real routes.",
+  "syntheticGpsAccurateFalse": {
+    "finalStepIndices": [
+      0
+    ],
+    "finalDistanceRemainingMeters": 0,
+    "metersToNextStepAtEndpoint": -564,
+    "completedAtEndpointOrAfterStopOrOvershoot": false,
+    "detourDetectedAndRejoined": true
+  },
+  "syntheticGpsAccurateTrue": {
+    "stepIndicesObserved": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "distanceRemainingAtFirstCompletionMetersRounded": 85,
+    "sameCompletionStateAtEndpointAfterStopAndOvershoot": true,
+    "detourDetectedAndRejoined": true
+  },
+  "optionalEncoderPublicProviderReplay": {
+    "source": "Same fixed public route pair via AMap Web v5 and the current module parser",
+    "routePayloadFormat": 5,
+    "response": "Actual NativeRouteResponse.build(..., true) experimental branch",
+    "providerDistancesMeters": [
+      7366,
+      7041,
+      7840
+    ],
+    "nativeDetail": "TURN_BY_TURN",
+    "allModelNavigable": true,
+    "allRetainedProviderConfirmedArrival": true,
+    "googleStartHintOrUpgradeBytesWritten": false,
+    "positiveDurationStepCounts": [
+      21,
+      17,
+      19
+    ],
+    "orderedStepCountsWithAccurateGps": [
+      22,
+      18,
+      20
+    ],
+    "allIntermediateStepIndicesSequentialWithoutSkipsOrReversals": true,
+    "secondAlternativeFirstAndLastStepIndex": [
+      0,
+      17
+    ],
+    "allInaccurateGpsStayedOnFirstStep": true,
+    "allAccurateGpsDetoursDetectedAndRejoined": true,
+    "endStepDistanceMetersWithAccurateGps": [
+      0,
+      0,
+      0
+    ],
+    "remainingDistanceMeters": [
+      0,
+      0,
+      0
+    ],
+    "recognizedCompletionAfterStopAndOvershoot": [
+      false,
+      false,
+      false
+    ],
+    "notes": "Both native waypoint and the second route shape/step table were checked against the same provider alternative. Cues were produced by the experimental module encoder. These measurements used only the isolated stock legacy guidance engine."
+  }
+}

@@ -4,6 +4,7 @@ import android.database.DatabaseUtils;
 import android.database.sqlite.SQLiteConstraintException;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
+import android.os.Bundle;
 import dev.mapsbridge.core.Provider;
 
 import java.io.File;
@@ -12,6 +13,7 @@ import java.io.File;
 final class AliasAllocatorFixture {
     private static final long FFF = 0xfff0_0000_0000_0000L;
     private static final long LEGACY_HIGH = 0x1234567812345678L;
+    private static final long V2_HIGH = 0xfff123456789abcdL;
 
     private static void require(boolean condition, String failure) {
         if (!condition) throw new AssertionError(failure);
@@ -50,7 +52,7 @@ final class AliasAllocatorFixture {
     static void write(File dir) {
         File edge = new File(dir, "allocator-edges.db");
         try (PlaceAliasStore store = new PlaceAliasStore(edge); SQLiteDatabase db = open(edge)) {
-            require(db.getVersion() == 2, "expected v2 schema");
+            require(db.getVersion() == 3, "expected v3 schema");
             // Fail the cursor update *after* the INSERT. Neither change may survive the transaction.
             db.execSQL("CREATE TRIGGER fail_cursor BEFORE UPDATE OF next_low ON installation "
                     + "BEGIN SELECT RAISE(ABORT,'fixture failure after insert'); END");
@@ -85,6 +87,17 @@ final class AliasAllocatorFixture {
             db.execSQL("INSERT INTO fixture_unrelated VALUES(71)");
             db.setVersion(1);
         }
+        // Seed an installed v2 database with the original ID, cursor and no name column.
+        try (SQLiteDatabase db = open(new File(dir, "allocator-v2.db"))) {
+            db.execSQL("CREATE TABLE installation (singleton INTEGER PRIMARY KEY CHECK(singleton=1),"
+                    + "high INTEGER NOT NULL CHECK(typeof(high)='integer' AND high<>0),"
+                    + "next_low INTEGER NOT NULL CHECK(typeof(next_low)='integer'))");
+            db.execSQL("CREATE TABLE aliases (low INTEGER PRIMARY KEY CHECK(low<>0),"
+                    + "provider TEXT NOT NULL, poi_id TEXT NOT NULL, UNIQUE(provider,poi_id))");
+            db.execSQL("INSERT INTO installation VALUES(1,?,-2)", new Object[]{V2_HIGH});
+            db.execSQL("INSERT INTO aliases VALUES(-1,'AMAP','v2-place')");
+            db.setVersion(2);
+        }
     }
 
     static void read(File dir) {
@@ -106,7 +119,7 @@ final class AliasAllocatorFixture {
         try (PlaceAliasStore reset = new PlaceAliasStore(legacy);
              PlaceAliasStore existing = new PlaceAliasStore(edge);
              SQLiteDatabase db = open(legacy)) {
-            require(db.getVersion() == 2 && scalar(db, "SELECT COUNT(*) FROM aliases") == 0,
+            require(db.getVersion() == 3 && scalar(db, "SELECT COUNT(*) FROM aliases") == 0,
                     "old bindings were retained");
             require(scalar(db, "SELECT token FROM fixture_unrelated") == 71, "reset affected an unrelated table");
             require(reset.resolve(LEGACY_HIGH, 87) == null, "old v1 reference still resolves");
@@ -120,6 +133,45 @@ final class AliasAllocatorFixture {
                             && reset.resolve(0x3402ff718c5ff213L, 0x881f42b46d6c3c0fL) == null,
                     "matched an unallocated, partial, or Google reference");
             issue(reset, "next-place", -2L);
+        }
+        File migrated = new File(dir, "allocator-v2.db");
+        try (PlaceAliasStore store = new PlaceAliasStore(migrated); SQLiteDatabase db = open(migrated)) {
+            PlaceAliasStore.PlaceRef old = store.resolve(V2_HIGH, -1L);
+            require(db.getVersion() == 3 && old != null && old.provider == Provider.AMAP
+                            && "v2-place".equals(old.poiId) && old.displayName == null,
+                    "migration lost the v2 binding or invented a name");
+            Bundle result = new Bundle();
+            SearchWire.putPlaceId(result, Provider.AMAP, "v2-place", "固定地点（东门）", store);
+            PlaceAliasStore.Alias existing = SearchWire.readAlias(result);
+            require(existing != null && existing.high == V2_HIGH && existing.low == -1L
+                            && "固定地点（东门）".equals(store.resolve(existing.high, existing.low).displayName),
+                    "failed to enrich the original v2 binding");
+            store.getOrCreate(Provider.AMAP, "v2-place", "固定地点（南门）");
+            store.getOrCreate(Provider.AMAP, "v2-place");
+            store.getOrCreate(Provider.AMAP, "v2-place", " ");
+            store.getOrCreate(Provider.AMAP, "v2-place", "字".repeat(257));
+            store.rememberDisplayName(new PlaceAliasStore.Alias(V2_HIGH ^ 1, -1L), "另一安装的地点");
+            store.rememberDisplayName(new PlaceAliasStore.Alias(V2_HIGH, -2L), "不存在的地点");
+            require("固定地点（南门）".equals(store.resolve(V2_HIGH, -1L).displayName),
+                    "an ID-only or blank-name result clobbered the last provider name");
+            require(store.resolve(V2_HIGH, -2L) == null && store.resolve(V2_HIGH ^ 1, -1L) == null,
+                    "a mismatched pair received a local name");
+            PlaceAliasStore.Alias next = store.getOrCreate(Provider.BAIDU, "v2-place", "另一固定地点");
+            require(next.high == V2_HIGH && next.low == -2L && scalar(db, "SELECT COUNT(*) FROM aliases") == 2,
+                    "migration or lookup changed the allocation cursor");
+        }
+        try (PlaceAliasStore reopened = new PlaceAliasStore(migrated)) {
+            require("固定地点（南门）".equals(reopened.resolve(V2_HIGH, -1L).displayName)
+                            && "另一固定地点".equals(reopened.resolve(V2_HIGH, -2L).displayName),
+                    "updated names were not durable and provider-specific");
+        }
+        require(SQLiteDatabase.deleteDatabase(migrated), "could not clear the isolated fixture database");
+        try (PlaceAliasStore newInstall = new PlaceAliasStore(migrated)) {
+            PlaceAliasStore.Alias reusedLow = newInstall.getOrCreate(Provider.AMAP, "new-place", "重装后的地点");
+            require(reusedLow.high != V2_HIGH && reusedLow.low == -1L
+                            && newInstall.resolve(V2_HIGH, reusedLow.low) == null
+                            && "重装后的地点".equals(newInstall.resolve(reusedLow.high, reusedLow.low).displayName),
+                    "a reused low half linked two installations");
         }
     }
 }

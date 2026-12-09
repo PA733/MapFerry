@@ -9,10 +9,10 @@ import java.util.Objects;
 public final class RoutePlan {
     public enum Mode { DRIVING, TRANSIT, WALKING }
     public enum Vehicle { UNKNOWN, BUS, METRO, TRAM, TRAIN, FERRY, PLANE }
-    /** Maneuver entering a step. For AMap driving, the maneuver starts at the preceding step's last vertex. */
+    /** Maneuver entering a step, anchored at the junction with the preceding step. */
     public enum Turn {
         UNKNOWN, STRAIGHT, LEFT, RIGHT, SLIGHT_LEFT, SLIGHT_RIGHT, SHARP_LEFT, SHARP_RIGHT,
-        U_TURN_LEFT, KEEP_LEFT, KEEP_RIGHT, ENTER_ROUNDABOUT, EXIT_ROUNDABOUT
+        U_TURN_LEFT, KEEP_LEFT, KEEP_RIGHT, ENTER_ROUNDABOUT, EXIT_ROUNDABOUT, U_TURN
     }
     public static final int MAX_ALTERNATIVES = 3;
     public static final int MAX_VIA_STOPS = 128;
@@ -35,9 +35,17 @@ public final class RoutePlan {
     public final int distanceMeters;
     public final int durationSeconds;
     public final List<Step> steps;
+    /** The provider explicitly identified arrival at the final driving maneuver. */
+    public final boolean arrivalConfirmed;
 
     public RoutePlan(Provider provider, Mode mode, int distanceMeters, int durationSeconds, List<Step> steps) {
+        this(provider, mode, distanceMeters, durationSeconds, steps, false);
+    }
+
+    public RoutePlan(Provider provider, Mode mode, int distanceMeters, int durationSeconds, List<Step> steps,
+                     boolean arrivalConfirmed) {
         if (provider != Provider.AMAP && provider != Provider.BAIDU || mode == null
+                || arrivalConfirmed && mode != Mode.DRIVING
                 || distanceMeters < 0 || durationSeconds < 0 || steps == null || steps.isEmpty()) {
             throw new IllegalArgumentException("无效的路线方案。");
         }
@@ -51,12 +59,15 @@ public final class RoutePlan {
         this.distanceMeters = distanceMeters;
         this.durationSeconds = durationSeconds;
         this.steps = Collections.unmodifiableList(new ArrayList<>(steps));
+        this.arrivalConfirmed = arrivalConfirmed;
     }
 
     public static final class Step {
         public final Mode mode;
         public final String instruction;
         public final Turn turn;
+        /** Provider words for entering this road, separate from the action at its far end. */
+        public final String enteringInstruction;
         public final List<Coordinates> geometry;
         /** Distance in metres as reported by the provider; -1 if unavailable. */
         public final int distanceMeters;
@@ -121,14 +132,16 @@ public final class RoutePlan {
                     int durationContributionSeconds, List<Stop> viaStops, String lineCity, String lineId) {
             this(mode, instruction, geometry, lineName, departureStop, arrivalStop, distanceMeters, durationSeconds,
                     vehicle, lineColorRgb, headsign, stopCount, durationContributionSeconds, viaStops, lineCity, lineId,
-                    Turn.UNKNOWN);
+                    Turn.UNKNOWN, "");
         }
 
         private Step(Mode mode, String instruction, List<Coordinates> geometry,
                      String lineName, String departureStop, String arrivalStop, int distanceMeters,
                      int durationSeconds, Vehicle vehicle, int lineColorRgb, String headsign, int stopCount,
-                     int durationContributionSeconds, List<Stop> viaStops, String lineCity, String lineId, Turn turn) {
+                     int durationContributionSeconds, List<Stop> viaStops, String lineCity, String lineId, Turn turn,
+                     String enteringInstruction) {
             this.turn = Objects.requireNonNull(turn);
+            this.enteringInstruction = Objects.requireNonNull(enteringInstruction);
             if (distanceMeters < -1) throw new IllegalArgumentException("无效的路段距离。");
             if (durationSeconds < -1 || durationContributionSeconds < -1 || stopCount < -1
                     || lineColorRgb < -1 || lineColorRgb > 0xffffff || viaStops.size() > MAX_VIA_STOPS) {
@@ -167,14 +180,21 @@ public final class RoutePlan {
 
         public Step withLineColor(int rgb) {
             return new Step(mode, instruction, geometry, lineName, departureStop, arrivalStop, distanceMeters,
-                    durationSeconds, vehicle, rgb, headsign, stopCount, durationContributionSeconds, viaStops, lineCity, lineId, turn);
+                    durationSeconds, vehicle, rgb, headsign, stopCount, durationContributionSeconds, viaStops, lineCity, lineId, turn, enteringInstruction);
         }
 
         public Step withTurn(Turn turn) {
             if (this.turn == turn) return this;
             return new Step(mode, instruction, geometry, lineName, departureStop, arrivalStop, distanceMeters,
                     durationSeconds, vehicle, lineColorRgb, headsign, stopCount, durationContributionSeconds,
-                    viaStops, lineCity, lineId, turn);
+                    viaStops, lineCity, lineId, turn, enteringInstruction);
+        }
+
+        public Step withEnteringInstruction(String words) {
+            if (enteringInstruction.equals(words)) return this;
+            return new Step(mode, instruction, geometry, lineName, departureStop, arrivalStop, distanceMeters,
+                    durationSeconds, vehicle, lineColorRgb, headsign, stopCount, durationContributionSeconds,
+                    viaStops, lineCity, lineId, turn, words);
         }
 
         /** Estimate the travelled length along the provider's shape only when no distance was supplied. */

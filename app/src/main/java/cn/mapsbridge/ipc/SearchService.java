@@ -1,6 +1,7 @@
 package cn.mapsbridge.ipc;
 
 import android.app.Service;
+import android.database.sqlite.SQLiteException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
@@ -111,7 +112,7 @@ public final class SearchService extends Service {
             routeQueries.cancel(client, request);
             return true;
         }
-        if (msg.what == SearchWire.PLAN_ROUTE) {
+        if (SearchWire.isRouteRequest(msg.what)) {
             routeQueries.enqueue(client, new Request(reply, request, "", msg.getData(), msg.what));
             return true;
         }
@@ -150,7 +151,7 @@ public final class SearchService extends Service {
         private void cancelActive() {
             active.cancelled = true;
             // Route planning waits on separate network workers. Wake the coordinator immediately.
-            if (active.kind == SearchWire.PLAN_ROUTE && runner != null) runner.interrupt();
+            if (SearchWire.isRouteRequest(active.kind) && runner != null) runner.interrupt();
         }
 
         synchronized void enqueue(IBinder client, Request request) {
@@ -205,7 +206,7 @@ public final class SearchService extends Service {
         int request = job.id;
         String query = job.query;
         Bundle input = job.input;
-        if (job.kind == SearchWire.PLAN_ROUTE) {
+        if (SearchWire.isRouteRequest(job.kind)) {
             planRoute(job);
             return;
         }
@@ -334,7 +335,8 @@ public final class SearchService extends Service {
                     if (job.stopped()) return;
                     Bundle row = placeRow(place);
                     if (scope == SearchClient.Scope.NEARBY) row.putDouble(SearchWire.DISTANCE, place.distanceMeters);
-                    SearchWire.putPlaceId(row, place.provider, wantAliases && !needStore ? "" : place.id, store);
+                    SearchWire.putPlaceId(row, place.provider, wantAliases && !needStore ? "" : place.id,
+                            place.name, store);
                     rows.add(row);
                 }
             }
@@ -361,7 +363,9 @@ public final class SearchService extends Service {
         SearchSettings settings = new SearchSettings(this);
         try {
             double[] endpoints = job.input.getDoubleArray(SearchWire.ROUTE_ENDPOINTS);
-            if (endpoints == null || endpoints.length != 4 || !settings.routesEnabled()) {
+            boolean navigation = job.kind != SearchWire.PLAN_ROUTE;
+            if (endpoints == null || endpoints.length != 4
+                    || !(navigation ? settings.navigationEnabled() : settings.routesEnabled())) {
                 send(job.reply, job.id, SearchWire.ERROR, new Bundle());
                 return;
             }
@@ -378,6 +382,11 @@ public final class SearchService extends Service {
             Coordinates origin = Coordinates.wgs84(endpoints[0], endpoints[1]);
             Coordinates destination = Coordinates.wgs84(endpoints[2], endpoints[3]);
             Provider provider = settings.defaultProvider();
+            Provider required = SearchWire.rerouteProvider(job.kind);
+            if (required != null && (provider != required || modes.size() != 1 || modes.get(0) != RoutePlan.Mode.DRIVING)) {
+                send(job.reply, job.id, SearchWire.ERROR, new Bundle());
+                return;
+            }
             SearchSettings.Profile profile = settings.load(provider);
             if (profile == null || profile.key.isEmpty()) {
                 send(job.reply, job.id, SearchWire.ERROR, new Bundle());
@@ -387,7 +396,8 @@ public final class SearchService extends Service {
             BooleanSupplier allowed = () -> {
                 if (job.stopped() || settingsVersion.get() != job.settingsAtSubmit
                         || SystemClock.elapsedRealtime() - job.createdAt >= SearchWire.ROUTE_TIMEOUT_MS
-                        || !settings.routesEnabled() || settings.defaultProvider() != provider) return false;
+                        || !(navigation ? settings.navigationEnabled() : settings.routesEnabled())
+                        || settings.defaultProvider() != provider) return false;
                 try {
                     SearchSettings.Profile current = settings.load(provider);
                     return current != null && profile.key.equals(current.key)
@@ -398,7 +408,7 @@ public final class SearchService extends Service {
             };
             long remaining = SearchWire.ROUTE_TIMEOUT_MS - (SystemClock.elapsedRealtime() - job.createdAt);
             List<RoutePlan> routes = RouteBatch.query(routeWorkers, modes, remaining,
-                    mode -> planMode(provider, mode, origin, destination, profile, allowed));
+                    mode -> planMode(provider, mode, origin, destination, profile, allowed, job.kind));
             if (job.stopped()) return;
             if (!allowed.getAsBoolean()) {
                 send(job.reply, job.id, SearchWire.ERROR, new Bundle());
@@ -421,7 +431,7 @@ public final class SearchService extends Service {
 
     private List<RoutePlan> planMode(Provider provider, RoutePlan.Mode mode, Coordinates origin,
                                      Coordinates destination, SearchSettings.Profile profile,
-                                     BooleanSupplier allowed) throws IOException {
+                                     BooleanSupplier allowed, int kind) throws IOException {
         MetroColorCatalog catalog = mode == RoutePlan.Mode.TRANSIT ? TransitLineColors.catalog(this) : null;
         boolean debug = Log.isLoggable(ROUTE_TAG, Log.DEBUG);
         String source = " provider=" + provider + " mode=" + mode;
@@ -430,7 +440,15 @@ public final class SearchService extends Service {
                     + " accepted=" + accepted + " code=" + statusCode);
         } : null, step -> catalog == null ? -1 : catalog.rgb(provider, step));
         try {
-            List<RoutePlan> plans = planner.plan(provider, mode, origin, destination, profile.key, profile.signingKey, allowed);
+            List<RoutePlan> plans = switch (kind) {
+                case SearchWire.REROUTE_AMAP_DRIVING, SearchWire.REROUTE_BAIDU_DRIVING ->
+                        planner.rerouteDrive(provider, origin, destination, profile.key, profile.signingKey, allowed);
+                case SearchWire.PLAN_NAVIGATION ->
+                        planner.planNavigation(provider, mode, origin, destination, profile.key, profile.signingKey, allowed);
+                case SearchWire.PLAN_ROUTE ->
+                        planner.plan(provider, mode, origin, destination, profile.key, profile.signingKey, allowed);
+                default -> throw new IllegalArgumentException("Unknown route request");
+            };
             if (debug) Log.d(ROUTE_TAG, "provider-mode-result" + source + " count=" + plans.size());
             return plans;
         } catch (IOException | RuntimeException failure) {
@@ -460,6 +478,12 @@ public final class SearchService extends Service {
             Bundle row = placeRow(place);
             row.putString(SearchWire.ID, ref.poiId);
             SearchWire.putAlias(row, alias);
+            try (PlaceAliasStore store = new PlaceAliasStore(this)) {
+                store.rememberDisplayName(alias, place.name);
+            } catch (SQLiteException unavailable) {
+                // A verified detail response is still usable if the cached name cannot be updated.
+                Log.w("MapsBridgeQuery", "Could not refresh the local place name");
+            }
             if (!job.stopped()) send(job.reply, job.id, SearchWire.PLACE_DETAILS, row);
         } catch (IOException unavailable) {
             if (!job.stopped()) send(job.reply, job.id, SearchWire.ERROR, new Bundle());
@@ -471,7 +495,7 @@ public final class SearchService extends Service {
         Coordinates geographic = place.coordinates.toWgs84();
         row.putDouble(SearchWire.LATITUDE, geographic.latitude);
         row.putDouble(SearchWire.LONGITUDE, geographic.longitude);
-        row.putString(SearchWire.NAME, limit(place.name, 256));
+        row.putString(SearchWire.NAME, limit(place.name, SearchWire.MAX_NAME_CHARS));
         row.putString(SearchWire.ADDRESS, limit(place.address, 512));
         return row;
     }

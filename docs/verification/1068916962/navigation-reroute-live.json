@@ -1,0 +1,93 @@
+{
+  "hostVersionCode": 1068916962,
+  "baselineModuleVersion": "0.9.0",
+  "initialPublicDrive": {
+    "origin": "Canton Tower",
+    "destination": "Tianhe Sports Center",
+    "selectedAlternativeDisplayedKm": 7.8,
+    "fakeLocationGpx": "calibrated public trace in ordinary route simulation mode",
+    "designedDivergenceApproxMetersFromOrigin": 2132,
+    "firstRerouteAtDesignedDivergenceVerified": false
+  },
+  "firstTrial": {
+    "installedSha256": "e643295c9f1238b35c977b8cfe0490db154e159ea8f0ea5ae7820f8140a787cf",
+    "initialProviderSelectedAndAdopted": true,
+    "ownedRerouteJobObserved": true,
+    "onlineEnvelopeObserved": true,
+    "providerRerouteResponseObserved": false,
+    "subsequentCurrentMatchedProviderCandidate": false,
+    "foregroundCondition": "Fake Location was brought forward around playback resume. The cause of this first trial missing transport delivery was not determined."
+  },
+  "foregroundTrial": {
+    "installedSha256": "9906bab2282a16dc09335e5af68420db3c30ea93005f6d83fead2c88d150653a",
+    "foregroundActivity": "com.google.android.maps.MapsActivity",
+    "resumedSimulationBeforePressingStart": true,
+    "firstAdoptedIdAndGeometryMatchedSelected": true,
+    "nativeStepsObservedBeforeFirstReroute": [
+      1,
+      2,
+      3
+    ],
+    "ownedRerouteEvents": 6,
+    "ownedJobs": 6,
+    "onlineEnvelopes": 6,
+    "exactRequestTickets": 6,
+    "amapDrivingRequests": 6,
+    "deliveredHostFutureResponses": 6,
+    "adoptionsMatchingNewTripIdAndCompleteShape": 6,
+    "requestToCurrentAdoptionMilliseconds": [
+      593,
+      582,
+      740,
+      701,
+      879,
+      798
+    ],
+    "providerTransportRestores": 0,
+    "thirdAcceptedRerouteProgress": {
+      "orderedNativeSteps": [
+        0,
+        1
+      ],
+      "sameCurrentlyAdoptedTripAndGeometryVerified": true
+    },
+    "offlineBranchModified": false
+  },
+  "limitations": "This trial observes native rerouting and subsequent adoption while Maps is foreground. It does not identify why Maps generated each reroute or establish production availability.",
+  "verifiedHostCallSites": {
+    "hostVersionCode": 1068916962,
+    "method": "Static examination of direct calls to bmkr.G in the installed Maps APK.",
+    "bmag.call": "NavigationInternal.onLocationChanged obtains bmkf.l's decision after processing the location. Candidate retention also uses bmdh.b from the native response, independently of bmdm.q (isOnRoute).",
+    "bmkq.b": "A parsed TRIP_UPDATE response can request REROUTE when its requery status is REQUERY_FAILED (cjub field 1 = 2), absent or unrecognized. A failed transport result exits earlier. The callback does not establish why the server failed to requery the route.",
+    "bmkv.a": "The OptionsChangeRequestedEvent branch uses the new route options. A separate event in the same method can also request a new route.",
+    "blnp.run": "The bmkn receiver registered for Android LOCALE_CHANGED schedules this reroute using the latest location."
+  },
+  "finalBuildShortRetest": {
+    "installedSha256": "8549828e091fe9bb516a53d44c4895352b9d8b07cbb1eb7c19b1da5c7f6b5266",
+    "strictRerouteStrategy19Field1Checked": true,
+    "originalNavigationServiceVisible": true,
+    "initialTripIdAndShapeMatchedSelected": true,
+    "firstNativeOnlineRequestToAmapResultDeliveredMs": 795,
+    "firstNativeOnlineRequestToCurrentIdAndShapeMatchMs": 804,
+    "firstReplacementStepsInOrderBeforeNextRecalculation": [
+      0,
+      1,
+      2
+    ],
+    "foregroundUIStayedInMapsThroughoutReroute": true,
+    "confirmedCurrentIdAndGeometryMatchesBeforeExit": 7,
+    "note": "Further requests can overlap with the user exiting navigation. The first complete sequence above was captured in a running guidance session."
+  },
+  "restoration": {
+    "installedApkSha256": "dd172bb665a77927c2dd49f601ce2431f0e42f445668f98b2769caf1d8a57761",
+    "defaultRouteProvider": "AMAP",
+    "providerRoutesEnabled": true,
+    "navigationServiceStopped": true,
+    "fakeSimulationAndResidentServiceStopped": true,
+    "originalSpeedRestoredMetersPerSecond": 3,
+    "savedTestRoutesRemaining": 0,
+    "temporaryGpxRemoved": true,
+    "debugPropertiesRestored": true,
+    "editorDraft": "The simulator retains the stopped public route as its last edited draft, separately from the empty saved list."
+  }
+}

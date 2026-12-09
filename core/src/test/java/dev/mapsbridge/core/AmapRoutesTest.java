@@ -19,6 +19,7 @@ public final class AmapRoutesTest {
             roadRoutes(mode);
         }
         drivingTurns();
+        drivingArrival();
         transit();
         lineAppearance();
         transferPointNotes();
@@ -87,6 +88,35 @@ public final class AmapRoutesTest {
     private static String city(String cityCode, String adcode) {
         return "{\"status\":\"1\",\"regeocode\":{\"addressComponent\":{\"citycode\":\"" + cityCode
                 + "\",\"adcode\":\"" + adcode + "\"}}}";
+    }
+
+    private static void drivingArrival() throws Exception {
+        String marked = """
+                {"polyline":"116.4,39.9;116.401,39.9","navi":{"action":"","assistant_action":"到达目的地"}}""";
+        String plain = """
+                {"polyline":"116.401,39.9;116.402,39.9","instruction":"到达目的地"}""";
+        String marker = """
+                {"step_distance":"0","navi":{"assistant_action":"到达目的地"}}""";
+        String locatedMarker = """
+                {"step_distance":"0","polyline":"116.402,39.9","navi":{"assistant_action":"到达目的地"}}""";
+        RoutePlan.Mode drive = RoutePlan.Mode.DRIVING;
+        check(roadPlan(drive, plain, marked).arrivalConfirmed, "terminal movement explicitly confirms arrival");
+        check(!roadPlan(drive, marked, plain).arrivalConfirmed, "earlier marker and natural language are insufficient");
+        check(!roadPlan(drive, marked.replace("assistant_action", "other")).arrivalConfirmed, "missing arrival field");
+        check(!roadPlan(drive, marked.replace("到达目的地", "到达途经地")).arrivalConfirmed, "a via point is not a destination");
+        check(!roadPlan(RoutePlan.Mode.WALKING, marked).arrivalConfirmed, "driving confirmation only");
+        check(roadPlan(drive, plain, marker).arrivalConfirmed, "explicit final zero-length marker without shape");
+        RoutePlan located = roadPlan(drive, plain, locatedMarker);
+        check(located.arrivalConfirmed && located.steps.size() == 1, "zero-length marker at the last vertex");
+        check(!roadPlan(drive, plain, locatedMarker.replace("116.402", "116.42")).arrivalConfirmed,
+                "marker at a different location cannot confirm arrival");
+        check(!roadPlan(drive, plain, marker, plain).arrivalConfirmed, "a marker before more movement is not final");
+    }
+
+    private static RoutePlan roadPlan(RoutePlan.Mode mode, String... steps) throws Exception {
+        String body = "{\"status\":\"1\",\"route\":{\"paths\":[{\"distance\":300,\"cost\":{\"duration\":80},\"steps\":["
+                + String.join(",", steps) + "]}]}}";
+        return new RoutePlanner(url -> body).plan(Provider.AMAP, mode, ORIGIN, DESTINATION, "fixture", null).get(0);
     }
 
     private static void transit() throws Exception {
@@ -254,14 +284,39 @@ public final class AmapRoutesTest {
                   {"steps":[{"polyline":{"polyline":"116,39;116,39"}}],"distance":"4","cost":{"duration":3}}]}}
                 """;
         checkDiagnostic(malformed, true, new Event(RoutePlanner.Stage.INVALID_ALTERNATIVES, 1, 0, 10000));
+        String driveShapes = """
+                {"status":"1","infocode":"10000","route":{"paths":[
+                  {"steps":[{"step_distance":12}]},
+                  {"steps":[{"step_distance":8,"polyline":"private-response-value"}]},
+                  {"steps":[{"step_distance":4,"polyline":"116,39;116,39"}]}]}}
+                """;
+        checkDiagnostic(driveShapes, RoutePlan.Mode.DRIVING, true,
+                new Event(RoutePlanner.Stage.MISSING_DRIVING_POLYLINE, 3, 0, 10000),
+                new Event(RoutePlanner.Stage.INVALID_DRIVING_POLYLINE, 3, 0, 10000),
+                new Event(RoutePlanner.Stage.SINGLE_POINT_DRIVING_STEP, 3, 0, 10000),
+                new Event(RoutePlanner.Stage.INVALID_ALTERNATIVES, 3, 0, 10000));
+        String goodSteps = "{\"steps\":[{\"step_distance\":10,\"polyline\":\"116,39;116.0001,39.0001\"}]";
+        String driveFields = "{\"status\":\"1\",\"infocode\":\"10000\",\"route\":{\"paths\":["
+                + "{\"private-response-value\":0}," + goodSteps + "}," + goodSteps + ",\"distance\":10},"
+                + "{\"steps\":[],\"distance\":0,\"cost\":{\"duration\":0}}]}}";
+        checkDiagnostic(driveFields, RoutePlan.Mode.DRIVING, true,
+                new Event(RoutePlanner.Stage.INVALID_DRIVING_STEPS, 4, 0, 10000),
+                new Event(RoutePlanner.Stage.INVALID_DRIVING_DISTANCE, 4, 0, 10000),
+                new Event(RoutePlanner.Stage.INVALID_DRIVING_DURATION, 4, 0, 10000),
+                new Event(RoutePlanner.Stage.INVALID_DRIVING_PLAN, 4, 0, 10000),
+                new Event(RoutePlanner.Stage.INVALID_ALTERNATIVES, 4, 0, 10000));
     }
 
     private static void checkDiagnostic(String body, boolean fails, Event... expected) throws Exception {
+        checkDiagnostic(body, RoutePlan.Mode.WALKING, fails, expected);
+    }
+
+    private static void checkDiagnostic(String body, RoutePlan.Mode mode, boolean fails, Event... expected) throws Exception {
         List<Event> actual = new ArrayList<>();
         RoutePlanner planner = new RoutePlanner(url -> body, (stage, candidates, accepted, code) ->
                 actual.add(new Event(stage, candidates, accepted, code)));
         try {
-            planner.plan(Provider.AMAP, RoutePlan.Mode.WALKING, ORIGIN, DESTINATION, "fixture", null);
+            planner.plan(Provider.AMAP, mode, ORIGIN, DESTINATION, "fixture", null);
             check(!fails, "expected provider failure");
         } catch (SearchException failure) {
             check(fails, "expected usable route response");

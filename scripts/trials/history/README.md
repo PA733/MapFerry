@@ -4,9 +4,9 @@
 
 ## 模块侧映射
 
-Maps 按低 64 位为带有效 ID 的地点历史生成去重键。模块在自己的免备份目录使用 `place-aliases.db` 保存安装级高位、唯一低位、供应商及完整 POI ID。v2 的高位以三个十六进制 `F` 开头，余下 52 位在首次建库时随机生成。低位从 `0xffffffffffffffff` 开始递减。第一次分配和更新下一个编号在同一个事务内提交，重复申请同一来源和 POI 返回原值。数据库和 IPC 都保留全部位模式，零低位表示可用编号已经耗尽。首次打开 v1 测试库会在一个事务中重建两张别名表，旧测试映射作废。表里没有查询词、地点名称、坐标或凭据。[存储实现](../../../app/src/main/java/cn/mapsbridge/ipc/PlaceAliasStore.java)
+Maps 按低 64 位为带有效 ID 的地点历史生成去重键。模块在自己的免备份目录使用 `place-aliases.db` 保存安装级高位、唯一低位、供应商及完整 POI ID。自 v2 起，高位以三个十六进制 `F` 开头，余下 52 位在首次建库时随机生成。低位从 `0xffffffffffffffff` 开始递减。第一次分配和更新下一个编号在同一个事务中提交，重复申请同一来源和 POI 返回原值。数据库和 IPC 都保留全部位模式，零低位表示可用编号已经耗尽。首次打开 v1 测试库会在一个事务中重建两张别名表，旧测试映射作废。[存储实现](../../../app/src/main/java/cn/mapsbridge/ipc/PlaceAliasStore.java)
 
-正式检索显式调用 `SearchClient.searchWithAliases` 后，具有完整供应商 ID 的结果可带上 `Result.alias`。`SearchClient.resolveAlias` 按完整两段 ID 查询本机归属。`fetchAliasDetails` 在同一笔 IPC 中查归属、从原供应商取详情并校验返回的 POI ID。普通构建仍交付坐标引用。清除模块数据或换设备会失去本机映射。
+显式调用 `SearchClient.searchWithAliases` 后，具有完整供应商 ID 的搜索结果可带上 `Result.alias`。v3 在这条别名记录中保存供应商返回的完整地点名称，长度上限与搜索结果一致。`SearchClient.resolveAlias` 按完整两段 ID 在本机读取归属及已知名称。v2 数据库升级后保留全部绑定和下次分配编号。原记录的名称为空，直到下次收到同一 POI 带别名的搜索结果或核验过的供应商详情。`fetchAliasDetails` 按原供应商取详情并校验返回的 POI ID。普通构建的搜索结果继续使用坐标引用。清除模块数据或换设备会失去本机映射。
 
 ## 26.49 普通地点详情试验包
 

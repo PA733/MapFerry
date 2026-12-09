@@ -29,12 +29,15 @@ def main():
         compile_java = ["javac", "--release", "17", "-encoding", "UTF-8", "-d", directory]
         subprocess.run([*compile_java, "-cp", cp, "-sourcepath", src, mocks / "RouteTransportFixture.java",
                         mocks / "PlacePreviewFixture.java", mocks / "DrivePreviewFixture.java",
+                        mocks / "DriveArrivalGuardFixture.java",
+                        mocks / "RerouteOwnerFixture.java", HERE / "NavigationTrialArea.java",
                         HERE / "RouteRequestFixture.java"], check=True)
         # android.jar supplies signatures only. Give the host JVM runnable Android doubles.
         subprocess.run([*compile_java, "-cp", platform, mocks / "Log.java", mocks / "Looper.java",
                         mocks / "Measure.java", mocks / "MeasureFormat.java",
                         HERE.parent / "history/transport/Handler.java"], check=True)
-        for fixture in ("RouteRequestFixture", "RouteTransportFixture", "PlacePreviewFixture", "DrivePreviewFixture"):
+        for fixture in ("RouteRequestFixture", "RouteTransportFixture", "PlacePreviewFixture", "DrivePreviewFixture",
+                        "RerouteOwnerFixture", "DriveArrivalGuardFixture"):
             subprocess.run(["java", "-cp", os.pathsep.join((directory, cp)),
                             "cn.mapsbridge.hook." + fixture], check=True, timeout=30)
 

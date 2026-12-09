@@ -1,0 +1,47 @@
+{
+  "mapsVersionCode": 1068916962,
+  "device": "Pixel 11 Pro XL",
+  "replay": "Isolated ART process with the installed Maps ARM64 routing library",
+  "source": "Baidu standard driving navigation API /api_navigate/v1/route_plan",
+  "input": "Three real API responses for fixed public landmarks in Guangzhou, including an off-route origin to the same destination",
+  "path": ["RoutePlanner.planNavigation", "RoutePayload v6 Parcel round-trip", "NativeRouteResponse", "Maps trip and guidance decoder", "native GPS replay"],
+  "sampleGroups": [
+    {"purpose": "initial drive", "metersInProviderOrder": [6559,6851,7368], "roadSteps": [12,14,13], "shapeVertices": [167,162,188], "allStepsFollowed": [true,true,true]},
+    {"purpose": "off-route drive to same destination", "metersInProviderOrder": [7500,6884,6913], "roadSteps": [11,11,12], "shapeVertices": [178,174,194], "allStepsFollowed": [true,true,true]},
+    {"purpose": "short drive", "metersInProviderOrder": [2108,3219,2495], "roadSteps": [7,7,7], "shapeVertices": [66,104,81], "allStepsFollowed": [true,true,false]}
+  ],
+  "eligiblePlans": {
+    "count": 8,
+    "selectedRouteGeometry": "All vertices in the selected provider geometry matched the host geometry in order",
+    "cues": "Host ACT at each maneuver retained the Baidu entering instruction, including side-neutral maneuvers. Host seconds matched source time for the preceding road.",
+    "completion": "Six campus-destination alternatives reached native completion on the final road with 94 m remaining and 176 m to the requested POI. Two shorter alternatives reached completion with 97 m remaining and 98 m to the requested point.",
+    "reroute": "The host bmmj.a reader and bmmc.j eligibility predicate accepted the 7500 m candidate. Its issued trip ID, native shape, instructions, step order and final completion were checked."
+  },
+  "prematureCompletionControl": {
+    "sample": "short drive, third provider alternative",
+    "unprotectedResult": "Premature native completion after host steps 0,1,2,3,7; later turns did not play",
+    "remainingMetersAtFirstCompletion": 1555,
+    "metersToRoadEndpoint": 95,
+    "metersToRequestedPoint": 92,
+    "geometry": "The route approached the driving endpoint early on two separate roads, then turned away and returned to the destination. One early road crosses the final approach in plan view.",
+    "afterEligibilityCheck": "The same third alternative remains a TURN_BY_TURN_STEPS model with Q=false. It is available for route preview. This alternative did not pass live guidance.",
+    "arrivalThreshold": "Fine sampling of the two real routes placed their common native threshold between 99.9805 and 100.0213 m from the driving endpoint. Experiments with speeds of 1 to 40 m/s and trusted fixes reporting horizontal accuracy of 1 to 100 m produced the same crossing samples.",
+    "silentViaControls": "Preserving both endpoints, all 81 vertices, all road instructions and adding 0, 1, 2 or 6 native non-stop viapoints left the 1555 m premature completion unchanged.",
+    "geometryControls": "Additional independent native drives reproduced the early completion on a parallel approach, a route starting near the destination, a compact four-turn loop and a loop entirely within one long ramp step. Nearby roads 101 to 125 m from the endpoint allowed orderly completion. An ordinary Google control turned near the goal after first entering the area with about 160 m of driving left.",
+    "shortControls": "Native completion occurred with 172 m of a 180 m loop or 167 m of a 175 m loop still to drive when the start was only 40 m or 25 m from the end. A 213 m drive with ordinary terminal bends and a 176 m approach with a 3 m fluctuation completed in the final approach.",
+    "eligibility": "At the first passage within 100 m of the driving endpoint, allow the remaining driving distance to exceed the direct distance from there by at most 100 m. The ordinary allowance from outside the area is 200 m. For a drive beginning inside the area it uses the shorter starting gap. The proximity radius is measured; the extra driving allowance is an adapter choice based on the controls. Each alternative has a separate source-bound preview or navigation ID."
+  },
+  "foregroundPreviewOnlyAlternative": {
+    "device": "Pixel 11 Pro XL, Maps 26.49",
+    "selected": "The third 2495 m Baidu option displayed as 2.5 km between the same fixed Guangzhou endpoints",
+    "oldBuildSha256Prefix": "0a86a918",
+    "oldOverview": {"Start": 1, "Preview": 0},
+    "regularBuildSha256Prefix": "25b69075",
+    "regularOverview": {"Start": 0, "Preview": 1},
+    "firstPreviewInstruction": "从起点向正西方向出发,行驶130米,右转进入艺苑路",
+    "nextPreviewInstruction": "沿艺苑路行驶190米,左转进入阅江西路",
+    "previousRestoredFirstInstruction": true,
+    "exitingPreviewRetainedSelectedKm": 2.5
+  },
+  "scope": "Native guidance replay and reroute reading used an isolated process. The 2.5 km selection, displayed controls and step preview were checked in the foreground on the two indicated builds."
+}

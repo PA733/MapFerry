@@ -9,11 +9,16 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.ToIntFunction;
 
-/** Synchronous point-to-point route previews, using the selected provider's mainland services. */
+/** Synchronous mainland route planning for the selected provider. */
 public final class RoutePlanner {
     private static final int MAX_ROUTE_BYTES = 2 * 1024 * 1024;
+    private enum Purpose { PREVIEW, NAVIGATION, REROUTE }
     /** Only finite categories and counts can cross this diagnostic boundary. */
-    public enum Stage { COMPLETE, INVALID_ALTERNATIVES, STATUS }
+    public enum Stage {
+        COMPLETE, INVALID_ALTERNATIVES, STATUS, INVALID_DRIVING_STEPS,
+        MISSING_DRIVING_POLYLINE, INVALID_DRIVING_POLYLINE, SINGLE_POINT_DRIVING_STEP,
+        INVALID_DRIVING_DISTANCE, INVALID_DRIVING_DURATION, INVALID_DRIVING_PLAN
+    }
 
     @FunctionalInterface
     public interface Diagnostics {
@@ -59,6 +64,25 @@ public final class RoutePlanner {
     public List<RoutePlan> plan(Provider provider, RoutePlan.Mode mode, Coordinates origin,
                                 Coordinates destination, String key, String signingKey,
                                 BooleanSupplier mayRequest) throws IOException {
+        return plan(provider, mode, origin, destination, key, signingKey, mayRequest, Purpose.PREVIEW);
+    }
+
+    /** Navigation-authorized planning can request Baidu's driving instructions for every alternative. */
+    public List<RoutePlan> planNavigation(Provider provider, RoutePlan.Mode mode, Coordinates origin,
+                                          Coordinates destination, String key, String signingKey,
+                                          BooleanSupplier mayRequest) throws IOException {
+        return plan(provider, mode, origin, destination, key, signingKey, mayRequest, Purpose.NAVIGATION);
+    }
+
+    /** An active drive requires a replacement with guidance. A preview cannot replace the current trip. */
+    public List<RoutePlan> rerouteDrive(Provider provider, Coordinates origin, Coordinates destination,
+                                        String key, String signingKey, BooleanSupplier mayRequest) throws IOException {
+        return plan(provider, RoutePlan.Mode.DRIVING, origin, destination, key, signingKey, mayRequest, Purpose.REROUTE);
+    }
+
+    private List<RoutePlan> plan(Provider provider, RoutePlan.Mode mode, Coordinates origin,
+                                 Coordinates destination, String key, String signingKey,
+                                 BooleanSupplier mayRequest, Purpose purpose) throws IOException {
         if ((provider != Provider.AMAP && provider != Provider.BAIDU) || mode == null) {
             throw new IllegalArgumentException("请选择路线来源和出行方式。");
         }
@@ -67,7 +91,7 @@ public final class RoutePlanner {
         }
         if (key == null || key.trim().isEmpty()) throw new IllegalArgumentException("请填写路线来源的密钥。");
 
-        // A transit query can perform multiple HTTP calls. Check the same submission before each.
+        // Recheck the submission for each provider call, including transit lookups and fallback.
         PlaceSearch client = new PlaceSearch(url -> {
             if (Thread.currentThread().isInterrupted() || !mayRequest.getAsBoolean()) {
                 throw new SearchException("路线查询已取消。");
@@ -78,6 +102,17 @@ public final class RoutePlanner {
         Coordinates end = destination.toGcj02();
         try {
             if (provider == Provider.AMAP) return AmapRoutes.plan(client, mode, start, end, key.trim(), diagnostics, knownMetroColor);
+            if (purpose != Purpose.PREVIEW && mode == RoutePlan.Mode.DRIVING) {
+                try {
+                    List<RoutePlan> plans = BaiduRoutes.navigation(client, origin.toWgs84(), destination.toWgs84(),
+                            key.trim(), signingKey);
+                    if (!plans.isEmpty() || purpose == Purpose.REROUTE) return plans;
+                } catch (IOException | JSONException | IllegalArgumentException unavailable) {
+                    if (purpose == Purpose.REROUTE) throw unavailable;
+                }
+                // A first lookup can still display Direction v2 steps when guidance is empty or unavailable.
+                // The transport rechecks permission/cancellation before this same-source fallback.
+            }
             return BaiduRoutes.plan(client, mode, start, end, key.trim(), signingKey);
         } catch (JSONException | IllegalArgumentException malformed) {
             throw new SearchException("无法读取地图服务返回的路线。");

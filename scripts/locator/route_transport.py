@@ -7,7 +7,7 @@ import argparse
 import json
 from pathlib import Path
 
-from relations import Index, descriptor, insns, refs, sig, unique
+from relations import Index, descriptor, insns, overwrites, refs, sig, unique
 from resources import resource_names
 
 MESSAGE = "Lcom/google/protobuf/MessageLite;"
@@ -94,7 +94,70 @@ def drive_preview_bindings(index, apk):
             "mapDispatch": descriptor(dispatch), "openStepMap": descriptor(sig(opener)), "stepMapScreen": screen}
 
 
-def locate(apk, include_place_card=False, include_drive_preview=False):
+def reroute_bindings(index, request, response, network, send):
+    check = unique(index.anchor("string", "expected to have a location and route for reroute requests."),
+                   "navigation reroute validation")
+    # Both branches own the same request and prepare the same envelope. One calls
+    # the offline API directly; the other unwraps the envelope for GmmNetwork.
+    controller = index.classes[check.owner]
+    offline = unique((m for m in index.anchor("string", "getDirections")
+                      if m.params[:1] == (request,) and len(m.params) == 4 and response in refs(m, "type")),
+                     "local directions service")
+    offline_apis = index.classes[offline.owner].interfaces
+    local_dispatch = unique((m for m in controller.methods for call in refs(m, "call")
+                             if call[0] in offline_apis and call[1:] == sig(offline)[1:]), "local reroute branch")
+    envelope_factory = unique((call for call in refs(local_dispatch, "call")
+                               if request in call[2] and call[3] != offline.returns), "directions envelope builder")
+    online = unique((m for m in controller.methods
+                     if m != local_dispatch and envelope_factory in refs(m, "call")), "online reroute branch")
+    dispatch = unique((call for call in refs(online, "call")
+                       if call[2:] == ((envelope_factory[3],), offline.returns)), "online directions dispatch")
+    network_apis = index.classes[network].interfaces
+    bridge = unique((call for call in refs(index.methods[dispatch], "call")
+                     if call in index.methods and call[0] in index.classes
+                     and request in refs(index.methods[call], "type") and
+                     any(target[0] in network_apis and target[2][:1] == (MESSAGE,)
+                         for target in refs(index.methods[call], "call"))), "typed online directions bridge")
+    network_api = unique((target for target in refs(index.methods[bridge], "call")
+                          if target[0] in network_apis and target[2][:1] == (MESSAGE,)), "online network interface")
+    network_method = index.methods[(network, *network_api[1:])]
+    # GmmNetwork constructs a continuation via a supplier. Check that this
+    # path actually constructs the same continuation used by the preview hook.
+    reachable = {sig(network_method)}
+    pending = list(reachable)
+    while pending:
+        for call in refs(index.methods[pending.pop()], "call"):
+            if call[0] == network and call in index.methods and call not in reachable:
+                reachable.add(call)
+                pending.append(call)
+    prepare = unique((m for m in index.anchor("string", "GmmNetwork.prepareRpc")
+                      if sig(m) in reachable), "network prepare")
+    unique((owner for owner in refs(prepare, "type") if owner in index.classes and
+            any(send[0] in refs(m, "type") for m in index.classes[owner].methods)), "online send supplier")
+    request_field = unique((f for f in refs(online, "field") if f[0] == check.owner and f[2] == request
+                            and f in refs(local_dispatch, "field")), "reroute request field")
+    callbacks = {}
+    for label, branch in (("online", online), ("offline", local_dispatch)):
+        rejected = index.anchor("string", f"Rejecting non-navigable {label} directions response for requestType=%s.")
+        callback = unique((m for m in rejected if m.owner in refs(branch, "type")),
+                          f"{label} navigation candidate callback")
+        rows = list(insns(branch))
+        ctor = unique((i for i, row in enumerate(rows) if row[2] == "call"
+                       and row[3][:2] == (callback.owner, "<init>") and row[3][2][-1:] == ("I",)),
+                      f"{label} candidate callback constructor")
+        register = rows[ctor][4][-1]
+        writer = next((row for row in reversed(rows[:ctor]) if overwrites(row, register)), None)
+        if not writer or writer[2] != "const":
+            raise ValueError(f"unrecognized {label} callback discriminator")
+        callbacks[label] = {"method": descriptor(sig(callback)), "constructorArm": writer[3]}
+    return {"validation": descriptor(sig(check)), "requestField": descriptor(request_field),
+            "onlineBranch": descriptor(sig(online)), "onlineDispatch": descriptor(dispatch),
+            "onlineBridge": descriptor(bridge), "network": descriptor(sig(network_method)),
+            "continuation": descriptor(send), "localBranch": descriptor(sig(local_dispatch)),
+            "localService": descriptor(sig(offline)), "candidateCallbacks": callbacks}
+
+
+def locate(apk, include_place_card=False, include_drive_preview=False, include_reroute=False):
     index = Index([apk])
 
     # The telemetry registry pairs each message class name with its RPC name.
@@ -150,6 +213,8 @@ def locate(apk, include_place_card=False, include_drive_preview=False):
         report["placeCard"] = place_card_bindings(index)
     if include_drive_preview:
         report["drivePreview"] = drive_preview_bindings(index, apk)
+    if include_reroute:
+        report["reroute"] = reroute_bindings(index, request, response, network, method)
     return report
 
 
@@ -158,5 +223,6 @@ if __name__ == "__main__":
     parser.add_argument("apk", type=Path)
     parser.add_argument("--place-card", action="store_true", help="also locate the explicit click and prefetch check")
     parser.add_argument("--drive-preview", action="store_true", help="also locate the Preview button and native step map")
+    parser.add_argument("--reroute", action="store_true", help="also trace online and local navigation rerouting")
     args = parser.parse_args()
-    print(json.dumps(locate(args.apk, args.place_card, args.drive_preview), indent=2))
+    print(json.dumps(locate(args.apk, args.place_card, args.drive_preview, args.reroute), indent=2))

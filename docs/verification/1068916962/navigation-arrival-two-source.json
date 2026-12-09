@@ -1,0 +1,218 @@
+{
+  "hostVersion": "26.49",
+  "hostVersionCode": 1068916962,
+  "device": "Pixel 11 Pro XL, Android 17",
+  "mockInput": "Fake Location route simulation. Public routes in WGS84 with per-point inverse calibration for the observed Guangzhou host location offset. Route-specific geometry at 8 m/s; repeated fresh fixes within about 1.7 m of the endpoint. First positive sample distances depend on sampling cadence.",
+  "route": {
+    "originWgs84": [
+      23.1085,
+      113.319
+    ],
+    "destinationWgs84": [
+      23.10827,
+      113.31087
+    ],
+    "area": "Guangzhou, public roadside endpoint near Canton Tower"
+  },
+  "googleControl": {
+    "diagnosticApkSha256": "75187cd586646a4e876eb481d5186d2dce76369f86f8428e78dd648d0ffc6257",
+    "routeReplacementEnabled": false,
+    "moduleLoadedForObservation": true,
+    "nativeStart": true,
+    "vertices": 15,
+    "measuredLineMeters": 862.8,
+    "lineEndToRequestedMetersRounded": 0,
+    "automaticNativeArrivalSheet": true,
+    "observedLabels": [
+      "Arriving at",
+      "Restart",
+      "Save parking",
+      "How was this trip?"
+    ],
+    "firstPositiveSampleMetersToMockTrackEnd": 59,
+    "closestPositiveSampleMetersToMockTrackEnd": 0,
+    "freshFusedFixAtEndpoint": true,
+    "foregroundNavigationServiceOnArrivalSheet": true,
+    "doneVisible": false
+  },
+  "amap": {
+    "diagnosticApkSha256": "730ee1c011a7654973a3fdeee2a865f57c0183a73e0206941c9739c9755d28c6",
+    "nativeStart": true,
+    "selectedPlanMeters": 1733,
+    "selectedVertices": 49,
+    "lineEndToRequestedMeters": 5.3,
+    "initialGuidanceMatch": {
+      "selectedTripId": true,
+      "allSelectedShapeVertices": true
+    },
+    "successfulNativeOnlineReplacementsWithMatchedIdAndShape": 9,
+    "automaticNativeArrivalSheet": true,
+    "observedLabels": [
+      "Arriving at",
+      "Restart",
+      "Save parking",
+      "How was this trip?"
+    ],
+    "firstPositiveSampleMetersToMockTrackEnd": 83,
+    "closestPositiveSampleMetersToMockTrackEnd": 0,
+    "freshFusedFixAtEndpoint": true,
+    "foregroundNavigationServiceOnArrivalSheet": true,
+    "doneVisible": false,
+    "engineObservationLimit": "The first observer required route origins near the public start. Later adopted AMap reroutes had different origins, so final native arrival-manager state was not collected in this run."
+  },
+  "baidu": {
+    "diagnosticApkSha256": "0a86a91886a222ce1116f1a8642c481cb427130dfeda9a4aee2fdcef077c2bf9",
+    "nativeStart": true,
+    "selectedPlanMeters": 2108,
+    "selectedVertices": 66,
+    "lineEndToRequestedMeters": 3.8,
+    "initialGuidanceMatch": {
+      "selectedTripId": true,
+      "allSelectedShapeVertices": true
+    },
+    "successfulNativeOnlineReplacementsWithMatchedIdAndShape": 9,
+    "automaticNativeArrivalSheet": true,
+    "observedLabels": [
+      "Arriving at",
+      "Restart",
+      "Save parking",
+      "How was this trip?"
+    ],
+    "firstPositiveSampleMetersToMockTrackEnd": 78,
+    "closestPositiveSampleMetersToMockTrackEnd": 1,
+    "freshFusedFixAtEndpoint": true,
+    "foregroundNavigationServiceOnArrivalSheet": true,
+    "doneVisible": false,
+    "initialArrivalManager": "NOT_ARRIVED",
+    "finalArrivalManager": "ARRIVED",
+    "completeAfterBaiduReplacement": true,
+    "firstCompleteFixDistanceToRequestedMetersMax": 100,
+    "firstCompleteReportedRouteRemainingMetersMax": 60,
+    "arrivalPlacemarkSource": "BAIDU"
+  },
+  "observedOnSourceReplay": "Maps reported multiple off-route events during both continuous provider playbacks. The final native sheets followed newly adopted trips to the same requested point.",
+  "amapOriginalLongRoute": {
+    "providerPlanMeters": 7840,
+    "initialManeuvers": 20,
+    "initialVertices": 182,
+    "sameSelectedIdAndHostShape": true,
+    "lastRoadMeters": 7,
+    "roadEndToRequestedPoiMeters": 79,
+    "sameProviderReplacementsMatchedBeforeHostFallback": 25,
+    "failure": {
+      "providerStatus": "10000",
+      "stage": "INVALID_ALTERNATIVES",
+      "candidates": 3,
+      "accepted": 0,
+      "restoredOriginalHostCallback": true,
+      "nextActiveCandidateMatched": false,
+      "nextActiveShapeMatched": false,
+      "publicTrackMetersRemainingApprox": 4165
+    },
+    "providerReplayAtPublicTrackSamples": {
+      "method": "Queried AMap v5 driving again from nine fixed WGS84 samples on the public simulation track around the failure, using the same requested Tianhe Sports Center endpoint and the production coordinate conversion and requested fields.",
+      "trackSampleIndices": [
+        1347,
+        1348,
+        1349,
+        1350,
+        1351,
+        1352,
+        1353,
+        1354,
+        1357
+      ],
+      "alternativesReturned": 27,
+      "alternativesParsed": 27,
+      "alternativesWithExplicitArrival": 27,
+      "limits": "The foreground log retained the provider status and rejection counts. It did not retain the response or the exact fix used by the Maps reroute. These fresh responses do not establish the original rejection's cause."
+    },
+    "endOfRun": "Stopped playback after the active route lost provider identity. Arrival on that route cannot establish arrival on the original seven-meter AMap final leg."
+  },
+  "baiduLegacyLoopControl": {
+    "displayedKm": 2.5,
+    "providerMeters": 2495,
+    "firstPlanVertices": 81,
+    "startVisible": true,
+    "previewVisible": false,
+    "startTapped": true,
+    "initialGuiderIdAndShapeMatched": true,
+    "beforeFirstPass": "An online Baidu reroute replaced the selected loop with another trip, so this foreground run does not attribute a premature arrival card to the original loop."
+  },
+  "stadiumApproach": {
+    "newActRangeZero": {
+      "planMeters": 633,
+      "preferredVertices": 16,
+      "sourceWasAdopted": true,
+      "latestAmapRouteAlsoHadSevenMeterFinal": true,
+      "fullSourceReplacementsWithMatchingIdAndShape": 3,
+      "sourceLostAfterReplacement": false,
+      "observedNativeRecalculationReasons": [
+        "LOCATION_PROCESSING",
+        "TRIP_UPDATE"
+      ],
+      "complete": {
+        "referenceAgeSeconds": 0.1,
+        "metersRemainingOnTestTrack": 101.5,
+        "directMetersToRoadEnd": 93.8,
+        "stillBeforeLastTurn": true
+      },
+      "arrivalManagerArrived": {
+        "referenceAgeSeconds": 0.1,
+        "metersRemainingOnTestTrack": 61.8,
+        "directMetersToRoadEnd": 58.1,
+        "stillBeforeLastTurn": true
+      },
+      "sourcePlacemark": true,
+      "ordinaryArrivalScreen": true,
+      "endHoldFresh": true,
+      "originalGoalToLastDrivablePointMeters": 79
+    },
+    "oldActRangeFifteen": {
+      "planMeters": 633,
+      "preferredVertices": 16,
+      "sourceWasAdopted": true,
+      "latestAmapRouteAlsoHadSevenMeterFinal": true,
+      "fullSourceReplacementsWithMatchingIdAndShape": 3,
+      "sourceLostAfterReplacement": false,
+      "observedNativeRecalculationReasons": [
+        "LOCATION_PROCESSING",
+        "TRIP_UPDATE"
+      ],
+      "complete": null,
+      "arrivalManagerArrived": {
+        "referenceAgeSeconds": 0.2,
+        "metersRemainingOnTestTrack": 61.8,
+        "directMetersToRoadEnd": 54.2,
+        "stillBeforeLastTurn": true
+      },
+      "sourcePlacemark": true,
+      "ordinaryArrivalScreen": true,
+      "endHoldFresh": true,
+      "originalGoalToLastDrivablePointMeters": 79
+    }
+  },
+  "baiduDeliberateDeparture": {
+    "source": "Baidu standard driving navigation via the Android module",
+    "originalContext": "Fixed Guangzhou short pair, selected 2108 m / 66 vertices. At the public junction about 638 m into the car route the simulator followed a connected road belonging to a real alternative. Final lateral distance from the initially selected shape was about 211 m.",
+    "atKnownDivergence": {
+      "currentlyAdoptedSource": "BAIDU",
+      "currentlyAdoptedVertices": 45,
+      "rawAndHostFixCrossTrackMeters": 177,
+      "onRoute": false,
+      "step": -1,
+      "hostCause": "LOCATION_PROCESSING",
+      "causeCode": 0
+    },
+    "nativeOnlineResponse": {
+      "provider": "BAIDU",
+      "nativeCallbackMatched": true,
+      "newTripIdMatched": true,
+      "fullRecalculatedShapeMatched": true,
+      "newGuiderVertices": 71,
+      "newFixCrossTrackMeters": 2,
+      "newStepIndex": 0
+    },
+    "control": "A TRIP_UPDATE job was separately observed before the deliberate deviation. Its presence alone does not identify a physical deviation."
+  }
+}

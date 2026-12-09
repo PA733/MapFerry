@@ -21,7 +21,7 @@ import dev.mapsbridge.core.Provider;
 
 /** Isolated main-looper test with an in-process Messenger peer. No application or location access. */
 public final class AliasClientFixture extends ContextWrapper implements SearchClient.AliasListener, SearchClient.DetailListener {
-    private enum Reply { FOUND, MISSING, ERROR, CANCEL, SILENT, WRONG_HIGH, WRONG_LOW, ZERO_HIGH, ZERO_LOW }
+    private enum Reply { FOUND, LEGACY_FOUND, MISSING, ERROR, CANCEL, SILENT, WRONG_HIGH, WRONG_LOW, ZERO_HIGH, ZERO_LOW }
     private static final long HIGH = 0xfff123456789abcdL;
     private static final long LOW = 0xffffffffffffffffL;
 
@@ -84,8 +84,15 @@ public final class AliasClientFixture extends ContextWrapper implements SearchCl
                 if (response.what == SearchWire.PLACE_DETAILS) response.setData(row);
             } else {
                 response.what = SearchWire.ALIAS_RESOLUTION;
-                response.setData(SearchWire.aliasResolution(reply == Reply.FOUND
-                        ? new PlaceAliasStore.PlaceRef(Provider.BAIDU, "public-fixture") : null));
+                if (reply == Reply.LEGACY_FOUND) {
+                    Bundle legacy = new Bundle();
+                    legacy.putString(SearchWire.PROVIDER, Provider.BAIDU.name());
+                    legacy.putString(SearchWire.ID, "public-fixture");
+                    response.setData(legacy);
+                } else {
+                    response.setData(SearchWire.aliasResolution(reply == Reply.FOUND
+                            ? new PlaceAliasStore.PlaceRef(Provider.BAIDU, "public-fixture", "广州塔") : null));
+                }
             }
         }
         if (reply == Reply.CANCEL) cancel.run();
@@ -101,8 +108,11 @@ public final class AliasClientFixture extends ContextWrapper implements SearchCl
         notifications++;
         require(!details);
         if (reply == Reply.MISSING) require(place == null);
-        else require(reply == Reply.FOUND && place != null && place.provider == Provider.BAIDU
-                && "public-fixture".equals(place.poiId));
+        else {
+            require(place != null && place.provider == Provider.BAIDU && "public-fixture".equals(place.poiId));
+            if (reply == Reply.LEGACY_FOUND) require(place.displayName == null);
+            else require(reply == Reply.FOUND && "广州塔".equals(place.displayName));
+        }
     }
 
     @Override public void onResult(SearchClient.Result place) {
@@ -157,6 +167,7 @@ public final class AliasClientFixture extends ContextWrapper implements SearchCl
             List<AliasClientFixture> peers = new ArrayList<>();
             for (boolean details : new boolean[]{false, true}) {
                 for (Reply reply : Reply.values()) {
+                    if (details && reply == Reply.LEGACY_FOUND) continue;
                     if (!details && (reply == Reply.WRONG_HIGH || reply == Reply.WRONG_LOW)) continue;
                     AliasClientFixture peer = new AliasClientFixture(reply, details);
                     peers.add(peer);

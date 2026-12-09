@@ -80,8 +80,21 @@ public final class SearchSettings {
         return isEnabled(Preference.ROUTES);
     }
 
+    /** Allows the selected source to plan guided drives and replan them after a deviation. */
+    public boolean navigationEnabled() {
+        synchronized (LOCK) {
+            try {
+                Properties settings = read();
+                return Boolean.parseBoolean(settings.getProperty(Preference.ROUTES.key))
+                        && Boolean.parseBoolean(settings.getProperty(Preference.NAVIGATION.key));
+            } catch (IOException unreadable) {
+                return false;
+            }
+        }
+    }
+
     enum Preference {
-        NEARBY("nearby"), SUGGESTIONS("providerSuggestions"), ROUTES("providerRoutes");
+        NEARBY("nearby"), SUGGESTIONS("providerSuggestions"), ROUTES("providerRoutes"), NAVIGATION("drivingNavigation");
         final String key;
 
         Preference(String key) { this.key = key; }
@@ -100,6 +113,7 @@ public final class SearchSettings {
     void setEnabled(Preference preference, boolean enabled) throws IOException {
         synchronized (LOCK) {
             Properties settings = read();
+            if (preference == Preference.ROUTES && !enabled) settings.remove(Preference.NAVIGATION.key);
             settings.setProperty(preference.key, Boolean.toString(enabled));
             write(settings);
         }

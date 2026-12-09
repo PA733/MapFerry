@@ -3,6 +3,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
@@ -36,13 +37,37 @@ def verify_color_store(shell, target, directory):
     print("OK transit-color-store")
 
 
+def baidu_driving_sample(path):
+    # Only city endpoints, per-option totals and road steps are used by this fixture.
+    # Keep account, session and opaque route handles on the caller's machine.
+    response = json.loads(path.read_bytes())
+    source = response["result"]
+    fields = ("direction", "instruction", "road_name", "distance", "duration", "path",
+              "end_location", "start_location", "guidance", "road_type", "leg_index")
+    routes = []
+    for option in source["routes"]:
+        route = {k: option[k] for k in ("origin", "destination", "distance", "duration") if k in option}
+        route["steps"] = [{k: step[k] for k in fields if k in step} for step in option["steps"]]
+        routes.append(route)
+    return {"status": response["status"],
+            "result": {"origin": source["origin"], "destination": source["destination"], "routes": routes}}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", help="ADB serial if several devices are attached")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--projection", action="store_true", help="decode three travel modes with Maps 26.49")
+    mode.add_argument("--navigation-contract", action="store_true", help="inspect native navigation eligibility for two driving alternatives")
+    mode.add_argument("--navigation-replay", action="store_true", help="replay a fixed drive and detour through the installed ARM64 legacy guider")
+    mode.add_argument("--navigation-translate", action="store_true", help="translate two fixed provider shapes through Maps ARM64 JNI")
     mode.add_argument("--color-store", action="store_true", help="exercise color persistence in disposable SQLite storage")
+    mode.add_argument("--navigation-reroute", action="store_true", help="serialize and consume a fixed reroute on Maps 26.49")
+    mode.add_argument("--baidu-navigation", nargs="+", type=Path, metavar="PUBLIC_JSON",
+                      help="replay fixed Guangzhou Baidu responses in initial, reroute, optional short-drive order")
     args = parser.parse_args()
+    if args.baidu_navigation and len(args.baidu_navigation) not in (2, 3):
+        parser.error("--baidu-navigation expects an initial and a reroute response, plus an optional short-drive response")
     adb = ["adb"] + (["-s", args.serial] if args.serial else [])
     sdk = Path(os.getenv("ANDROID_HOME") or os.getenv("ANDROID_SDK_ROOT") or Path.home() / "Android/Sdk")
     platform = sdk / "platforms" / ("android-" + offline.CONFIG["mapsCompileSdk"]) / "android.jar"
@@ -61,16 +86,31 @@ def main():
         expected = "OK route-ipc"
         if args.color_store:
             fixtures = [HERE / "TransitColorStoreFixture.java", HERE / "LineColorAliasFixture.java"]
-        elif args.projection:
+        elif args.projection or args.navigation_contract or args.navigation_translate or args.navigation_replay or args.navigation_reroute or args.baidu_navigation:
             paths = shell("pm", "path", "com.google.android.apps.maps").splitlines()
             base, = [p.removeprefix("package:") for p in paths if p.endswith("/base.apk")]
             if shell("sha256sum", base).split()[0] != "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b":
                 raise ValueError("The Maps 26.49 reference base APK is required")
-            fixtures = [HERE / name for name in ("RouteResponseArt.java", "TransitProjectionFixture.java", "TransitBoardingFixture.java", "StepProjectionFixture.java", "LongWalkFixture.java", "TransitBadgeFixture.java", "NativeTransitIconFixture.java", "TransitSeparatorFixture.java", "TransitPolylineFixture.java", "TransferSegmentsFixture.java")]
+            fixtures = [HERE / name for name in ("RouteResponseArt.java", "NativeGuidanceDataFixture.java", "NativeRerouteFixture.java", "NamedDestinationFixture.java", "NavigationTrialArea.java", "NativeDrivingReplayFixture.java", "NativeTripTranslationFixture.java", "TransitProjectionFixture.java", "TransitBoardingFixture.java", "StepProjectionFixture.java", "LongWalkFixture.java", "TransitBadgeFixture.java", "NativeTransitIconFixture.java", "TransitSeparatorFixture.java", "TransitPolylineFixture.java", "TransferSegmentsFixture.java")]
             classpath += os.pathsep + str(offline.extract_xposed_api(Path(work)))
+            fixtures += [HERE / name for name in ("BaiduNavigationFixture.java", "BaiduDrivingSamples.java", "RouteClientFixture.java")]
             main_class = "cn.mapsbridge.hook.RouteResponseArt"
             arguments = [base]
             expected = "OK route-projection"
+            if args.navigation_reroute:
+                arguments.append("navigation-reroute")
+                expected = "OK native-reroute"
+            elif args.navigation_contract:
+                arguments.append("navigation-contract")
+                expected = "OK native-navigation-contract"
+            elif args.navigation_translate or args.navigation_replay or args.baidu_navigation:
+                arm64, = [p.removeprefix("package:") for p in paths if p.endswith("/split_config.arm64_v8a.apk")]
+                if args.baidu_navigation:
+                    arguments.extend(["baidu-navigation", arm64])
+                    expected = "OK native-baidu-navigation"
+                else:
+                    arguments.extend(["navigation-replay" if args.navigation_replay else "navigation-translate", arm64])
+                    expected = "OK native-guidance-replay" if args.navigation_replay else "OK native-navigation-translation"
         subprocess.run(["javac", "--release", "17", "-encoding", "UTF-8", "-cp", classpath,
                         "-sourcepath", sources, "-d", classes, *fixtures], check=True)
         jar = Path(work) / "route.jar"
@@ -88,9 +128,16 @@ def main():
             if args.color_store:
                 verify_color_store(shell, target, directory)
                 return
-            result = shell("env", "CLASSPATH=" + target, "app_process", "/system/bin",
-                           main_class, *arguments)
-            if result != expected:
+            words = ["env", "CLASSPATH=" + target, "app_process", "/system/bin", main_class, *arguments]
+            if args.baidu_navigation:
+                samples = [baidu_driving_sample(path) for path in args.baidu_navigation]
+                result = subprocess.run([*adb, "shell", "-T", shlex.join(words)], text=True,
+                                        input=json.dumps(samples, ensure_ascii=False), stdout=subprocess.PIPE,
+                                        check=True, timeout=120).stdout.strip()
+            else:
+                result = shell(*words)
+            summary = result.rsplit("\n", 1)[-1] if args.navigation_contract or args.navigation_translate or args.navigation_replay or args.navigation_reroute or args.baidu_navigation else result
+            if summary != expected:
                 raise AssertionError("Unexpected route fixture output: " + result)
             print(result)
         finally:

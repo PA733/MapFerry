@@ -59,6 +59,18 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/provider_routes_help" />
+        <Switch
+            android:id="@+id/driving_navigation"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:saveEnabled="false"
+            android:text="@string/driving_navigation" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/driving_navigation_help" />
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

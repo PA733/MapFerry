@@ -61,7 +61,8 @@ final class AmapLineColors {
                 }
                 steps.add(color == null ? step : step.withLineColor(color));
             }
-            styled.add(new RoutePlan(plan.provider, plan.mode, plan.distanceMeters, plan.durationSeconds, steps));
+            styled.add(new RoutePlan(plan.provider, plan.mode, plan.distanceMeters, plan.durationSeconds, steps,
+                    plan.arrivalConfirmed));
         }
         return styled;
     }

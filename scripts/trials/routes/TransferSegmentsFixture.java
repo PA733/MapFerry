@@ -26,7 +26,7 @@ final class TransferSegmentsFixture {
                 walk(5, -1));
         RoutePlan plan = new RoutePlan(Provider.AMAP, RoutePlan.Mode.TRANSIT, 2400, 1260, steps);
         byte[] bytes = NativeRouteTrip.build(plan, new int[]{0, 1, 2, 3, 4, 5}, new int[]{1, 2, 3, 4, 5, 6},
-                0, new NativeRouteColors(List.of(plan))).toByteArray();
+                0, new NativeRouteColors(List.of(plan)), null).toByteArray();
         Class<?> type = host.loadClass("cjty"), message = host.loadClass("cnrh");
         Object proto = message.getMethod("parseFrom", message, byte[].class)
                 .invoke(null, type.getField("a").get(null), bytes);

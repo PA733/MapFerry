@@ -1,0 +1,28 @@
+{
+  "mapsVersionCode": 1068916962,
+  "device": "Pixel 11 Pro XL, isolated ART process",
+  "publicRoute": {
+    "originalLandmarks": ["广州塔", "天河体育中心"],
+    "newOrigin": "A point on the public detour track, about 128 m from the original 7.8 km alternative",
+    "destination": "The original fixed destination"
+  },
+  "provider": "AMap v5 driving",
+  "showFields": ["cost", "polyline", "navi"],
+  "queryCount": 1,
+  "decodedThrough": ["RoutePlanner", "RoutePayload v5 Parcel round-trip", "NativeRouteResponse.buildReroute"],
+  "alternatives": [
+    {"distanceMeters": 7492, "steps": 17, "stepsWithDuration": 17, "explicitIntermediateTurns": 16, "confirmedArrival": true, "complete": true},
+    {"distanceMeters": 6838, "steps": 15, "stepsWithDuration": 15, "explicitIntermediateTurns": 14, "confirmedArrival": true, "complete": true}
+  ],
+  "nativeRequest": {"writer": "bmmn.e", "context": "ACTIVE_NAVIGATION", "positionAndDestinationMatched": true},
+  "nativeCandidate": {
+    "reader": "bmmj.a",
+    "onlineCandidateCondition": "bmmc.j",
+    "providerRank": 1,
+    "navigable": true,
+    "emittedTripIdMatched": true,
+    "decodedVertexCount": 188,
+    "allVerticesInOrderWithinOneMillionthOfADegree": true
+  },
+  "scope": "One real Web API response for fixed public points was replayed with a Maps-generated request and the module's production conversion. This run did not start a navigation session or exercise competition with an offline route."
+}

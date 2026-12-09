@@ -56,6 +56,7 @@ public final class SearchActivity extends Activity {
     private Switch preferNearby;
     private Switch providerSuggestions;
     private Switch providerRoutes;
+    private Switch drivingNavigation;
     private CheckBox alignPinToImagery;
     private LinearLayout results;
     private SearchSession session;
@@ -95,6 +96,7 @@ public final class SearchActivity extends Activity {
         preferNearby = findViewById(R.id.prefer_nearby);
         providerSuggestions = findViewById(R.id.provider_suggestions);
         providerRoutes = findViewById(R.id.provider_routes);
+        drivingNavigation = findViewById(R.id.driving_navigation);
         alignPinToImagery = findViewById(R.id.align_pin_to_imagery);
         results = findViewById(R.id.search_results);
 
@@ -165,6 +167,9 @@ public final class SearchActivity extends Activity {
         showPreference(preferNearby, SearchSettings.Preference.NEARBY);
         showPreference(providerSuggestions, SearchSettings.Preference.SUGGESTIONS);
         showPreference(providerRoutes, SearchSettings.Preference.ROUTES);
+        showPreference(drivingNavigation, SearchSettings.Preference.NAVIGATION);
+        drivingNavigation.setEnabled(session.savingPreference == null && providerRoutes.isChecked()
+                && session.defaultProvider != null);
     }
 
     private void showPreference(Switch toggle, SearchSettings.Preference preference) {
@@ -218,6 +223,7 @@ public final class SearchActivity extends Activity {
             city.setText("");
         }
         render();
+        showPreferences();
     }
 
     private void renderProfile() {
@@ -385,6 +391,7 @@ public final class SearchActivity extends Activity {
             screen.preferNearby.setEnabled(false);
             screen.providerSuggestions.setEnabled(false);
             screen.providerRoutes.setEnabled(false);
+            screen.drivingNavigation.setEnabled(false);
             preferenceWrites.execute(() -> {
                 try {
                     settings.setEnabled(preference, enabled);

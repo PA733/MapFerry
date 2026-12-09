@@ -65,19 +65,28 @@ final class AmapRoutes {
         JSONArray alternatives = response.getJSONObject("route").getJSONArray(transit ? "transits" : "paths");
         List<RoutePlan> plans = new ArrayList<>();
         for (int i = 0; i < alternatives.length() && plans.size() < RoutePlan.MAX_ALTERNATIVES; i++) {
+            Stage failedAt = Stage.INVALID_DRIVING_STEPS;
             try {
                 JSONObject plan = alternatives.getJSONObject(i);
                 List<RoutePlan.Step> steps = new ArrayList<>();
+                boolean arrivalConfirmed = false;
                 if (transit) {
                     addTransitSegments(plan.getJSONArray("segments"), steps, lineCity);
                 } else {
-                    addRoadSteps(plan.getJSONArray("steps"), mode, steps, false);
+                    arrivalConfirmed = addRoadSteps(plan.getJSONArray("steps"), mode, steps, false);
                 }
+                failedAt = Stage.INVALID_DRIVING_DISTANCE;
                 int distance = Integer.parseInt(plan.getString("distance"));
+                failedAt = Stage.INVALID_DRIVING_DURATION;
                 int duration = Integer.parseInt(plan.getJSONObject("cost").getString("duration"));
-                plans.add(new RoutePlan(Provider.AMAP, mode, distance, duration, steps));
+                failedAt = Stage.INVALID_DRIVING_PLAN;
+                plans.add(new RoutePlan(Provider.AMAP, mode, distance, duration, steps, arrivalConfirmed));
             } catch (JSONException | IllegalArgumentException invalidAlternative) {
                 // An incomplete alternative cannot be previewed. Preserve the other alternatives in order.
+                if (mode == RoutePlan.Mode.DRIVING) {
+                    Stage reason = invalidAlternative instanceof DrivingGeometryFailure failure ? failure.stage : failedAt;
+                    diagnostics.report(reason, alternatives.length(), plans.size(), code);
+                }
             }
         }
         if (plans.isEmpty() && alternatives.length() > 0) {
@@ -92,11 +101,20 @@ final class AmapRoutes {
         return String.format(Locale.ROOT, "%.6f,%.6f", point.longitude, point.latitude);
     }
 
-    private static void addRoadSteps(JSONArray rows, RoutePlan.Mode mode, List<RoutePlan.Step> steps,
-                                     boolean transferWalk) throws JSONException {
+    private static final class DrivingGeometryFailure extends IllegalArgumentException {
+        final Stage stage;
+
+        DrivingGeometryFailure(Stage stage) {
+            this.stage = stage;
+        }
+    }
+
+    private static boolean addRoadSteps(JSONArray rows, RoutePlan.Mode mode, List<RoutePlan.Step> steps,
+                                        boolean transferWalk) throws JSONException {
         int first = steps.size();
         List<PointNote> pending = new ArrayList<>();
         RoutePlan.Turn previousAction = RoutePlan.Turn.UNKNOWN;
+        boolean arrivalConfirmed = false;
         for (int i = 0; i < rows.length(); i++) {
             JSONObject step = rows.getJSONObject(i);
             int meters = RoutePlanner.optionalMeters(step, "step_distance");
@@ -111,7 +129,14 @@ final class AmapRoutes {
             } catch (IllegalArgumentException | JSONException missingShape) {
                 if (meters == 0) {
                     previousAction = RoutePlan.Turn.UNKNOWN;
+                    if (step.isNull("polyline") && i == rows.length() - 1 && steps.size() > first) {
+                        arrivalConfirmed |= drivingArrival(mode, step);
+                    }
                     continue; // A zero-length arrival marker may omit its shape.
+                }
+                if (mode == RoutePlan.Mode.DRIVING) {
+                    throw new DrivingGeometryFailure(step.isNull("polyline") ? Stage.MISSING_DRIVING_POLYLINE
+                            : Stage.INVALID_DRIVING_POLYLINE);
                 }
                 throw missingShape;
             }
@@ -128,7 +153,11 @@ final class AmapRoutes {
                     }
                     pending.add(note);
                 } else if (meters != 0) {
+                    if (mode == RoutePlan.Mode.DRIVING) throw new DrivingGeometryFailure(Stage.SINGLE_POINT_DRIVING_STEP);
                     throw new JSONException("Incomplete road shape");
+                } else if (i == rows.length() - 1 && steps.size() > first && drivingArrival(mode, step)) {
+                    List<Coordinates> lastShape = steps.get(steps.size() - 1).geometry;
+                    arrivalConfirmed |= points.get(0).distanceMetersTo(lastShape.get(lastShape.size() - 1)) <= 2;
                 }
                 continue;
             }
@@ -137,6 +166,7 @@ final class AmapRoutes {
             RoutePlan.Step movement = new RoutePlan.Step(mode, instruction, points, meters, seconds).withTurn(previousAction);
             if (mode == RoutePlan.Mode.DRIVING) {
                 previousAction = drivingAction(label(step.optJSONObject("navi"), "action"));
+                arrivalConfirmed = drivingArrival(mode, step);
             }
             for (int n = pending.size() - 1; n >= 0; n--) {
                 PointNote note = pending.get(n);
@@ -152,6 +182,11 @@ final class AmapRoutes {
         for (PointNote note : pending) {
             if (note.meters != 0) throw new JSONException("Unanchored transfer point");
         }
+        return arrivalConfirmed;
+    }
+
+    private static boolean drivingArrival(RoutePlan.Mode mode, JSONObject step) {
+        return mode == RoutePlan.Mode.DRIVING && "到达目的地".equals(label(step.optJSONObject("navi"), "assistant_action"));
     }
 
     private static RoutePlan.Turn drivingAction(String action) {

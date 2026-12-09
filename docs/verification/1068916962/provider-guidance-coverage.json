@@ -1,0 +1,31 @@
+{
+  "host": "Google Maps 26.49 on Pixel 11 Pro XL, isolated ART process",
+  "appBaseline": "0.9.0",
+  "source": "AMap v5 driving with cost,polyline,navi",
+  "fixedPublicLandmarks": ["广州塔", "天河体育中心"],
+  "alternativesInResponseOrder": [
+    {"distanceMeters": 7366, "roadSteps": 21, "stepsWithInstructionText": 21, "explicitIntermediateActions": 20, "verifiedActEvents": 22},
+    {"distanceMeters": 7041, "roadSteps": 17, "stepsWithInstructionText": 17, "explicitIntermediateActions": 16, "verifiedActEvents": 18},
+    {"distanceMeters": 7840, "roadSteps": 19, "stepsWithInstructionText": 19, "explicitIntermediateActions": 18, "verifiedActEvents": 20}
+  ],
+  "projection": {
+    "input": "Live response decoded by RoutePlanner and projected by NativeRouteResponse. The test enriched only the per-maneuver guidance events.",
+    "currentIntersectionAction": "The preceding driving step's explicit AMap navi.action, anchored at that step's last vertex.",
+    "departure": "Departure at the first geometry vertex.",
+    "arrival": "Every final source step supplied an explicit arrival assistant_action and instruction.",
+    "experimentalRangeEndMeters": "0 at departure and arrival; at intermediate maneuvers, the smaller of 15 m and half the preceding segment distance."
+  },
+  "verifiedForEveryAlternative": {
+    "responseOrderTripIdAndDisplayedDistancePreserved": true,
+    "providerStepTextPreserved": true,
+    "eachActTextRangeAndStepIndexReadBackFromMaps": true,
+    "eachCueReferencesExpectedStepObject": true,
+    "eachManeuverVertexMatchesSourceCoordinateWithinOneMillionthOfADegree": true,
+    "nativeNavigableBeforeAddingCues": false,
+    "nativeNavigableAfterAddingCues": true,
+    "detailLevel": "TURN_BY_TURN_STEPS",
+    "startHint": false,
+    "googleUpgradeDataPresent": false
+  },
+  "scope": "Model parsing only. No navigation service, voice playback, location replay, route progress or rerouting was exercised by this experiment."
+}

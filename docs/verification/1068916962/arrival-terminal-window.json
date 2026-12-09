@@ -1,0 +1,100 @@
+{
+  "hostVersionCode": 1068916962,
+  "environment": "Installed Google Maps legacy ARM64 guider on a Pixel, isolated ART process; no system location or live session used",
+  "route": "AMap v5 driving, Guangzhou Canton Tower to Tianhe Sports Center",
+  "alternativesMeters": [7366, 7041, 7840],
+  "sharedFinalApproach": {
+    "precedingStepMeters": 221,
+    "precedingStepEndsWith": "Right turn from a westbound road into the last northbound road",
+    "finalStepMeters": 7,
+    "providerExplicitArrival": true,
+    "lastShapeVertexToRequestedDestinationMetersApprox": 79
+  },
+  "method": "Each comparison reuses the same input polyline, provider timings, original maneuver and requested destination. The completion value is the native routeCompletedSuccessfully field. All complete-route replays include 65 seconds of stationary endpoint fixes unless the engine has already finished.",
+  "originalLastTurnActWindowMeters": 15,
+  "correctedLastTurnActWindowMeters": 0,
+  "completeTrackStartAtOrigin": {
+    "completionWithOriginalWindow": [false, false, false],
+    "completionWithCorrectedWindow": [true, true, true],
+    "firstCompletionOnFinalManeuverIndex": [21, 17, 19],
+    "firstCompletionPhysicalDistanceFromFinalRoadVertexMetersApprox": [93, 93, 93],
+    "firstCompletionPhysicalDistanceFromRequestedDestinationMetersApprox": [171, 171, 171],
+    "firstCompletionEngineRemainingMetersRounded": [99, 99, 99],
+    "vehicleAlreadyPastLastPhysicalRightTurnAtFirstCompletion": [false, false, false]
+  },
+  "freshGuiderStartedAround300mBeforeEnd": {
+    "completionWithOriginalWindow": [false, false, false],
+    "completionWithCorrectedWindow": [true, true, true]
+  },
+  "controlsWithCorrectedWindow": {
+    "lowConfidenceGps": [false, false, false],
+    "positionsShifted189mSouthDuringLast180m": [false, false, false],
+    "stopSupplyingPositionsCloserThan32mFromFinalRoadVertex": [true, true, true]
+  },
+  "sameShapeApproachControl": {
+    "source": "Rebuilt a provider model from a fixed native Google Guangzhou short route's 15 captured WGS84 vertices and observed maneuver anchors at indices 0, 13 and 14. Other host trip fields and live engine configuration were not cloned.",
+    "approach": "The final turn is 59 m by road before the goal. All variants replay the same resampled positions, speeds and bearings through the isolated native guider.",
+    "variants": ["previous ACT window 15 m", "previous ACT window 0 m", "all captured Google cues on the final turn and destination"],
+    "decodedGoogleCueControl": [
+      {"beforeDestination": "PREPARE", "rangeEndMeters": 0, "minimumSeconds": 30, "minimumMeters": 200, "nextStepRelevant": false},
+      {"beforeDestination": "ACT", "rangeEndMeters": 0, "minimumSeconds": 10, "minimumMeters": 100, "nextStepRelevant": true},
+      {"beforeDestination": "SUCCESS", "rangeEndMeters": 100, "minimumSeconds": 0, "minimumMeters": 99, "nextStepRelevant": false},
+      {"destination": "ACT", "rangeEndMeters": 0, "minimumSeconds": 0, "minimumMeters": 60, "nextStepRelevant": false}
+    ],
+    "firstNativeCompletionForAllVariants": {
+      "straightLineToGoalMeters": 97,
+      "remainingRoadMeters": 160,
+      "straightLineToFinalTurnMeters": 102,
+      "passedFinalTurn": false
+    },
+    "liveGoogleControl": "The first sampled foreground arrival card was about 59 m from the goal. Its exact trigger position and the full session's engine configuration were not measured."
+  },
+  "loopApproachControl": {
+    "fixture": "Synthetic five-road route. The first road crosses within 25 m of the eventual endpoint on a parallel street. Four physical turns follow this early approach.",
+    "variants": "Same three cue variants as the short-route shape control",
+    "firstCompletionForAllVariants": {"distanceToGoalMeters": 98, "remainingRoadMeters": 1730, "onFirstRoad": true}
+  },
+  "loopClearanceControls": {
+    "setup": "Early parallel road crosses beside the route endpoint. Four turns and a final straight road remain. The opposite side of the loop is at least 330 m from the endpoint. Trusted positions of 4 m reported accuracy are sent at approximately 8 m intervals.",
+    "parallelClearanceMetersNominal": [25, 80, 95, 99, 100, 101, 105, 120],
+    "completedOnFirstRoad": [true, true, true, true, false, false, false, false],
+    "completedOnLastRoad": [false, false, false, false, true, true, true, true],
+    "remainingRoadMetersAtCompletion": [2231, 2136, 2089, 2069, 95, 95, 95, 95],
+    "distanceToFinalVertexMetersAtCompletion": [98, 97, 98, 99, 95, 95, 95, 95],
+    "shapeFlagControl": "On both the 15-vertex rebuilt shape and the original 25 m loop, changing the parsed model's shape flags from 0 to the short Google route's observed value of 32 gave the same premature completion, including when combined with the observed terminal cues.",
+    "startInsideControl": {
+      "setup": "A separate five-road loop starts near the endpoint and initially moves east away from it.",
+      "startOffsetEastMeters": [0, 30, 75, 95, 105, 130],
+      "prematureAtFirstMovingFix": [true, true, true, false, false, false],
+      "remainingRoadMetersAtCompletion": [1692, 1662, 1617, 95, 95, 95],
+      "firstFixFor95mStart": "103 m from the endpoint"
+    },
+    "limits": "The measured transition lies between the 99 and 100 m nominal offsets in this host, route and location configuration. Positions near the endpoint on more than one upstream road can trigger independently."
+  },
+  "finalRoadFoldsBackControl": {
+    "setup": "A single continuous road of eight vertices passes beside its endpoint before following three bends and returning to the final straight. An alternate representation adds a single entry maneuver before the approach.",
+    "roadSteps": [1, 2, 2],
+    "earlyParallelClearanceMeters": [25, 25, 125],
+    "completedOnFinalStraight": [false, false, true],
+    "remainingRoadMetersAtCompletion": [1109, 1109, 96],
+    "distanceToGoalAtCompletionMeters": [97, 97, 96]
+  },
+  "singleRoadApproachControl": {
+    "method": "Independent legacy-guider replay with departure and destination cues on one road. The arrival guard was omitted to measure Maps' behavior. Positions were sampled along every edge at intervals of at most 8 m. Remaining geometry is the distance along the road from the first completion fix to its final vertex, rounded to metres.",
+    "cases": [
+      {"shape": "Early pass, compact return", "routeMeters": 651, "firstCompletionGapMeters": 97, "remainingGeometryMeters": 327},
+      {"shape": "Early pass, medium return", "routeMeters": 920, "firstCompletionGapMeters": 97, "remainingGeometryMeters": 596},
+      {"shape": "Early pass, extended return", "routeMeters": 1663, "firstCompletionGapMeters": 97, "remainingGeometryMeters": 1339},
+      {"shape": "Start 40 m from goal and drive away", "routeMeters": 851, "firstCompletionGapMeters": 48, "remainingGeometryMeters": 843},
+      {"shape": "First edge clears the goal by 120 m, a later edge passes close", "routeMeters": 880, "firstCompletionGapMeters": 99, "remainingGeometryMeters": 386},
+      {"shape": "Direct final approach", "routeMeters": 480, "firstCompletionGapMeters": 96, "remainingGeometryMeters": 96},
+      {"shape": "Short direct final approach", "routeMeters": 60, "firstCompletionGapMeters": 52, "remainingGeometryMeters": 53},
+      {"shape": "Start 40 m from the goal, drive away to 110 m, then return", "routeMeters": 180, "firstCompletionGapMeters": 48, "remainingGeometryMeters": 172},
+      {"shape": "Start 25 m from the goal, then loop entirely within 83 m of it", "routeMeters": 175, "firstCompletionGapMeters": 33, "remainingGeometryMeters": 167},
+      {"shape": "Normal approach with a bend 63 m before the goal", "routeMeters": 213, "firstCompletionGapMeters": 95, "remainingGeometryMeters": 134},
+      {"shape": "Approach with a 3 m backtrack near the goal", "routeMeters": 176, "firstCompletionGapMeters": 97, "remainingGeometryMeters": 103}
+    ]
+  },
+  "experimentalMerge": "Merging the last 7 m road into the preceding step also makes the legacy engine report completion, but discards a real right turn. This variant was only tested as a control.",
+  "limits": "Automatic completion is an approach signal in this isolated configuration, not evidence that the car reached the exact requested POI or that the foreground arrival card appeared."
+}

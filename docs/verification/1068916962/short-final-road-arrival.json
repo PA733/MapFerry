@@ -1,0 +1,71 @@
+{
+  "host": "Google Maps 26.49 / Pixel 11 Pro XL, isolated ARM64 legacy guider",
+  "fixture": "python3 scripts/trials/routes/test_route_ipc.py --serial SERIAL --navigation-replay",
+  "geometry": "Fixed three-road drive with left and right turns; goal is the final vertex. All steps/turns remain present.",
+  "singleVariable": "The last road action ACT relevanceRangeEndMeters, relative to its maneuver junction. The destination ACT is independently anchored at 0.",
+  "sweep": {
+    "finalRoadMeters": [
+      4,
+      7,
+      15,
+      30,
+      170
+    ],
+    "penultimateActRangeEndMeters": [
+      0,
+      1,
+      3,
+      5,
+      15,
+      50,
+      120
+    ],
+    "positiveWhenTestedRangeFitsFinalGeometry": true,
+    "negativeWhenTestedRangeExceedsFinalGeometry": true,
+    "reportsMatchedByChangingStepTimeOrReportedDistanceAlone": false,
+    "accurateLocation": true
+  },
+  "regression": {
+    "finalRoadMeters": 7,
+    "stepsVisitedInAllCases": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "old15mControl": {
+      "remainingMetersAtEnd": 0,
+      "nativeCompletedAfterEndHolds": false
+    },
+    "anchored0mControl": {
+      "nativeCompleted": true,
+      "remainingMetersWhenLatched": 101
+    },
+    "projectEncoding": {
+      "nativeCompleted": true,
+      "remainingMetersWhenLatched": 101
+    }
+  },
+  "otherChecks": {
+    "checkedStraightAndTurningFinalRoads": true,
+    "minRelevanceDistanceMetersTestedAtDestination": [
+      0,
+      3,
+      7,
+      30,
+      60,
+      100
+    ],
+    "penultimateWithNextStepRelevantAndSuccessCompared": true,
+    "theseDifferencesDidNotEliminateEarlyLegacyCompletion": true
+  },
+  "compactLoopControls": {
+    "method": "The same first road passed 80 m from the final road vertex. Four actual turns remained. Each row changes only how far the subsequent loop extends away from the goal.",
+    "maximumSubsequentDistanceFromGoalMetersApprox": [85, 90, 100, 105, 115, 120, 150, 180, 220],
+    "nativeRemainingMetersAfterCompletion": [326, 347, 388, 409, 450, 471, 595, 719, 884],
+    "firstCompletionRadialGapMetersInEveryCase": 97,
+    "firstCompletionBeforeAnyOfTheFourTurnsInEveryCase": true,
+    "entireTailInside100mForFirstTwoCases": true
+  },
+  "limitations": "routeCompletedSuccessfully is an engine signal and can latch during the final approach. It alone does not prove the final turn physically occurred or the Maps arrival sheet was displayed. Use foreground arrival and step evidence separately."
+}

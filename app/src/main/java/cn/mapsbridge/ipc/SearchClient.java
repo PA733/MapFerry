@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import dev.mapsbridge.core.Coordinates;
+import dev.mapsbridge.core.Provider;
 import dev.mapsbridge.core.RoutePlan;
 
 /** One connection per active Maps search request. Call on the main thread. */
@@ -124,7 +125,7 @@ public final class SearchClient implements AutoCloseable {
         issue(query, center, false, true);
     }
 
-    /** Start and cancel on the main thread. Completion releases the binding automatically. */
+    /** Local lookup by both alias halves. The result may carry a previously received provider name. */
     public static Runnable resolveAlias(Context context, long high, long low, AliasListener callback) {
         if (callback == null) throw new IllegalArgumentException("Missing alias listener");
         return requestAlias(context, high, low, SearchWire.RESOLVE_ALIAS, msg -> {
@@ -183,6 +184,29 @@ public final class SearchClient implements AutoCloseable {
     /** Plan every requested mode against one saved source and publish a single ordered reply. */
     public static Runnable planRoutes(Context context, List<RoutePlan.Mode> modes, Coordinates origin,
                                       Coordinates destination, RouteListener callback) {
+        return planRoutes(context, modes, origin, destination, false, callback);
+    }
+
+    public static Runnable planRoutes(Context context, List<RoutePlan.Mode> modes, Coordinates origin,
+                                      Coordinates destination, boolean navigationRequested, RouteListener callback) {
+        return requestRoutes(context, navigationRequested ? SearchWire.PLAN_NAVIGATION : SearchWire.PLAN_ROUTE,
+                modes, origin, destination, callback);
+    }
+
+    /** Bind the request to the provider of the selected trip before any location leaves the module. */
+    public static Runnable rerouteDrive(Context context, Provider provider, Coordinates origin, Coordinates destination,
+                                        RouteListener callback) {
+        if (provider != Provider.AMAP && provider != Provider.BAIDU) {
+            callback.onUnavailable();
+            return () -> {};
+        }
+        int kind = provider == Provider.AMAP ? SearchWire.REROUTE_AMAP_DRIVING : SearchWire.REROUTE_BAIDU_DRIVING;
+        return requestRoutes(context, kind, Collections.singletonList(RoutePlan.Mode.DRIVING),
+                origin, destination, callback);
+    }
+
+    private static Runnable requestRoutes(Context context, int operation, List<RoutePlan.Mode> modes,
+                                          Coordinates origin, Coordinates destination, RouteListener callback) {
         if (callback == null) throw new IllegalArgumentException("Missing route listener");
         List<RoutePlan.Mode> requested = modes == null ? Collections.emptyList() : new ArrayList<>(modes);
         String[] names = new String[requested.size()];
@@ -198,7 +222,7 @@ public final class SearchClient implements AutoCloseable {
             data.putDoubleArray(SearchWire.ROUTE_ENDPOINTS, new double[]{origin.latitude, origin.longitude,
                     destination.latitude, destination.longitude});
         }
-        return singleRequest(context, SearchWire.PLAN_ROUTE, data, SearchWire.ROUTE_TIMEOUT_MS, msg -> {
+        return singleRequest(context, operation, data, SearchWire.ROUTE_TIMEOUT_MS, msg -> {
             if (msg == null || msg.what != SearchWire.ROUTE_PLANS) {
                 callback.onUnavailable();
                 return;
@@ -210,6 +234,12 @@ public final class SearchClient implements AutoCloseable {
                     throw new IOException("Incomplete route reply");
                 }
                 routes = RoutePayload.readReply(result, requested);
+                Provider required = SearchWire.rerouteProvider(operation);
+                if (required != null) {
+                    for (RoutePlan plan : routes) {
+                        if (plan.provider != required) throw new IOException("Reroute source changed");
+                    }
+                }
             } catch (IOException | RuntimeException invalidReply) {
                 callback.onUnavailable();
                 return;

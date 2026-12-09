@@ -13,7 +13,8 @@ import dev.mapsbridge.core.RoutePlan;
 final class NativeRouteTrip {
     private NativeRouteTrip() {}
 
-    static Wire build(RoutePlan plan, int[] starts, int[] ends, int shapeIndex, NativeRouteColors colors) {
+    static Wire build(RoutePlan plan, int[] starts, int[] ends, int shapeIndex, NativeRouteColors colors,
+                      NativeDriveGuidance guidance) {
         Wire summary = summary(plan.mode);
         if (plan.mode == RoutePlan.Mode.TRANSIT) NativeRouteTransit.writeSummary(summary, plan, colors);
         MeasureFormat format = formatter();
@@ -66,11 +67,14 @@ final class NativeRouteTrip {
                 // AMap reports a turn at the end of the preceding road. Separate
                 // carriageways can have distinct vertices on either side of the junction.
                 int vertex = i > 0 && step.turn != RoutePlan.Turn.UNKNOWN ? ends[i - 1] : starts[i];
-                group.message(2, maneuver(step, vertex, i == 0, step.displayDistanceMeters(), format));
+                Wire roadStep = maneuver(step, vertex, i == 0, step.displayDistanceMeters(), format);
+                if (guidance != null) guidance.write(roadStep, i);
+                group.message(2, roadStep);
             }
             Wire arrival = new Wire();
             arrival.integer(7, 30); // ccbp.DESTINATION. Maps supplies the destination name.
             arrival.integer(16, ends[ends.length - 1]);
+            if (guidance != null) guidance.write(arrival, plan.steps.size());
             group.message(2, arrival);
             leg.message(2, group);
         }
@@ -90,7 +94,7 @@ final class NativeRouteTrip {
         // Each maneuver already has a preview instruction and an index in the shared
         // polyline. The host tests level 6 for the details sheet; full navigation
         // requires the distinct TURN_BY_TURN (4) response.
-        trip.integer(42, 6); // cjqq.TURN_BY_TURN_STEPS
+        trip.integer(42, guidance == null ? 6 : 4); // TURN_BY_TURN_STEPS / TURN_BY_TURN
         return trip;
     }
 
@@ -112,6 +116,9 @@ final class NativeRouteTrip {
         Wire summary = summary(step.mode);
         // yib.d carries this maneuver's forward distance onto the next step shown in Maps.
         summary.message(3, distance(meters, format));
+        if (step.mode == RoutePlan.Mode.DRIVING && step.durationSeconds >= 0) {
+            summary.message(4, duration(step.durationSeconds, format));
+        }
         String instruction = step.mode == RoutePlan.Mode.TRANSIT ? NativeRouteTransit.instruction(step) : step.instruction;
         if (!instruction.isEmpty()) {
             Wire text = new Wire();
@@ -145,6 +152,7 @@ final class NativeRouteTrip {
             case KEEP_LEFT -> directedTurn(maneuver, 3, 4, 1);
             case KEEP_RIGHT -> directedTurn(maneuver, 3, 4, 2);
             case U_TURN_LEFT -> directedTurn(maneuver, 4, 5, 1);
+            case U_TURN -> directedTurn(maneuver, 4, 5, 0);
         }
     }
 

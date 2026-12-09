@@ -26,6 +26,10 @@ public final class SourceAccess extends ContentProvider {
         return enabled(maps, "routes");
     }
 
+    public static boolean navigationEnabled(Context maps) {
+        return enabled(maps, "navigation");
+    }
+
     private static boolean enabled(Context maps, String column) {
         try (Cursor c = maps.getContentResolver().query(CURRENT, new String[]{column}, null, null, null)) {
             return c != null && c.moveToFirst() && c.getInt(c.getColumnIndexOrThrow(column)) == 1;
@@ -49,7 +53,7 @@ public final class SourceAccess extends ContentProvider {
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {
         if (!CURRENT.equals(uri)) throw new IllegalArgumentException("Unknown source URI");
         if (!SearchWire.MAPS.equals(getCallingPackage())) throw new SecurityException("Maps access only");
-        String[] columns = projection == null ? new String[]{"source", "suggestions", "routes"} : projection;
+        String[] columns = projection == null ? new String[]{"source", "suggestions", "routes", "navigation"} : projection;
         MatrixCursor result = new MatrixCursor(columns, 1);
         SearchSettings settings = new SearchSettings(getContext());
         Provider source = settings.defaultProvider();
@@ -58,8 +62,12 @@ public final class SourceAccess extends ContentProvider {
             for (String column : columns) {
                 if ("source".equals(column)) {
                     row.add(source.name());
-                } else if ("suggestions".equals(column) || "routes".equals(column)) {
-                    boolean enabled = "routes".equals(column) ? settings.routesEnabled() : settings.suggestionsEnabled();
+                } else if ("suggestions".equals(column) || "routes".equals(column) || "navigation".equals(column)) {
+                    boolean enabled = switch (column) {
+                        case "routes" -> settings.routesEnabled();
+                        case "navigation" -> settings.navigationEnabled();
+                        default -> settings.suggestionsEnabled();
+                    };
                     if (enabled) {
                         try {
                             SearchSettings.Profile profile = settings.load(source);

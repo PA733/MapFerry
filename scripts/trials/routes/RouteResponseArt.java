@@ -22,7 +22,13 @@ import dev.mapsbridge.core.RoutePlan;
 public final class RouteResponseArt {
     public static void main(String[] args) {
         try {
-            ClassLoader host = new PathClassLoader(args[0], RouteResponseArt.class.getClassLoader());
+            boolean nativeTranslation = args.length == 3 && "navigation-translate".equals(args[1]);
+            boolean nativeReplay = args.length == 3 && "navigation-replay".equals(args[1]);
+            boolean baiduNavigation = args.length == 3 && "baidu-navigation".equals(args[1]);
+            ClassLoader parent = RouteResponseArt.class.getClassLoader();
+            ClassLoader host = nativeTranslation || nativeReplay || baiduNavigation
+                    ? new PathClassLoader(args[0] + ":" + args[2], args[2] + "!/lib/arm64-v8a", parent)
+                    : new PathClassLoader(args[0], parent);
             if (android.os.Looper.getMainLooper() == null) android.os.Looper.prepareMainLooper();
             // Resolve the same members and enforce the same type guards as the production hook
             // installer. This independent shell process never attaches a hook or dispatches an RPC.
@@ -38,7 +44,32 @@ public final class RouteResponseArt {
             Context context = new ContextWrapper(null) {
                 @Override public Resources getResources() { return res; }
             };
+            if (nativeReplay) {
+                NativeDrivingReplayFixture.verify(host, context);
+                System.out.println("OK native-guidance-replay");
+                return;
+            }
+            if (nativeTranslation) {
+                NativeTripTranslationFixture.verify(host, context);
+                return;
+            }
             Locale.setDefault(Locale.SIMPLIFIED_CHINESE); // Only this shell fixture process.
+            if (baiduNavigation) {
+                BaiduNavigationFixture.verify(host, context);
+                System.out.println("OK native-baidu-navigation");
+                return;
+            }
+            if (args.length == 2 && args[1].equals("navigation-reroute")) {
+                NativeRerouteFixture.verify(host, context);
+                System.out.println("OK native-reroute");
+                return;
+            }
+            if (args.length == 2 && args[1].equals("navigation-contract")) {
+                inspectDriverNavigation(host, context);
+                NativeGuidanceDataFixture.verify(host, context);
+                System.out.println("OK native-navigation-contract");
+                return;
+            }
             TransferSegmentsFixture.verify(host, context);
             TransitPolylineFixture.verify(host, context);
             for (RoutePlan.Mode mode : RoutePlan.Mode.values()) verify(host, context, mode);
@@ -51,6 +82,42 @@ public final class RouteResponseArt {
         } catch (Throwable error) {
             error.printStackTrace(System.err);
             System.exit(1);
+        }
+    }
+
+    // Observe the actual Maps model, without setting a navigation flag, starting a service
+    // or submitting either of these synthetic driving alternatives to a server.
+    private static void inspectDriverNavigation(ClassLoader host, Context context) throws Exception {
+        Coordinates start = Coordinates.wgs84(39.9100, 116.4010);
+        Coordinates end = Coordinates.wgs84(39.9050, 116.3910);
+        List<RoutePlan> plans = new ArrayList<>();
+        for (double latitude : new double[]{39.9110, 39.9070}) {
+            Coordinates junction = Coordinates.wgs84(latitude, 116.3980).toGcj02();
+            RoutePlan.Step first = new RoutePlan.Step(RoutePlan.Mode.DRIVING, "驶至路口",
+                    Arrays.asList(start.toGcj02(), junction), 600);
+            RoutePlan.Step next = new RoutePlan.Step(RoutePlan.Mode.DRIVING, "驶向终点",
+                    Arrays.asList(junction, end.toGcj02()), 800).withTurn(RoutePlan.Turn.RIGHT);
+            plans.add(new RoutePlan(Provider.AMAP, RoutePlan.Mode.DRIVING, 1400, 240, Arrays.asList(first, next)));
+        }
+        byte[] response = NativeRouteResponse.build(plans, waypoint(start), start, waypoint(end), end,
+                java.util.Collections.emptyList(), -1);
+        Object routes = parseRoutes(host, response);
+        equal(plans.size(), call(routes, "c"));
+        for (int i = 0; i < plans.size(); i++) {
+            Object trip = routes.getClass().getMethod("x", int.class).invoke(routes, i);
+            equal(i, call(trip, "o"));
+            Object model = describe(host, context, routes, i, start, end);
+            Object[] steps = (Object[]) field(model, "j");
+            int populated = 0;
+            for (Object step : steps) {
+                if (!((List<?>) field(step, "E")).isEmpty()) populated++;
+            }
+            boolean upgrade = (Boolean) host.loadClass("vtq").getMethod("v", trip.getClass(), int.class)
+                    .invoke(null, trip, 1);
+            System.out.println("alternative=" + i + " detail=" + ((Enum<?>) call(trip, "w")).name()
+                    + " hasStartHint=" + call(trip, "P") + " requiresUpgrade=" + upgrade
+                    + " hasUpgradeData=" + call(trip, "aa")
+                    + " stepsWithGuidance=" + populated + "/" + steps.length + " navigable=" + field(model, "Q"));
         }
     }
 
@@ -234,7 +301,7 @@ public final class RouteResponseArt {
     }
 
     // The shell process does not install Maps' application feature-flag registry.
-    private static Object defaultFlags(ClassLoader host, String message) throws Exception {
+    static Object defaultFlags(ClassLoader host, String message) throws Exception {
         Class<?> type = host.loadClass("azce");
         Object flags = type.getConstructors()[0].newInstance(null, null, null);
         java.lang.reflect.Field cached = type.getDeclaredField("f");

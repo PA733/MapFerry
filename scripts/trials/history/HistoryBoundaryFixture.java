@@ -147,7 +147,7 @@ public final class HistoryBoundaryFixture {
     }
 
     private JSONObject run() throws Exception {
-        require(database.getVersion() == 2, "Boundary checks require v2 allocator schema");
+        require(database.getVersion() == 3, "Boundary checks require v3 allocator schema");
         long nines18 = 999999999999999999L;
         long nines19 = Long.parseUnsignedLong("9999999999999999999");
         long hexNines = 0x9999999999999999L;

@@ -4,29 +4,94 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.UUID;
 import java.util.List;
+import java.util.Collections;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import cn.mapsbridge.hook.NativePlaceResponse.Wire;
 import dev.mapsbridge.core.Coordinates;
+import dev.mapsbridge.core.Provider;
 import dev.mapsbridge.core.RoutePlan;
 
-/** Local GetDirections preview response for the verified Maps 26.49 protocol. */
+/** Local GetDirections response for the verified Maps 26.49 protocol. */
 final class NativeRouteResponse {
     private static final String DRIVE_ID_PREFIX = "mapsbridge-drive-" + UUID.randomUUID() + "/";
+    private static final String DMS_ANGLE = "(\\d{1,3})[°º]\\s*(\\d{1,2})['′]\\s*(\\d{1,2}(?:\\.\\d+)?)\\s*[\"″]\\s*";
+    private static final Pattern DMS_LABEL = Pattern.compile(
+            DMS_ANGLE + "([NS])\\s*[,，]?\\s*" + DMS_ANGLE + "([EW])", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DECIMAL_LABEL = Pattern.compile(
+            "([+-]?\\d{1,2}\\.\\d+)\\s*[,，]\\s*([+-]?\\d{1,3}\\.\\d+)");
 
     private NativeRouteResponse() {}
 
     static boolean isProviderDriveTrip(String tripId) {
-        return tripId != null && tripId.startsWith(DRIVE_ID_PREFIX);
+        return driveTripProvider(tripId) != null;
+    }
+
+    static Provider driveTripProvider(String tripId) {
+        if (tripId == null || !tripId.startsWith(DRIVE_ID_PREFIX)) return null;
+        int start = DRIVE_ID_PREFIX.length();
+        int end = tripId.indexOf('/', start);
+        if (end < 0 || end + 1 == tripId.length()) return null;
+        return switch (tripId.substring(start, end)) {
+            case "AMAP" -> Provider.AMAP;
+            case "BAIDU" -> Provider.BAIDU;
+            default -> null;
+        };
+    }
+
+    static Provider navigationTripProvider(String tripId) {
+        Provider provider = driveTripProvider(tripId);
+        if (provider == null) return null;
+        int modeMarker = DRIVE_ID_PREFIX.length() + provider.name().length();
+        return tripId.startsWith("/guidance/", modeMarker) && tripId.length() > modeMarker + "/guidance/".length()
+                ? provider : null;
     }
 
     static byte[] build(List<RoutePlan> plans, byte[] originWaypoint, Coordinates origin,
                         byte[] destinationWaypoint, Coordinates destination, List<Integer> tabModes, int selectedTab) {
+        return build(plans, originWaypoint, origin, destinationWaypoint, destination, tabModes, selectedTab, false);
+    }
+
+    // Navigation is opt-in. Each alternative independently qualifies for driving guidance.
+    static byte[] build(List<RoutePlan> plans, byte[] originWaypoint, Coordinates origin,
+                        byte[] destinationWaypoint, Coordinates destination, List<Integer> tabModes, int selectedTab,
+                        boolean includeDrivingGuidance) {
+        return build(plans, originWaypoint, origin, destinationWaypoint, destination, tabModes, selectedTab,
+                includeDrivingGuidance, null);
+    }
+
+    static byte[] build(List<RoutePlan> plans, byte[] originWaypoint, Coordinates origin,
+                        byte[] destinationWaypoint, Coordinates destination, List<Integer> tabModes, int selectedTab,
+                        boolean includeDrivingGuidance, Consumer<String> guidedId) {
+        return encode(plans, originWaypoint, origin, destinationWaypoint, destination, tabModes,
+                selectedTab, includeDrivingGuidance, null, guidedId);
+    }
+
+    static byte[] buildReroute(List<RoutePlan> alternatives, NativeRouteRequest request, BiConsumer<String, RoutePlan> issued) {
+        // The user did not select an alternative for this new origin. Deliver the first complete
+        // driving plan in provider order so the host receives a single recommended replacement.
+        for (RoutePlan plan : alternatives) {
+            if (NativeDriveGuidance.from(plan) != null) {
+                return encode(Collections.singletonList(plan), request.originWaypoint, request.origin,
+                        request.destinationWaypoint, request.destination, Collections.emptyList(), -1, true, issued, null);
+            }
+        }
+        throw new IllegalArgumentException("Missing driving guidance");
+    }
+
+    private static byte[] encode(List<RoutePlan> plans, byte[] originWaypoint, Coordinates origin,
+                                 byte[] destinationWaypoint, Coordinates destination, List<Integer> tabModes,
+                                 int selectedTab, boolean includeDrivingGuidance, BiConsumer<String, RoutePlan> issued,
+                                 Consumer<String> guidedId) {
         if (plans.isEmpty() || plans.size() > RoutePlan.Mode.values().length * RoutePlan.MAX_ALTERNATIVES) {
             throw new IllegalArgumentException("Unexpected number of route alternatives");
         }
         Wire directions = new Wire(); // cqzc
         directions.message(1, resolvedWaypoint(originWaypoint, origin));
-        directions.message(1, resolvedWaypoint(destinationWaypoint, destination));
+        directions.message(1, resolvedWaypoint(arrivalWaypoint(destinationWaypoint, destination), destination));
         directions.integer(3, 0); // recommended trip index
         directions.integer(4, 0); // cjnj.SUCCESS
         EnumMap<RoutePlan.Mode, Integer> counts = new EnumMap<>(RoutePlan.Mode.class);
@@ -46,11 +111,16 @@ final class NativeRouteResponse {
             int[] starts = new int[plan.steps.size()];
             int[] ends = new int[starts.length];
             directions.message(8, shape(plan, starts, ends));
-            Wire trip = NativeRouteTrip.build(plan, starts, ends, i, colors);
+            NativeDriveGuidance guidance = includeDrivingGuidance ? NativeDriveGuidance.from(plan) : null;
+            Wire trip = NativeRouteTrip.build(plan, starts, ends, i, colors, guidance);
             if (!tabModes.isEmpty() || plan.mode == RoutePlan.Mode.DRIVING) {
                 String id = queryId + "-" + i;
-                if (plan.mode == RoutePlan.Mode.DRIVING) id = DRIVE_ID_PREFIX + id;
+                if (plan.mode == RoutePlan.Mode.DRIVING) {
+                    id = DRIVE_ID_PREFIX + plan.provider.name() + (guidance == null ? "/" : "/guidance/") + id;
+                }
                 if (!tabModes.isEmpty()) tripIds.add(id);
+                if (issued != null) issued.accept(id, plan);
+                if (guidance != null && guidedId != null) guidedId.accept(id);
                 trip.text(49, id); // cjty.H, local reference used by wys.c and wvq.b
             }
             directions.message(2, trip);
@@ -107,6 +177,55 @@ final class NativeRouteResponse {
         }
         metadata.integer(2, selected);
         return metadata;
+    }
+
+    /** Attach the selected place's title to its existing Maps waypoint, including its original FeatureID. */
+    static byte[] namedWaypoint(byte[] original, String verifiedName) {
+        if (verifiedName == null || verifiedName.trim().isEmpty()) return original;
+        return withWaypointText(original, 4, verifiedName);
+    }
+
+    private static byte[] withWaypointText(byte[] original, int tag, String name) {
+        Wire waypoint = new Wire();
+        NativeRouteRequest.copyWithoutWaypointText(original, tag, waypoint);
+        waypoint.text(tag, name);
+        return waypoint.toByteArray();
+    }
+
+    private static byte[] arrivalWaypoint(byte[] original, Coordinates destination) {
+        String title = NativeRouteRequest.waypointTitle(original);
+        String label = NativeRouteRequest.waypointText(original, 1);
+        if (title == null || title.equals(label)) return original;
+        // The 26.49 arrival placemark copies cjur #1 ahead of #4 into cqyu.l,
+        // the primary text read by the arrival sheet. An omitted #1 can also leave
+        // a coordinate label on the request-side waypoint when Maps merges the response.
+        if (label == null || label.trim().isEmpty()) return withWaypointText(original, 1, title);
+        return coordinateLabelFor(label, destination) ? withWaypointText(original, 1, title) : original;
+    }
+
+    static boolean coordinateLabelFor(String label, Coordinates destination) {
+        if (label == null) return false;
+        Coordinates point = destination.toWgs84();
+        Matcher dms = DMS_LABEL.matcher(label.trim());
+        if (dms.matches()) return sameAngle(dms, 1, point.latitude) && sameAngle(dms, 5, point.longitude);
+        Matcher decimal = DECIMAL_LABEL.matcher(label.trim());
+        return decimal.matches() && sameRoundedNumber(decimal.group(1), point.latitude)
+                && sameRoundedNumber(decimal.group(2), point.longitude);
+    }
+
+    private static boolean sameAngle(Matcher match, int index, double signedDegrees) {
+        int degrees = Integer.parseInt(match.group(index)), minutes = Integer.parseInt(match.group(index + 1));
+        String seconds = match.group(index + 2), direction = match.group(index + 3);
+        if (minutes >= 60 || Double.parseDouble(seconds) >= 60) return false;
+        boolean negative = direction.equalsIgnoreCase("S") || direction.equalsIgnoreCase("W");
+        if (negative != (signedDegrees < 0)) return false;
+        return sameRoundedNumber(seconds, (Math.abs(signedDegrees) - degrees) * 3600 - minutes * 60);
+    }
+
+    private static boolean sameRoundedNumber(String printed, double actual) {
+        int dot = printed.indexOf('.');
+        int decimals = dot < 0 ? 0 : printed.length() - dot - 1;
+        return Math.abs(Double.parseDouble(printed) - actual) <= 0.5 * Math.pow(10, -decimals) + 1e-7;
     }
 
     // Echo the two request cjur messages locally. Their identity and display names must

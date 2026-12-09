@@ -1,0 +1,281 @@
+package cn.mapsbridge.hook;
+
+import java.lang.reflect.Field;
+import java.lang.ref.WeakReference;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
+
+import dev.mapsbridge.core.Coordinates;
+import dev.mapsbridge.core.Provider;
+import dev.mapsbridge.core.RoutePlan;
+
+/** Replays the 26.49 native job and its online dispatch with distinct input and wire messages. */
+public final class RerouteOwnerFixture {
+    public enum Reason { NEW_DIRECTIONS, TRIP_UPDATE, REROUTE }
+    public record Trip(String M) {}
+    public static final class Point {
+        public final double a, b;
+        Point(double a, double b) { this.a = a; this.b = b; }
+        public Point v() { return this; }
+    }
+    public record Location(Point q) {}
+    public record Waypoint(Point m) {}
+    public record Shape(List<Point> vertices) {
+        public int g() { return vertices.size(); }
+        public Point n(int index) { return vertices.get(index); }
+    }
+    public static final class Step { public int h; }
+    public static final class State { public Step d = new Step(); }
+    public static final class Driver {
+        public Model d;
+        public State a = new State();
+        public Object h(Location fix, boolean active) { return null; }
+    }
+    public static final class Model {
+        public final Trip ac;
+        public boolean Q = true;
+        public Shape k;
+        public int count = 2;
+        public Point goal = new Point(23.1406, 113.3199);
+        Model(String id) { ac = new Trip(id); }
+        public int n() { return count; }
+        public Waypoint w() { return new Waypoint(goal); }
+    }
+    public static final class Planner {
+        public Object b(Object request, Reason reason, Location location, Object timerA, Object timerB, Model current) { return null; }
+    }
+    public static final class Guiders {
+        Model model;
+        public Model c() { return model; }
+    }
+    public static final class Controller {
+        public final Planner n = new Planner();
+        public final Guiders D = new Guiders();
+        Model e() { return D.c(); }
+        public void G(Location loc, Object reason, boolean one, boolean two, boolean three, int four) {}
+    }
+    public static final class Packet {
+        public final Object a = new Object();
+    }
+    public static final class Online {
+        public Object aq(Packet packet) { return null; }
+    }
+    public static final class Task {
+        private final Model q;
+        private final Object r = new Object();
+        private final Reason t;
+        private Location G = new Location(new Point(23.1090, 113.3200));
+        private final Online O = new Online();
+        private final CompletableFuture<Object> K = new CompletableFuture<>();
+        Task(Model model, Reason reason) { q = model; t = reason; }
+        private void q() {}
+    }
+
+    private final HostHooks hooks = new HostHooks();
+    private final Controller controller = new Controller();
+    private final RerouteOwner owner;
+    private final String prefix;
+    private final Provider source;
+
+    private RerouteOwnerFixture(Provider source) throws ReflectiveOperationException {
+        this.source = source;
+        Field marker = NativeRouteResponse.class.getDeclaredField("DRIVE_ID_PREFIX");
+        marker.setAccessible(true);
+        prefix = (String) marker.get(null);
+        controller.D.model = new Model(issuedId("selected-2"));
+        ClassLoader aliases = new ClassLoader(getClass().getClassLoader()) {
+            @Override public Class<?> loadClass(String name) throws ClassNotFoundException {
+                return switch (name) {
+                    case "bmkr" -> Controller.class;
+                    case "bmmn" -> Planner.class;
+                    case "bmmc" -> Task.class;
+                    case "bmkf" -> Guiders.class;
+                    case "yij" -> Model.class;
+                    case "crhu" -> Trip.class;
+                    case "caud" -> Online.class;
+                    case "xsi" -> Packet.class;
+                    case "bmlz" -> Reason.class;
+                    case "yjm" -> Waypoint.class;
+                    case "ajua" -> Location.class;
+                    case "bkaz", "bkas" -> Point.class;
+                    case "bkbe" -> Shape.class;
+                    case "bmdm" -> State.class;
+                    case "bmdh" -> Driver.class;
+                    case "yja" -> Step.class;
+                    case "cqzl", "aipo", "com.google.android.apps.gmm.util.clearcut.metrics.Metrics$TimerMetric" -> Object.class;
+                    default -> super.loadClass(name);
+                };
+            }
+        };
+        owner = RerouteOwner.install(hooks, new HostSymbols(aliases), () -> android.util.Log.isLoggable("MapsBridgeNavTrial", android.util.Log.DEBUG), NavigationTrialArea::allowsReroute, true);
+    }
+
+    private String issuedId(String localId) {
+        return prefix + source.name() + "/guidance/nav-trial/" + localId;
+    }
+
+    private Object hook(String name, Object receiver, Object arguments, Supplier<Object> next) {
+        return hooks.rerouteHooks.get("trial-reroute-" + name).apply(new HostHooks.Chain(receiver, arguments, next));
+    }
+
+    private void submit(Task task, boolean explicit) {
+        Supplier<Object> b = () -> hook("job", controller.n,
+                new Object[]{task.r, task.t, task.G, null, null, task.q}, () -> task.K);
+        if (explicit) hook("context", controller, new Object[6], b);
+        else b.get();
+    }
+
+    private Packet dispatch(Task task, boolean online) {
+        Packet packet = new Packet();
+        Supplier<Object> aq = () -> hook("envelope", task.O, packet, () -> null);
+        if (online) hook("online", task, null, aq);
+        else aq.get();
+        return packet;
+    }
+
+    private RerouteOwner.Ticket fresh(Task task) {
+        submit(task, true);
+        Packet packet = dispatch(task, true);
+        check(owner.take(new Object()) == null);
+        RerouteOwner.Ticket result = owner.take(packet.a);
+        check(result != null && result.provider() == source && result.isCurrent() && owner.take(packet.a) == null);
+        check(result.origin().latitude == task.G.q.a && result.destination().longitude == task.q.goal.b);
+        return result;
+    }
+
+    public static void main(String[] args) throws Exception {
+        System.setProperty("mapsbridge.rerouteTrial", "true");
+        for (Provider source : List.of(Provider.AMAP, Provider.BAIDU)) verifySource(new RerouteOwnerFixture(source));
+        System.out.println("OK reroute-owner");
+    }
+
+    private static void verifySource(RerouteOwnerFixture f) throws Exception {
+        Model selected = f.controller.e();
+        NativeRouteTransport transport = RouteTransportFixture.transportWithOwner(f.owner);
+        Task unclaimed = new Task(selected, Reason.REROUTE);
+        f.submit(unclaimed, true);
+        Packet pending = f.dispatch(unclaimed, true);
+        System.setProperty("mapsbridge.rerouteTrial", "false");
+        transport.clear();
+        System.setProperty("mapsbridge.rerouteTrial", "true");
+        check(f.owner.take(pending.a) == null);
+
+        Task active = new Task(selected, Reason.REROUTE);
+        f.submit(active, true);
+        Packet inFlight = f.dispatch(active, true);
+        transport.clearPreviews();
+        RerouteOwner.Ticket stillUsable = f.owner.take(inFlight.a);
+        check(stillUsable != null && stillUsable.isCurrent() && stillUsable.provider() == f.source);
+
+        Task a = new Task(selected, Reason.REROUTE);
+        f.submit(a, false);
+        check(f.owner.take(f.dispatch(a, true).a) == null);
+        f.submit(a, true);
+        check(f.owner.take(f.dispatch(a, false).a) == null);
+        Task newer = new Task(selected, Reason.REROUTE);
+        RerouteOwner.Ticket ticket = f.fresh(a);
+        f.submit(newer, true);
+        check(!ticket.isCurrent() && f.owner.take(f.dispatch(a, true).a) == null);
+        ticket = f.fresh(newer);
+        check(!ticket.hostFinished());
+        newer.K.complete("offline wins");
+        check(!ticket.isCurrent() && ticket.hostFinished());
+
+        for (Reason reason : Reason.values()) {
+            Task other = new Task(new Model(f.issuedId("unselected")), reason);
+            f.submit(other, true);
+            check(f.owner.take(f.dispatch(other, true).a) == null);
+        }
+        for (Reason reason : new Reason[]{Reason.TRIP_UPDATE, Reason.NEW_DIRECTIONS}) {
+            Task other = new Task(selected, reason);
+            f.submit(other, true);
+            check(f.owner.take(f.dispatch(other, true).a) == null);
+        }
+
+        selected.count = 3;
+        f.reject(new Task(selected, Reason.REROUTE));
+        selected.count = 2;
+        selected.Q = false;
+        f.reject(new Task(selected, Reason.REROUTE));
+        selected.Q = true;
+        Point goal = selected.goal;
+        selected.goal = new Point(22.3, 114.1);
+        f.reject(new Task(selected, Reason.REROUTE));
+        selected.goal = goal;
+        Task far = new Task(selected, Reason.REROUTE);
+        far.G = new Location(new Point(30.0, 113.0));
+        f.reject(far);
+
+        ticket = f.fresh(new Task(selected, Reason.REROUTE));
+        Model adopted = new Model("Google route");
+        f.controller.D.model = adopted;
+        f.hook("actual-route", f.controller.D, null, () -> adopted);
+        check(!ticket.isCurrent());
+        Task google = new Task(adopted, Reason.REROUTE);
+        f.submit(google, true);
+        check(f.owner.take(f.dispatch(google, true).a) == null);
+        f.controller.D.model = selected;
+        check(!ticket.isCurrent());
+        for (String id : List.of(f.prefix + "nav-trial/legacy", f.prefix + "OTHER/guidance/nav-trial/unrecognized",
+                "other-process/" + f.source.name() + "/guidance/nav-trial/forged", f.prefix + f.source.name() + "/nav-trial/preview-only")) {
+            f.controller.D.model = new Model(id);
+            f.reject(new Task(f.controller.D.model, Reason.REROUTE));
+        }
+        f.controller.D.model = selected;
+        ticket = f.fresh(new Task(selected, Reason.REROUTE));
+        System.setProperty("mapsbridge.rerouteTrial", "false");
+        check(!ticket.isCurrent());
+        System.setProperty("mapsbridge.rerouteTrial", "true");
+        f.verifyGeometryAndProgress(selected);
+    }
+
+    private void reject(Task task) {
+        submit(task, true);
+        check(owner.take(dispatch(task, true).a) == null);
+    }
+
+    private void verifyGeometryAndProgress(Model initial) throws ReflectiveOperationException {
+        Coordinates a = Coordinates.wgs84(23.109, 113.320);
+        Coordinates b = Coordinates.wgs84(23.112, 113.324);
+        RoutePlan.Step road = new RoutePlan.Step(RoutePlan.Mode.DRIVING, "路线", List.of(a.toGcj02(), b.toGcj02()), 150);
+        RoutePlan plan = new RoutePlan(source, RoutePlan.Mode.DRIVING, 150, 15, List.of(road));
+        String id = issuedId("new");
+        Provider other = source == Provider.AMAP ? Provider.BAIDU : Provider.AMAP;
+        String otherId = prefix + other.name() + "/guidance/nav-trial/new";
+        RoutePlan otherPlan = new RoutePlan(other, plan.mode, plan.distanceMeters, plan.durationSeconds, plan.steps);
+        Field adopted = RerouteOwner.Ticket.class.getDeclaredField("adopted");
+        adopted.setAccessible(true);
+        for (String issued : List.of(id, otherId)) {
+            RerouteOwner.Ticket invalid = fresh(new Task(initial, Reason.REROUTE));
+            invalid.issued(issued, issued.equals(id) ? otherPlan : plan);
+            Model candidate = new Model(issued);
+            candidate.k = new Shape(List.of(new Point(a.latitude, a.longitude), new Point(b.latitude, b.longitude)));
+            controller.D.model = candidate;
+            hook("actual-route", controller.D, null, () -> candidate);
+            check(((WeakReference<?>) adopted.get(invalid)).get() == null);
+            controller.D.model = initial;
+        }
+        RerouteOwner.Ticket ticket = fresh(new Task(initial, Reason.REROUTE));
+        ticket.issued(id, plan);
+        Model next = new Model(id);
+        next.k = new Shape(List.of(new Point(a.latitude, a.longitude), new Point(b.latitude, b.longitude)));
+        controller.D.model = next;
+        hook("actual-route", controller.D, null, () -> next);
+        check(((WeakReference<?>) adopted.get(ticket)).get() == next && !ticket.isCurrent());
+        Driver driver = new Driver();
+        driver.d = next;
+        driver.a.d.h = 2;
+        hook("step", driver, null, () -> null);
+        Field step = ticket.getClass().getDeclaredField("lastStep");
+        step.setAccessible(true);
+        check(step.getInt(ticket) == 2);
+        Model wrong = new Model(id);
+        wrong.k = new Shape(List.of(new Point(b.latitude, b.longitude), new Point(a.latitude, a.longitude)));
+        controller.D.model = wrong;
+        hook("actual-route", controller.D, null, () -> wrong);
+        check(((WeakReference<?>) adopted.get(ticket)).get() == null);
+    }
+
+    private static void check(boolean valid) { if (!valid) throw new AssertionError(); }
+}

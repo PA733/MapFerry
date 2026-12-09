@@ -21,6 +21,21 @@ final class SearchWire {
     static final int ALIAS_MISSING = 14;
     static final int PLAN_ROUTE = 15;
     static final int ROUTE_PLANS = 16;
+    static final int REROUTE_AMAP_DRIVING = 17;
+    static final int REROUTE_BAIDU_DRIVING = 18;
+    static final int PLAN_NAVIGATION = 19;
+
+    static boolean isRouteRequest(int kind) {
+        return kind == PLAN_ROUTE || kind == PLAN_NAVIGATION || rerouteProvider(kind) != null;
+    }
+
+    static Provider rerouteProvider(int kind) {
+        return switch (kind) {
+            case REROUTE_AMAP_DRIVING -> Provider.AMAP;
+            case REROUTE_BAIDU_DRIVING -> Provider.BAIDU;
+            default -> null;
+        };
+    }
     static final String ROUTE_MODES = "routeModes";
     static final String ROUTE_ENDPOINTS = "wgs84RouteEndpoints";
     static final String MAX_ROUTE_FORMAT = "maxRouteFormat";
@@ -28,6 +43,8 @@ final class SearchWire {
     static final String STYLED_ROUTES = "routesV2";
     static final String DETAILED_ROUTES = "routesV3";
     static final String MANEUVER_ROUTES = "routesV4";
+    static final String ARRIVAL_ROUTES = "routesV5";
+    static final String PROVIDER_ARRIVAL_ROUTES = "routesV6";
     static final int ROUTE_TIMEOUT_MS = 30_000;
     static final String MODULE = "cn.mapsbridge";
     static final String SERVICE = "cn.mapsbridge.ipc.SearchService";
@@ -42,6 +59,7 @@ final class SearchWire {
     static final String WANT_ALIASES = "wantPlaceAliases";
     static final String ALIAS_HIGH = "placeAliasHigh";
     static final String ALIAS_LOW = "placeAliasLow";
+    static final String ALIAS_DISPLAY_NAME = "alias_display_name";
     static final String LATITUDE = "wgs84Latitude";
     static final String LONGITUDE = "wgs84Longitude";
     static final String CENTER_AVAILABLE = "hasWgs84Center";
@@ -53,12 +71,17 @@ final class SearchWire {
     static final String SETTINGS = "settings";
     static final int MAX_CHARS = 80;
     static final int MAX_ID_CHARS = 200;
+    static final int MAX_NAME_CHARS = 256;
 
     static boolean completeId(String id) {
         return id != null && id.length() <= MAX_ID_CHARS && !id.trim().isEmpty();
     }
 
-    static void putPlaceId(Bundle data, Provider provider, String id, PlaceAliasStore store) {
+    static String completeDisplayName(String name) {
+        return name != null && name.length() <= MAX_NAME_CHARS && !name.trim().isEmpty() ? name : null;
+    }
+
+    static void putPlaceId(Bundle data, Provider provider, String id, String displayName, PlaceAliasStore store) {
         if (id == null) id = "";
         if (store == null) {
             data.putString(ID, id.substring(0, Math.min(id.length(), MAX_ID_CHARS)));
@@ -67,7 +90,7 @@ final class SearchWire {
             data.putString(ID, "");
         } else {
             data.putString(ID, id);
-            putAlias(data, store.getOrCreate(provider, id));
+            putAlias(data, store.getOrCreate(provider, id, displayName));
         }
     }
 
@@ -87,6 +110,7 @@ final class SearchWire {
         if (place != null) {
             data.putString(PROVIDER, place.provider.name());
             data.putString(ID, place.poiId);
+            if (place.displayName != null) data.putString(ALIAS_DISPLAY_NAME, place.displayName);
         }
         return data;
     }
@@ -99,7 +123,8 @@ final class SearchWire {
                 || id == null || id.trim().isEmpty()) {
             throw new IllegalArgumentException("Invalid place alias reply");
         }
-        return new PlaceAliasStore.PlaceRef(Provider.valueOf(name), id);
+        return new PlaceAliasStore.PlaceRef(Provider.valueOf(name), id,
+                completeDisplayName(data.getString(ALIAS_DISPLAY_NAME)));
     }
 
     private SearchWire() {}

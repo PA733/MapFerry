@@ -3,9 +3,12 @@ package cn.mapsbridge.hook;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 import dev.mapsbridge.core.Coordinates;
 import dev.mapsbridge.core.RoutePlan;
@@ -13,6 +16,9 @@ import dev.mapsbridge.core.RoutePlanner;
 
 /** Reads the TactileDirectionsRequestProto at the verified GetDirections transport boundary. */
 final class NativeRouteRequest {
+    private static final Pattern COORDINATE_LABEL = Pattern.compile(
+            "^[+−\\-()\\s\\p{Nd}.,，°º′″'\"NSEW北南东西]+$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern FEATURE_ID = Pattern.compile("0[xX][0-9a-fA-F]{1,16}:0[xX][0-9a-fA-F]{1,16}");
     final List<RoutePlan.Mode> modes;
     // The mixed response metadata is indexed by the original list, including unsupported tabs.
     final List<Integer> tabModes;
@@ -37,6 +43,106 @@ final class NativeRouteRequest {
 
     static NativeRouteRequest parse(byte[] proto) {
         return parse(proto, false);
+    }
+
+    /** Structural diagnostics for an already owner-bound trial request. Never format field payloads. */
+    static String rerouteShape(byte[] proto) {
+        if (proto == null || proto.length > 256 * 1024) return "unavailable";
+        try {
+            Message body = new Message(ByteBuffer.wrap(proto)).message(1);
+            Message context = body.message(34);
+            Message options = body.message(6);
+            List<Field> points = body.all(1);
+            StringBuilder summary = new StringBuilder("body=").append(body.schema())
+                    .append(" options=").append(options.schema())
+                    .append(" context=").append(context.enumCode(1)).append('/').append(context.enumCode(2))
+                    .append(" detail=").append(body.enumCode(5))
+                    .append(" mode=").append(options.message(17).enumCode(1))
+                    .append(" waypoints=").append(points.size());
+            for (int i = 0; i < Math.min(2, points.size()); i++) {
+                Message point = new Message(points.get(i).bytes(2));
+                summary.append(" w").append(i).append('=').append(point.schema())
+                        .append('/').append(point.enumCode(5)).append('/').append(point.enumCode(6));
+            }
+            return summary.toString();
+        } catch (IllegalArgumentException | BufferUnderflowException malformed) {
+            return "unavailable";
+        }
+    }
+
+    /** Decode only after the online attempt has been bound to a current, owned REROUTE job. */
+    static NativeRouteRequest parseReroute(byte[] proto, Coordinates fix, Coordinates previousDestination) {
+        return parseReroute(proto, fix, previousDestination, ignored -> {});
+    }
+
+    static NativeRouteRequest parseReroute(byte[] proto, Coordinates fix, Coordinates previousDestination,
+                                          Consumer<String> rejection) {
+        if (proto == null || proto.length > 256 * 1024 || fix == null || previousDestination == null
+                || fix.crs != Coordinates.Crs.WGS84 || previousDestination.crs != Coordinates.Crs.WGS84
+                || !RoutePlanner.isMainlandEndpoint(fix) || !RoutePlanner.isMainlandEndpoint(previousDestination)) {
+            rejection.accept("invalid-endpoints");
+            return null;
+        }
+        try {
+            Message packet = new Message(ByteBuffer.wrap(proto));
+            Message body = packet.message(1);
+            Message context = body.message(34);
+            Message options = body.message(6);
+            // bmkr.G explicitly asks for REROUTE_AND_ALTERNATES_FROM_NEW_LOCATION (#19.1 = 5).
+            if (context.integer(1, -1) != 11 || context.integer(2, -1) != 4 || body.integer(5, -1) != 4
+                    || body.message(19).integer(1, -1) != 5) {
+                rejection.accept("other-context");
+                return null;
+            }
+            if (options.message(17).integer(1, -1) != 0 || !supportsOptions(options, RoutePlan.Mode.DRIVING)) {
+                rejection.accept("unsupported-options");
+                return null;
+            }
+            List<Field> stops = body.all(1);
+            if (stops.size() != 2 || body.hasAny(9)) {
+                rejection.accept("remaining-waypoints");
+                return null;
+            }
+            // bmmj.b resolves a coordinate-less MY_LOCATION from cqzl.f/coei.f/coeg
+            // before building the replacement group. Compare that same recorded fix
+            // with this job's own navigation sample before sending a provider query.
+            Message recorded = packet.message(6).message(5);
+            Coordinates packetFix = recorded.fields.isEmpty() ? null
+                    : Coordinates.wgs84(recorded.signedE7(1), recorded.signedE7(2));
+            if (packetFix != null && (!RoutePlanner.isMainlandEndpoint(packetFix)
+                    || packetFix.distanceMetersTo(fix) > 5)) {
+                rejection.accept("fix-mismatch");
+                return null;
+            }
+            byte[] origin = matchingWaypoint(stops.get(0), fix, packetFix != null);
+            byte[] destination = matchingWaypoint(stops.get(1), previousDestination, false);
+            if (origin == null || destination == null) {
+                rejection.accept(origin == null ? "origin-mismatch" : "destination-mismatch");
+                return null;
+            }
+            return new NativeRouteRequest(Collections.singletonList(RoutePlan.Mode.DRIVING), Collections.emptyList(),
+                    -1, fix, previousDestination, origin, destination, -1);
+        } catch (IllegalArgumentException | BufferUnderflowException malformed) {
+            rejection.accept("malformed");
+            return null;
+        }
+    }
+
+    private static byte[] matchingWaypoint(Field field, Coordinates expected, boolean allowMyLocation) {
+        ByteBuffer encoded = field.bytes(2);
+        Message waypoint = new Message(encoded.duplicate());
+        Message point = waypoint.message(3);
+        boolean myLocation = waypoint.integer(5, -1) == 0 && waypoint.integer(6, -1) == 4;
+        if (myLocation && !allowMyLocation) return null;
+        if (point.fields.isEmpty()) {
+            if (!allowMyLocation || !myLocation) return null;
+        } else {
+            Coordinates geographic = Coordinates.wgs84(point.coordinate(3), point.coordinate(4));
+            if (!RoutePlanner.isMainlandEndpoint(geographic) || geographic.distanceMetersTo(expected) > 5) return null;
+        }
+        byte[] original = new byte[encoded.remaining()];
+        encoded.get(original);
+        return original;
     }
 
     /** Only used to decide whether the clicked place's cached preview can be refreshed. */
@@ -107,6 +213,61 @@ final class NativeRouteRequest {
 
     boolean needsCurrentLocation() {
         return locationIndex >= 0;
+    }
+
+    static String displayName(String candidate) {
+        if (candidate == null) return null;
+        String name = candidate.trim();
+        if (name.isEmpty() || name.length() > 256) return null;
+        if (name.chars().anyMatch(Character::isDigit) && COORDINATE_LABEL.matcher(name).matches()
+                && (name.contains(",") || name.contains("，") || name.contains("°"))) return null;
+        return name;
+    }
+
+    static String waypointName(byte[] waypoint) {
+        String title = waypointTitle(waypoint);
+        return title == null ? displayName(waypointText(waypoint, 1)) : title;
+    }
+
+    static String waypointTitle(byte[] waypoint) {
+        return displayName(waypointText(waypoint, 4));
+    }
+
+    static String waypointFeature(byte[] waypoint) {
+        String feature = waypointText(waypoint, 2);
+        return validFeature(feature) ? feature : null;
+    }
+
+    static boolean validFeature(String feature) {
+        return feature != null && FEATURE_ID.matcher(feature).matches() && !feature.equalsIgnoreCase("0x0:0x0");
+    }
+
+    static String waypointText(byte[] waypoint, int number) {
+        if (waypoint == null) return null;
+        try {
+            Message point = new Message(ByteBuffer.wrap(waypoint));
+            if (point.integer(5, -1) == 0 && point.integer(6, -1) == 4) return null;
+            Field field = point.single(number);
+            if (field == null) return null;
+            ByteBuffer data = field.bytes(2);
+            if (data.remaining() > 1024) return null;
+            return StandardCharsets.UTF_8.newDecoder().decode(data).toString();
+        } catch (java.nio.charset.CharacterCodingException | IllegalArgumentException | BufferUnderflowException changed) {
+            return null;
+        }
+    }
+
+    NativeRouteRequest withDestinationName(String name) {
+        if (locationIndex == 1 || displayName(name) == null) return this;
+        return new NativeRouteRequest(modes, tabModes, selectedTab, origin, destination, originWaypoint,
+                NativeRouteResponse.namedWaypoint(destinationWaypoint, name), locationIndex);
+    }
+
+    NativeRouteRequest withoutDestinationTitle() {
+        NativePlaceResponse.Wire clean = new NativePlaceResponse.Wire();
+        copyWithoutWaypointText(destinationWaypoint, 4, clean);
+        return new NativeRouteRequest(modes, tabModes, selectedTab, origin, destination, originWaypoint,
+                clean.toByteArray(), locationIndex);
     }
 
     RoutePlan.Mode selectedMode() {
@@ -182,6 +343,16 @@ final class NativeRouteRequest {
                 && new Message(preferences.get(1).bytes(2)).integer(1, -1) == 1);
     }
 
+    static void copyWithoutWaypointText(byte[] waypoint, int tag, NativePlaceResponse.Wire output) {
+        int from = 0;
+        for (Field title : new Message(ByteBuffer.wrap(waypoint)).all(tag)) {
+            if (title.type != 2) continue;
+            output.write(waypoint, from, title.offset - from);
+            from = title.data.arrayOffset() + title.data.limit();
+        }
+        output.write(waypoint, from, waypoint.length - from);
+    }
+
     /** Bounded views of individual protobuf messages. Parse only the nested types used above. */
     private static final class Message {
         private static final Message EMPTY = new Message(ByteBuffer.allocate(0));
@@ -189,12 +360,13 @@ final class NativeRouteRequest {
 
         Message(ByteBuffer in) {
             while (in.hasRemaining()) {
+                int offset = in.position();
                 long tag = varint(in);
                 if (fields.size() >= 256 || tag < 8 || tag > 0xffffffffL) throw new IllegalArgumentException();
                 int number = (int) (tag >>> 3);
                 int type = (int) tag & 7;
                 if (type == 0) {
-                    fields.add(new Field(number, type, varint(in), null));
+                    fields.add(new Field(number, type, varint(in), null, offset));
                     continue;
                 }
                 long size;
@@ -207,7 +379,7 @@ final class NativeRouteRequest {
                 if (size < 0 || size > in.remaining()) throw new IllegalArgumentException();
                 ByteBuffer bytes = in.slice();
                 bytes.limit((int) size);
-                fields.add(new Field(number, type, 0, bytes));
+                fields.add(new Field(number, type, 0, bytes, offset));
                 in.position(in.position() + (int) size);
             }
         }
@@ -216,6 +388,25 @@ final class NativeRouteRequest {
             List<Field> matches = new ArrayList<>();
             for (Field field : fields) if (field.number == number) matches.add(field);
             return matches;
+        }
+
+        private String enumCode(int number) {
+            Field field = single(number);
+            if (field == null) return "-";
+            return field.type == 0 && field.value >= 0 && field.value < 64 ? Long.toString(field.value) : "?";
+        }
+
+        private String schema() {
+            StringBuilder result = new StringBuilder();
+            long seen = 0;
+            for (Field field : fields) {
+                if (field.number > 63 || (seen & (1L << field.number)) != 0) continue;
+                if (Long.bitCount(seen) == 16) { result.append('+'); break; }
+                seen |= 1L << field.number;
+                if (result.length() > 0) result.append(',');
+                result.append(field.number).append(':').append(field.type);
+            }
+            return result.toString();
         }
 
         boolean hasAny(int... numbers) {
@@ -253,6 +444,12 @@ final class NativeRouteRequest {
             return field.bytes(1).order(ByteOrder.LITTLE_ENDIAN).getDouble();
         }
 
+        double signedE7(int number) {
+            Field field = single(number);
+            if (field == null) throw new IllegalArgumentException();
+            return field.bytes(5).order(ByteOrder.LITTLE_ENDIAN).getInt() * 1e-7;
+        }
+
         private static long varint(ByteBuffer in) {
             long value = 0;
             for (int shift = 0; shift < 64; shift += 7) {
@@ -270,7 +467,10 @@ final class NativeRouteRequest {
         final long value;
         final ByteBuffer data;
 
-        Field(int number, int type, long value, ByteBuffer data) {
+        final int offset;
+
+        Field(int number, int type, long value, ByteBuffer data, int offset) {
+            this.offset = offset;
             this.number = number;
             this.type = type;
             this.value = value;

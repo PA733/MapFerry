@@ -20,6 +20,7 @@ public final class BaiduRoutesTest {
 
     static void run() throws Exception {
         roadRoutes();
+        navigationRoutes();
         transitGroups();
         noResultAndErrors();
     }
@@ -48,6 +49,78 @@ public final class BaiduRoutesTest {
         check(walking.steps.get(0).mode == RoutePlan.Mode.WALKING
                 && walking.steps.get(0).distanceMeters == 320
                 && walking.steps.get(0).instruction.equals("步行至车站"), "Walking instructions");
+    }
+
+    private static void navigationRoutes() throws Exception {
+        String first = "{\"instruction\":\"从起点向东出发,行驶100米,调头\",\"distance\":100,\"duration\":20,\"path\":\"" + FIRST + "\"}";
+        String last = "{\"instruction\":\"行驶200米,到达终点（在道路右侧）\",\"end_location\":{\"lng\":116.427,\"lat\":39.904},"
+                + "\"distance\":200,\"duration\":60,\"path\":\"" + SECOND + "\"}";
+        String drive = "{\"distance\":300,\"duration\":80,\"destination\":{\"lng\":116.427,\"lat\":39.904},\"steps\":["
+                + first + "," + last + "]}";
+        RoutePlanner planner = new RoutePlanner(url -> {
+            check(url.getHost().equals("api.map.baidu.com") && url.getPath().equals("/api_navigate/v1/route_plan"),
+                    "Explicit navigation uses Baidu standard driving route_plan");
+            check(url.getQuery().contains("coord_type=wgs84&ret_coordtype=gcj02")
+                    && url.getQuery().contains("alternatives=1&steps_info=1"), "Driving request options");
+            verifySignature(url);
+            return result("", drive + "," + drive.replace("到达终点", "接近终点") + ","
+                    + drive.replace("\"end_location\":{\"lng\":116.427", "\"end_location\":{\"lng\":116.42"));
+        });
+        List<RoutePlan> alternatives = planner.planNavigation(Provider.BAIDU, RoutePlan.Mode.DRIVING,
+                ORIGIN, DESTINATION, "fixture", "test-only", () -> true);
+        check(alternatives.size() == 3 && alternatives.get(0).arrivalConfirmed && !alternatives.get(1).arrivalConfirmed
+                && !alternatives.get(2).arrivalConfirmed, "Only an explicit, geometrically consistent arrival qualifies");
+        RoutePlan.Step depart = alternatives.get(0).steps.get(0);
+        RoutePlan.Step turn = alternatives.get(0).steps.get(1);
+        check(depart.turn == RoutePlan.Turn.UNKNOWN && depart.enteringInstruction.equals("从起点向东出发")
+                && depart.durationSeconds == 20, "Departure is separate from its eventual action");
+        check(turn.turn == RoutePlan.Turn.U_TURN && turn.enteringInstruction.equals("调头") && turn.durationSeconds == 60,
+                "Actual Baidu maneuver enters next road, unspecified U-turn side preserved");
+        check(BaiduDrivingInstruction.entering("沿甲路行驶90米", "沿乙路行驶80米,右转", "乙路").equals("沿乙路行驶80米"),
+                "Missing junction action uses current road movement without speaking a later turn");
+        check(BaiduDrivingInstruction.entering("沿甲路行驶90米,上匝道", "沿乙路行驶80米", "乙路").equals("上匝道")
+                && BaiduDrivingInstruction.turn("上匝道") == RoutePlan.Turn.UNKNOWN, "Ramp does not imply left or right");
+
+        List<String> paths = new java.util.ArrayList<>();
+        RoutePlanner denied = new RoutePlanner(url -> {
+            paths.add(url.getPath());
+            return paths.size() == 1 ? "{\"status\":210}" : result("", drive);
+        });
+        List<RoutePlan> preview = denied.planNavigation(Provider.BAIDU, RoutePlan.Mode.DRIVING,
+                ORIGIN, DESTINATION, "fixture", null, () -> true);
+        check(paths.equals(List.of("/api_navigate/v1/route_plan", "/direction/v2/driving"))
+                && !preview.get(0).arrivalConfirmed, "Unauthorized endpoint falls back to ordinary preview");
+        paths.clear();
+        try {
+            denied.rerouteDrive(Provider.BAIDU, ORIGIN, DESTINATION, "fixture", null, () -> true);
+            throw new AssertionError("Unauthorized reroute");
+        } catch (SearchException expected) {
+            check(paths.equals(List.of("/api_navigate/v1/route_plan")), "Reroute cannot use a steps-only fallback");
+        }
+        paths.clear();
+        try {
+            denied.planNavigation(Provider.BAIDU, RoutePlan.Mode.DRIVING, ORIGIN, DESTINATION, "fixture", null,
+                    () -> paths.isEmpty());
+            throw new AssertionError("Cancelled retry");
+        } catch (SearchException expected) {
+            check(paths.size() == 1, "Recheck permission before fallback HTTP call");
+        }
+        for (String emptyReply : List.of(result("", ""), "{\"status\":7}")) {
+            RoutePlanner noGuidance = new RoutePlanner(url -> {
+                paths.add(url.getPath());
+                return url.getPath().equals("/api_navigate/v1/route_plan") ? emptyReply : result("", drive);
+            });
+            paths.clear();
+            preview = noGuidance.planNavigation(Provider.BAIDU, RoutePlan.Mode.DRIVING,
+                    ORIGIN, DESTINATION, "fixture", null, () -> true);
+            check(paths.equals(List.of("/api_navigate/v1/route_plan", "/direction/v2/driving"))
+                    && preview.size() == 1 && !preview.get(0).arrivalConfirmed, "Empty guidance retains same-source preview");
+            paths.clear();
+            check(noGuidance.rerouteDrive(Provider.BAIDU, ORIGIN, DESTINATION, "fixture", null, () -> true).isEmpty()
+                    && paths.equals(List.of("/api_navigate/v1/route_plan")), "Empty reroute returns to the host");
+        }
+        check(planner.rerouteDrive(Provider.BAIDU, ORIGIN, DESTINATION, "fixture", "test-only", () -> true)
+                .get(0).arrivalConfirmed, "Successful reroute retains provider guidance");
     }
 
     private static void transitGroups() throws Exception {

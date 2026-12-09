@@ -21,6 +21,9 @@ import java.util.List;
 public final class HistoryAliasFixture {
     private static final Provider[] SOURCES = {Provider.AMAP, Provider.BAIDU};
     private static final String SHARED_ID = "fixture-same-raw-id";
+    private static String displayName(Provider provider) {
+        return provider == Provider.AMAP ? "固定地点（展馆）" : "固定地点（书店）";
+    }
 
     public static void main(String[] args) {
         try {
@@ -78,7 +81,7 @@ public final class HistoryAliasFixture {
         long expectedLow = -2L; // The two first-open workers consumed exactly one low.
         for (Provider source : SOURCES) {
             Bundle row = new Bundle();
-            SearchWire.putPlaceId(row, source, SHARED_ID, store);
+            SearchWire.putPlaceId(row, source, SHARED_ID, displayName(source), store);
             PlaceAliasStore.Alias alias = SearchWire.readAlias(transport(row));
             require(alias != null && SHARED_ID.equals(row.getString(SearchWire.ID)), "missing wire identity");
             require(AliasAllocatorFixture.tagged(alias.high) && alias.low == expectedLow,
@@ -89,14 +92,14 @@ public final class HistoryAliasFixture {
             // Use the same ooi.t().m() identity accessor as the place-history writer.
             String text = (String)fidType.getMethod("m").invoke(featureFromText(host, encoded));
             ByteArrayOutputStream place = new ByteArrayOutputStream();
-            place.write(field(1, "广州塔".getBytes(StandardCharsets.UTF_8)));
+            place.write(field(1, displayName(source).getBytes(StandardCharsets.UTF_8)));
             place.write(field(4, text.getBytes(StandardCharsets.UTF_8)));
             place.write(field(5, sharedCoordinates));
             bytes.write(field(1, field(4, place.toByteArray())));
         }
         Bundle legacy = new Bundle(), oversize = new Bundle();
-        SearchWire.putPlaceId(legacy, Provider.AMAP, SHARED_ID, null);
-        SearchWire.putPlaceId(oversize, Provider.AMAP, new String(new char[201]).replace('\0', 'x'), store);
+        SearchWire.putPlaceId(legacy, Provider.AMAP, SHARED_ID, null, null);
+        SearchWire.putPlaceId(oversize, Provider.AMAP, new String(new char[201]).replace('\0', 'x'), "固定地点", store);
         require(SHARED_ID.equals(legacy.getString(SearchWire.ID)) && SearchWire.readAlias(transport(legacy)) == null,
                 "legacy result unexpectedly has alias");
         require("".equals(oversize.getString(SearchWire.ID)) && SearchWire.readAlias(transport(oversize)) == null,
@@ -135,7 +138,8 @@ public final class HistoryAliasFixture {
             require(AliasAllocatorFixture.tagged(high) && low == -2L - i, "host history changed an unsigned ID");
             PlaceAliasStore.PlaceRef placeRef = SearchWire.readResolution(transport(
                     SearchWire.aliasResolution(store.resolve(high, low))));
-            require(placeRef != null && placeRef.provider == SOURCES[i] && SHARED_ID.equals(placeRef.poiId),
+            require(placeRef != null && placeRef.provider == SOURCES[i] && SHARED_ID.equals(placeRef.poiId)
+                            && displayName(SOURCES[i]).equals(placeRef.displayName),
                     "history resolved to a different provider or place");
             PlaceAliasStore.Alias again = store.getOrCreate(SOURCES[i], SHARED_ID);
             require(again.high == high && again.low == low, "alias changed on restart");

@@ -85,7 +85,10 @@ def run(serial):
             # mktemp created this private shell directory exclusively for this execution.
             shell("rm", "-rf", directory)
     return {"mapsVersionCode": 1068916962, "baseSha256": BASELINE, "androidApi": api, "fixtureDexSha256": dex_sha,
-            "aliasSchemaVersion": 2, "concurrentFirstOpen": True, "separateWriteReadProcesses": True,
+            "aliasSchemaVersion": 3, "concurrentFirstOpen": True, "separateWriteReadProcesses": True,
+            "v2NamespaceBindingsAndCursorPreserved": True, "v2MissingNameAndLaterUpdate": True,
+            "colocatedProviderNamesAfterRestart": True, "legacyNameLessResolution": True,
+            "oldNameMissingAfterDataClearAndLowReuse": True,
             "firstUnsignedLows": ["ffffffffffffffff", "fffffffffffffffe", "fffffffffffffffd"],
             "transactionRollbackAfterInsert": True, "signedBoundaryCrossed": True,
             "exhaustionSurvivesRestart": True, "existingMappingsUsableAfterExhaustion": True,
