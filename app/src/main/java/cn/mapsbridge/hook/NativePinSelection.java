@@ -16,7 +16,7 @@ import java.util.WeakHashMap;
 /** Associates the renderer's local marker handles with the provider results that created them. */
 final class NativePinSelection {
     interface Opener {
-        boolean open(double latitude, double longitude, String name);
+        boolean open(View view, Object model, double latitude, double longitude, String name);
     }
 
     private static final String TAG = "MapsBridgeQuery";
@@ -91,7 +91,7 @@ final class NativePinSelection {
         forward = symbols.method(symbols.type("aimo"), "e", feature.getType(), int.class, coordinate, tracking.getType());
     }
 
-    boolean bind(Object map, Object marker, Object wgs, String name) {
+    boolean bind(Object map, Object marker, Object model, Object wgs, String name) {
         try {
             if (name == null || name.isEmpty()) return false;
             Object taps = dispatcherOn(map);
@@ -111,7 +111,7 @@ final class NativePinSelection {
                                     View target = view.get();
                                     if (binding.active && target != null && target.isShown()
                                             && target.getWindowToken() != null) {
-                                        boolean opened = opener.open(lat, lon, name);
+                                        boolean opened = opener.open(target, model, lat, lon, name);
                                         if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "provider-pin-tap opened=" + opened);
                                     }
                                 };

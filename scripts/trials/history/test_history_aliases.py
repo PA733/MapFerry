@@ -28,7 +28,8 @@ def build(work):
     sources = os.pathsep.join(map(str, (offline.MAIN / "java", offline.ROOT / "core/src/main/java")))
     subprocess.run(["javac", "--release", "17", "-encoding", "UTF-8", "-cp", platform,
                     "-sourcepath", sources, "-d", classes, HERE / "HistoryAliasFixture.java",
-                    HERE / "AliasAllocatorFixture.java", HERE / "AliasClientFixture.java"], check=True)
+                    HERE / "AliasAllocatorFixture.java", HERE / "AliasClientFixture.java",
+                    HERE / "SuggestionClientFixture.java"], check=True)
     program = work / "history.jar"
     subprocess.run([sdk / "build-tools" / offline.CONFIG["mapsBuildTools"] / "d8", "--lib", platform,
                     "--min-api", offline.CONFIG["mapsMinSdk"], "--output", program, *sorted(classes.rglob("*.class"))],
@@ -103,7 +104,9 @@ def run(serial):
             "inProcessMessenger": {"found": True, "missing": True, "unavailable": True,
                                    "canceledLateReplyIgnored": True, "silentPeerTimeout": True,
                                    "oneReleasePerCase": True},
+            "suggestionMessenger": {"onlySelectedTicketRedeemed": True, "inputPermissionChecked": True},
             "detailMessenger": {"onlyFullPairInRequest": True, "matchedRow": True, "missing": True,
+                                "richDetailsAndLegacyReply": True,
                                 "unavailable": True, "wrongPairRejected": True,
                                 "samePrefixWrongHighRejected": True, "wrongLowRejected": True,
                                 "canceledLateReplyIgnored": True, "silentPeerTimeout": True,

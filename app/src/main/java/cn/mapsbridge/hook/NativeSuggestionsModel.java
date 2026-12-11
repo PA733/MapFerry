@@ -55,23 +55,39 @@ final class NativeSuggestionsModel {
         boolean routeEndpoint = isRouteEndpoint((Enum<?>) source);
         for (SearchClient.Result item : suggestions) {
             if (item.name == null || item.name.trim().isEmpty()) continue;
-            NativePlaceResponse.Wire text = new NativePlaceResponse.Wire();
-            text.text(1, item.name); // crgd.d: query text, also used by the native fill-in arrow
-            text.text(2, item.name); // crgd.e: primary display text
-            if (item.address != null && !item.address.isEmpty()) text.text(15, item.address);
-            text.integer(19, placePin);
-            NativePlaceResponse.Wire suggestion = new NativePlaceResponse.Wire();
-            suggestion.message(1, text); // crbw.c
-            if (routeEndpoint) suggestion.message(7, waypoint(item)); // crbw.i
-            NativePlaceResponse.Wire row = new NativePlaceResponse.Wire();
-            row.message(1, suggestion); // ayqj.c
-            Object nativeRow = parseRow.invoke(null, emptyRow, row.toByteArray());
+            Object nativeRow = row(item, routeEndpoint, null);
             rows.add(nativeRow);
             places.put(nativeRow, item);
         }
         // Like Maps' own local updates, this is a completed page with no remote logging tokens.
         Object response = update.newInstance(source, query, immutableCopy.invoke(null, rows), null, false, null);
         return new Page(response, places, routeEndpoint);
+    }
+
+    Object row(SearchClient.Result item, boolean routeEndpoint, String featureId)
+            throws ReflectiveOperationException {
+        NativePlaceResponse.Wire text = new NativePlaceResponse.Wire();
+        text.text(1, item.name); // crgd.d: query text, also used by the native fill-in arrow
+        text.text(2, item.name); // crgd.e: primary display text
+        if (item.address != null && !item.address.isEmpty()) text.text(15, item.address);
+        text.integer(19, placePin);
+        NativePlaceResponse.Wire suggestion = new NativePlaceResponse.Wire();
+        suggestion.message(1, text);
+        if (routeEndpoint) suggestion.message(7, waypoint(item));
+        if (featureId != null) {
+            // aymr.au takes crbw.h as a native place-details template on an explicit tap.
+            NativePlaceResponse.Wire point = new NativePlaceResponse.Wire();
+            point.number(2, item.longitude);
+            point.number(3, item.latitude);
+            NativePlaceResponse.Wire detail = new NativePlaceResponse.Wire();
+            detail.text(1, featureId);
+            detail.text(2, item.name);
+            detail.message(10, point);
+            suggestion.message(6, detail);
+        }
+        NativePlaceResponse.Wire row = new NativePlaceResponse.Wire();
+        row.message(1, suggestion);
+        return parseRow.invoke(null, emptyRow, row.toByteArray());
     }
 
     // The native route picker reads the WGS84 waypoint and owns the index being edited.

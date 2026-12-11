@@ -74,6 +74,10 @@ final class AliasAllocatorFixture {
             issue(store, "penultimate", 2L);
             issue(store, "last", 1L);
             expectExhausted(store);
+            Bundle withoutAlias = new Bundle();
+            SearchWire.putPlaceId(withoutAlias, Provider.BAIDU, "past-end", "固定地点", store);
+            require("past-end".equals(withoutAlias.getString(SearchWire.ID)) && SearchWire.readAlias(withoutAlias) == null,
+                    "a failed alias allocation discarded the provider result");
         }
         File legacy = new File(dir, "allocator-v1.db");
         try (SQLiteDatabase db = open(legacy)) {
@@ -147,6 +151,7 @@ final class AliasAllocatorFixture {
                             && "固定地点（东门）".equals(store.resolve(existing.high, existing.low).displayName),
                     "failed to enrich the original v2 binding");
             store.getOrCreate(Provider.AMAP, "v2-place", "固定地点（南门）");
+            store.fillMissingDisplayName(existing, "详情中的简称");
             store.getOrCreate(Provider.AMAP, "v2-place");
             store.getOrCreate(Provider.AMAP, "v2-place", " ");
             store.getOrCreate(Provider.AMAP, "v2-place", "字".repeat(257));

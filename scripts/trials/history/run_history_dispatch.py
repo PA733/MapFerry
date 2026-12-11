@@ -14,6 +14,24 @@ from test_history_aliases import BASELINE, offline
 HERE = Path(__file__).resolve().parent
 
 
+def check_restart(phases):
+    if phases["write"]["pid"] == phases["reopen"]["pid"]:
+        raise AssertionError("Independent ART processes required")
+    written, reopened = (phases[phase]["cases"] for phase in ("write", "reopen"))
+    if len(written) != 4 or len(reopened) != 3:
+        raise AssertionError("Expected coordinate, AMap and Baidu records plus a history-excluded write")
+    if written[-1]["writerSubmitted"] or not written[-1]["historyExclusionFlag"]:
+        raise AssertionError("Excluded place reached the history writer")
+    for index, provider in enumerate((None, "AMAP", "BAIDU")):
+        original, restored = written[index], reopened[index]
+        aliased = provider is not None
+        if (not original["writerSubmitted"] or original["alias"] != aliased or restored["alias"] != aliased
+                or original["initialFeature"] != restored["cardFeature"] or restored.get("resolvedProvider") != provider):
+            raise AssertionError("Native model identity or provider changed across processes")
+    if reopened[1]["cardFeature"] == reopened[2]["cardFeature"]:
+        raise AssertionError("Two colocated providers with the same POI ID share a history identity")
+
+
 def build(work, extra_sources=()):
     sdk = Path(os.getenv("ANDROID_HOME") or os.getenv("ANDROID_SDK_ROOT") or Path.home() / "Android/Sdk")
     platform = sdk / "platforms" / ("android-" + offline.CONFIG["mapsCompileSdk"]) / "android.jar"
@@ -97,11 +115,7 @@ def run(serial, boundaries=False):
         finally:
             # Only the mktemp directory created for this run and its synthetic files.
             shell("rm", "-rf", remote)
-    if phases["write"]["pid"] == phases["reopen"]["pid"]:
-        raise AssertionError("Independent ART processes required")
-    for original, reopened in zip(phases["write"]["cases"], phases["reopen"]["cases"]):
-        if original["alias"] != reopened["alias"] or original["initialFeature"] != reopened["cardFeature"]:
-            raise AssertionError("Native model identity changed across processes")
+    check_restart(phases)
     return {
         "mapsVersionCode": 1068916962,
         "baseSha256": BASELINE,
@@ -126,10 +140,19 @@ def run(serial, boundaries=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--boundaries", action="store_true", help="exercise numeric limits and native history deduplication")
-    parser.add_argument("--serial", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--serial")
+    mode.add_argument("--build-only", action="store_true", help="compile and dex the fixtures without a device")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    report = json.dumps(run(args.serial, args.boundaries), indent=2) + "\n"
+    if args.build_only:
+        with tempfile.TemporaryDirectory() as tmp:
+            jar, sinks = build(Path(tmp))
+            result = {"environment": "ART-build-only", "fixtureSha256": hashlib.sha256(jar.read_bytes()).hexdigest(),
+                      "substituteJarSha256": hashlib.sha256(sinks.read_bytes()).hexdigest()}
+    else:
+        result = run(args.serial, args.boundaries)
+    report = json.dumps(result, indent=2) + "\n"
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(report)

@@ -22,7 +22,8 @@ import java.util.concurrent.Executor;
 public final class HistoryDispatchFixture {
     private static final String NAME = "广州塔（历史测试入口）";
     private static final String ADDRESS = "阅江西路";
-    private static final String POI_ID = "fixture-amap";
+    // Identical raw IDs and coordinates exercise the provider part of the persisted binding.
+    private static final String POI_ID = "fixture-shared-poi";
     private static final double LATITUDE = 23.106;
     private static final double LONGITUDE = 113.325;
     private static final double COORDINATE_TOLERANCE = 0.000001;
@@ -68,15 +69,22 @@ public final class HistoryDispatchFixture {
         return type("cnrh").getMethod("parseFrom", type("cnrh"), byte[].class).invoke(null, empty(name), bytes);
     }
 
-    private Object row(String alias) throws ReflectiveOperationException {
-        SearchClient.Result sample = new SearchClient.Result(POI_ID, NAME, ADDRESS, LATITUDE, LONGITUDE, Double.NaN);
+    private Object row(String name, PlaceAliasStore.Alias alias) throws ReflectiveOperationException {
+        Constructor<SearchClient.Result> constructor = SearchClient.Result.class.getDeclaredConstructor(String.class,
+                String.class, String.class, double.class, double.class, double.class, PlaceAliasStore.Alias.class);
+        constructor.setAccessible(true);
+        SearchClient.Result sample = constructor.newInstance(POI_ID, name, ADDRESS, LATITUDE, LONGITUDE, Double.NaN, alias);
         Object response = new NativePlaceResponse(new HostSymbols(host)).build(
-                NAME, Collections.singletonList(sample), 0, 0, false);
-        Object row = ((List<?>) value(response, "d")).get(0);
-        if (alias == null) return row;
-        // Only injected into this synthetic model inside the fixture process.
+                name, Collections.singletonList(sample), 0, 0, false);
+        return ((List<?>) value(response, "d")).get(0);
+    }
+
+    // Numeric boundary and public Google-ID controls can include IDs the module never issues.
+    private Object rowWithTestId(String featureText) throws ReflectiveOperationException {
+        Object row = row(NAME, null);
+        if (featureText == null) return row;
         NativePlaceResponse.Wire id = new NativePlaceResponse.Wire();
-        id.text(1, alias);
+        id.text(1, featureText);
         NativePlaceResponse.Wire reference = new NativePlaceResponse.Wire();
         reference.message(1, id);
         NativePlaceResponse.Wire wire = new NativePlaceResponse.Wire();
@@ -113,10 +121,15 @@ public final class HistoryDispatchFixture {
     private static void require(boolean condition, String msg) {
         if (!condition) throw new AssertionError(msg);
     }
-    private JSONObject write(File directory, PlaceAliasStore store, boolean withAlias, boolean excluded)
+    private static String selectedName(Provider provider) {
+        return provider == Provider.BAIDU ? "广州塔（百度测试入口）" : NAME;
+    }
+
+    private JSONObject write(File directory, PlaceAliasStore store, Provider provider, boolean excluded)
             throws Exception {
-        PlaceAliasStore.Alias alias = withAlias ? store.getOrCreate(Provider.AMAP, POI_ID) : null;
-        Object original = model(row(alias == null ? null : "0x" + Long.toHexString(alias.high) + ":0x" + Long.toHexString(alias.low)));
+        String name = selectedName(provider);
+        PlaceAliasStore.Alias alias = provider == null ? null : store.getOrCreate(provider, POI_ID, name);
+        Object original = model(row(name, alias));
         if (excluded) {
             // Set only this synthetic negative control's native history-exclusion bit.
             type("cqyu").getField("aD").setBoolean(invoke(original, "ay"), true);
@@ -127,7 +140,7 @@ public final class HistoryDispatchFixture {
         Object cache = instance("ayth");
         type("bbiw").getMethod("i", type("ooi"), int.class).invoke(writer(cache), original, 1);
         Object record = value(cache, "captured");
-        JSONObject result = new JSONObject().put("alias", withAlias).put("historyExclusionFlag", exclusionFlag)
+        JSONObject result = new JSONObject().put("alias", alias != null).put("historyExclusionFlag", exclusionFlag)
                 .put("historyExclusionType", exclusionType).put("nonemptyHistoryLabel", hasLabel)
                 .put("writerSubmitted", record != null);
         require((record != null) == (!exclusionFlag && !exclusionType && hasLabel),
@@ -142,14 +155,14 @@ public final class HistoryDispatchFixture {
         require(featureText.equals(value(value(record, "d"), "f")), "Writer changed original model identity");
         require(alias == null || (alias.high == (long) value(feature, "b") && alias.low == (long) value(feature, "c")),
                 "Initial native model changed allocated alias");
-        Files.write(recordFile(directory, withAlias).toPath(), encode(record));
+        Files.write(recordFile(directory, provider).toPath(), encode(record));
         return result.put("initialFeature", featureText)
                 .put("initialAddressLinesMatch", Collections.singletonList(ADDRESS).equals(invoke(original, "bF")))
                 .put("initialToolbarTitle", type("ooi").getMethod("bq", boolean.class).invoke(original, true));
     }
 
-    private File recordFile(File directory, boolean withAlias) {
-        return new File(directory, withAlias ? "alias.pb" : "coordinate.pb");
+    private File recordFile(File directory, Provider provider) {
+        return new File(directory, (provider == null ? "coordinate" : provider.name()) + ".pb");
     }
 
     Object buildDetailsRequest(Object reopened) throws Exception {
@@ -188,7 +201,7 @@ public final class HistoryDispatchFixture {
     }
 
     Object currentDetailsRequest(String featureText) throws Exception {
-        return buildDetailsRequest(model(row(featureText)));
+        return buildDetailsRequest(model(rowWithTestId(featureText)));
     }
 
     JSONObject detailRequest(Object reopened) throws Exception {
@@ -203,7 +216,7 @@ public final class HistoryDispatchFixture {
     }
 
     Object nativeRecord(String featureText) throws Exception {
-        Object original = model(row(featureText));
+        Object original = model(rowWithTestId(featureText));
         Object cache = instance("ayth");
         type("bbiw").getMethod("i", type("ooi"), int.class).invoke(writer(cache), original, 1);
         Object record = value(cache, "captured");
@@ -221,8 +234,10 @@ public final class HistoryDispatchFixture {
         return invoke(value(launch, "q"), "a");
     }
 
-    private JSONObject reopen(File directory, PlaceAliasStore store, boolean withAlias) throws Exception {
-        Object record = parse("cjyz", Files.readAllBytes(recordFile(directory, withAlias).toPath()));
+    private JSONObject reopen(File directory, PlaceAliasStore store, Provider provider) throws Exception {
+        boolean withAlias = provider != null;
+        String name = selectedName(provider);
+        Object record = parse("cjyz", Files.readAllBytes(recordFile(directory, provider).toPath()));
         require((int) value(record, "c") == 4, "Parsed record is not a place");
         Object historyPlace = value(record, "d");
         String savedFeature = (String) value(historyPlace, "f");
@@ -239,15 +254,15 @@ public final class HistoryDispatchFixture {
         long low = (long) value(feature, "c");
         require(savedFeature.equals(reopenedFeature) && ((low != 0) == withAlias), "Card arguments changed identity");
         PlaceAliasStore.PlaceRef poi = store.resolve(high, low);
-        require(withAlias ? poi != null && poi.provider == Provider.AMAP && POI_ID.equals(poi.poiId) : poi == null,
-                "Restored identity resolved to the wrong provider or POI");
+        require(withAlias ? poi != null && poi.provider == provider && POI_ID.equals(poi.poiId)
+                && name.equals(poi.displayName) : poi == null, "Restored identity resolved to the wrong provider, POI or name");
         String title = (String) invoke(reopened, "aQ");
         String toolbar = (String) type("ooi").getMethod("bq", boolean.class).invoke(reopened, true);
-        require(NAME.equals(title), "Wrong title on restored place model");
+        require(name.equals(title) && (!withAlias || name.equals(toolbar)), "Wrong title on restored place model");
         JSONObject result = new JSONObject().put("alias", withAlias).put("reparsedNativePlaceHistory", true)
                 .put("nativeCardDispatch", true).put("historyFeature", savedFeature).put("cardFeature", reopenedFeature)
                 .put("hasNonzeroFeature", low != 0).put("latDeltaDegrees", latDelta).put("lonDeltaDegrees", lonDelta)
-                .put("sheetTitleMatches", NAME.equals(title)).put("toolbarTitleMatches", NAME.equals(toolbar))
+                .put("sheetTitleMatches", name.equals(title)).put("toolbarTitleMatches", name.equals(toolbar))
                 .put("cardSheetTitle", title).put("cardToolbarTitle", toolbar)
                 .put("addressLinesPreserved", Collections.singletonList(ADDRESS).equals(invoke(reopened, "bF")));
         JSONObject detail = detailRequest(reopened);
@@ -277,12 +292,14 @@ public final class HistoryDispatchFixture {
             JSONArray cases = new JSONArray();
             try (PlaceAliasStore store = ctor.newInstance(new File(directory, "aliases.db"))) {
                 if (args[0].equals("write")) {
-                    cases.put(fixture.write(directory, store, false, false));
-                    cases.put(fixture.write(directory, store, true, false));
-                    cases.put(fixture.write(directory, store, true, true));
+                    cases.put(fixture.write(directory, store, null, false));
+                    cases.put(fixture.write(directory, store, Provider.AMAP, false));
+                    cases.put(fixture.write(directory, store, Provider.BAIDU, false));
+                    cases.put(fixture.write(directory, store, Provider.AMAP, true));
                 } else if (args[0].equals("reopen")) {
-                    cases.put(fixture.reopen(directory, store, false));
-                    cases.put(fixture.reopen(directory, store, true));
+                    cases.put(fixture.reopen(directory, store, null));
+                    cases.put(fixture.reopen(directory, store, Provider.AMAP));
+                    cases.put(fixture.reopen(directory, store, Provider.BAIDU));
                 } else {
                     throw new IllegalArgumentException("Unknown phase");
                 }

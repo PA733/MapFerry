@@ -55,3 +55,8 @@ final class NativePlaceResponse {
         void message(int tag, Wire data) { if (tag != 1) throw new AssertionError(); writeBytes(data.toByteArray()); }
     }
 }
+
+// This fixture exercises request ownership and delivery. ART tests the real row projection.
+final class NativeDetailFields {
+    static void append(NativePlaceResponse.Wire row, SearchClient.Result place) {}
+}

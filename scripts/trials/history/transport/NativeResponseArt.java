@@ -6,6 +6,7 @@ import android.os.Looper;
 
 import cn.mapsbridge.ipc.PlaceAliasStore;
 import cn.mapsbridge.ipc.SearchClient;
+import dev.mapsbridge.core.PlaceDetails;
 import dalvik.system.PathClassLoader;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -89,10 +90,15 @@ public final class NativeResponseArt {
         Constructor<PlaceAliasStore.Alias> alias = PlaceAliasStore.Alias.class.getDeclaredConstructor(long.class, long.class);
         alias.setAccessible(true);
         Constructor<SearchClient.Result> row = SearchClient.Result.class.getDeclaredConstructor(String.class, String.class,
-                String.class, double.class, double.class, double.class, PlaceAliasStore.Alias.class);
+                String.class, double.class, double.class, double.class, PlaceAliasStore.Alias.class,
+                PlaceDetails.class, long.class);
         row.setAccessible(true);
+        PlaceDetails details = address.isEmpty() ? PlaceDetails.EMPTY
+                : new PlaceDetails("咖啡厅", "020-55550000", "周一至周日 09:00-17:45", 4.5, 37,
+                        List.of("https://store.is.autonavi.com/fixture/detail.jpg",
+                                "https://aos-cdn-image.amap.com/fixture/other.jpg"));
         SearchClient.Result provider = row.newInstance("fixture-place", name, address, latitude, longitude,
-                Double.NaN, alias.newInstance(namespace, number));
+                Double.NaN, alias.newInstance(namespace, number), details, 0L);
         Object detail = projection.detailResponse(provider);
         Object request = type("cfts").getField("a").get(null);
         Object[] received = {null};
@@ -133,7 +139,67 @@ public final class NativeResponseArt {
         require(Math.abs(type("bkas").getField("a").getDouble(point) - latitude) <= 1e-6
                 && Math.abs(type("bkas").getField("b").getDouble(point) - longitude) <= 1e-6,
                 "Native callback changed WGS84 point");
-        return addressSection(model, expected, address);
+        require(details.category.equals(place.getMethod("aP").invoke(model)), "Primary category differs");
+        float score = (float) place.getMethod("e").invoke(model);
+        require(Float.compare((float) details.rating, score) == 0, "Aggregate rating differs");
+        require(Math.max(0, details.reviewCount) == (int) place.getMethod("f").invoke(model), "Review count differs");
+        String phone = details.phone.isEmpty() ? null : details.phone;
+        require(java.util.Objects.equals(phone, place.getMethod("bl").invoke(model)), "Phone display differs");
+        require(java.util.Objects.equals(phone == null ? null : "02055550000", place.getMethod("bm").invoke(model)),
+                "Dial target differs");
+        verifyHeaderActions(model, phone == null ? null : "02055550000");
+        verifyPhotos(model, details.photoUrls);
+        verifyHours(model, !details.openingHours.isEmpty());
+        return addressSection(model, expected, address).put("categoryRatingAndCountMatch", true)
+                .put("openingHoursMatch", true).put("phoneAndDialTargetMatch", true).put("galleryAndCoverMatch", true)
+                .put("headerActionsAndCallTargetMatch", true);
+    }
+
+    private void verifyHeaderActions(Object model, String dialTarget) throws Exception {
+        // Use the actual selector passed to the action bar by atbj.pO, then resolve its enums.
+        Class<?> selector = type("asqo");
+        Object actions = selector.getMethod("apply", Object.class).invoke(selector.getConstructor(int.class).newInstance(8), model);
+        List<?> descriptors = (List<?>) type("ccnk").getField("b").get(actions);
+        List<String> expected = dialTarget == null ? Collections.emptyList()
+                : List.of("DIRECTIONS", "START_NAVIGATION", "CALL");
+        require(descriptors.size() == expected.size(), "Header actions differ");
+        for (int i = 0; i < descriptors.size(); i++) {
+            int number = type("ccnj").getField("c").getInt(descriptors.get(i));
+            Enum<?> action = (Enum<?>) type("ccng").getMethod("a", int.class).invoke(null, number);
+            require(action.name().equals(expected.get(i)), "Header action order differs");
+        }
+        // aspq.e (native Call action) reads this number after checking device dial support.
+        require(java.util.Objects.equals(dialTarget, type("ooi").getMethod("aJ").invoke(model)), "Call action target differs");
+    }
+
+    private void verifyPhotos(Object model, List<String> expected) throws Exception {
+        Object gallery = type("ooi").getMethod("aC").invoke(model);
+        List<?> pictures = (List<?>) type("crbc").getField("b").get(gallery);
+        List<?> carousel = (List<?>) type("ooi").getMethod("bH").invoke(model);
+        require(expected.size() == pictures.size() && expected.size() == carousel.size(), "Photo count differs");
+        Field url = type("crao").getField("m");
+        for (int i = 0; i < pictures.size(); i++) {
+            require(expected.get(i).equals(url.get(pictures.get(i))) && expected.get(i).equals(url.get(carousel.get(i))),
+                    "Gallery photo order differs");
+        }
+        Object cover = type("ooi").getMethod("aB").invoke(model);
+        require((expected.isEmpty() ? "" : expected.get(0)).equals(url.get(cover)), "Cover URL differs");
+    }
+
+    private void verifyHours(Object model, boolean expected) throws Exception {
+        Object schedule = type("ooi").getMethod("o").invoke(model);
+        require(expected == (boolean) type("bakt").getMethod("k").invoke(schedule), "Schedule presence differs");
+        if (!expected) return;
+        Class<?> dayType = type("j$.time.DayOfWeek");
+        for (Object weekday : dayType.getEnumConstants()) {
+            Object day = type("bakt").getMethod("b", dayType).invoke(schedule, weekday);
+            Object interval = type("bakl").getMethod("b").invoke(day);
+            require(interval != null, "Missing daily interval for " + weekday);
+            String opens = type("bakv").getField("e").get(interval).toString();
+            String closes = type("bakv").getField("f").get(interval).toString();
+            require("09:00".equals(opens) && "17:45".equals(closes),
+                    "Daily interval differs for " + weekday + " (" + opens + "–" + closes + ")");
+        }
     }
 
     public static void main(String[] args) {
@@ -143,9 +209,11 @@ public final class NativeResponseArt {
             NativeResponseArt fixture = new NativeResponseArt(host);
             JSONArray addressRows = new JSONArray().put(fixture.run("广州塔测试入口甲", "公开地址样例", -1))
                     .put(fixture.run("广州塔测试入口乙", "", -2));
+            NativeResponseArtHours.verify(host);
             System.out.println(new JSONObject().put("cases", 2).put("nativeSuccessfulDecodes", fixture.timings)
                     .put("nativeCallbacks", 2).put("duplicateDeliveries", 0).put("backendLegsStarted", 0)
-                    .put("twoTitlesAddressPointFullAliasAndLoadedFlagMatch", true).put("addressSection", addressRows));
+                    .put("twoTitlesAddressPointFullAliasAndLoadedFlagMatch", true).put("addressSection", addressRows)
+                    .put("weeklyAndOvernightHoursVerified", true));
         } catch (Throwable failure) {
             failure.printStackTrace();
             System.exit(1);

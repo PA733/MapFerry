@@ -185,21 +185,24 @@ public final class PlaceSearch {
         return searchWithScope(provider, region, SearchScope.RELEVANCE, authorizedCenter, query, key, signingKey);
     }
 
+    /** The two detail APIs also accept batches. A saved identity must address exactly one POI. */
+    public static boolean supportsDetailId(String poiId) {
+        return poiId != null && !poiId.isEmpty() && poiId.length() <= 256 && poiId.indexOf('|') < 0
+                && poiId.indexOf(',') < 0 && poiId.chars().noneMatch(c -> Character.isWhitespace(c)
+                        || Character.isISOControl(c));
+    }
+
     /** Opens one saved provider POI by its exact ID, without a keyword or device location. */
     public Place detail(Provider provider, String poiId, String key, String signingKey) throws IOException {
         if (provider != Provider.AMAP && provider != Provider.BAIDU) throw new SearchException("无法识别地点来源。");
-        // The two detail APIs also accept batches. A saved identity must address exactly one POI.
-        if (poiId == null || poiId.isEmpty() || poiId.length() > 256 || poiId.indexOf('|') >= 0
-                || poiId.indexOf(',') >= 0 || poiId.chars().anyMatch(c -> Character.isWhitespace(c)
-                        || Character.isISOControl(c))) {
-            throw new SearchException("无法识别这个地点。");
-        }
+        if (!supportsDetailId(poiId)) throw new SearchException("无法识别这个地点。");
         if (key == null || key.trim().isEmpty()) throw new SearchException("请先设置这个地点来源的密钥。");
         boolean amap = provider == Provider.AMAP;
         String url = amap
-                ? "https://restapi.amap.com/v5/place/detail?id=" + encode(poiId) + "&key=" + encode(key.trim())
+                ? "https://restapi.amap.com/v5/place/detail?id=" + encode(poiId)
+                        + "&show_fields=business,photos&key=" + encode(key.trim())
                 : baiduSignedUrl("/place/v3/detail?uid=" + encode(poiId)
-                        + "&ret_coordtype=gcj02ll&extensions_adcode=true&output=json&ak=" + encode(key.trim()), signingKey);
+                        + "&scope=2&ret_coordtype=gcj02ll&extensions_adcode=true&output=json&ak=" + encode(key.trim()), signingKey);
         String body = fetch(url);
         try {
             JSONObject response = new JSONObject(body);
@@ -214,7 +217,8 @@ public final class PlaceSearch {
             Coordinates point = amap ? amapPoint(row) : baiduPoint(row);
             if (point.latitude == 0 || point.longitude == 0) throw new SearchException("无法确定这个地点的位置。");
             if (!mainlandDetail(row, point)) throw new SearchException("无法确认这个地点位于大陆。");
-            return new Place(provider, poiId, string(row, "name"), string(row, "address"), point);
+            return new Place(provider, poiId, string(row, "name"), string(row, "address"), point,
+                    amap ? PlaceDetails.fromAmap(row) : PlaceDetails.fromBaidu(row), Double.NaN);
         } catch (JSONException | IllegalArgumentException malformed) {
             throw new SearchException("无法读取地图服务返回的地点详情。");
         }

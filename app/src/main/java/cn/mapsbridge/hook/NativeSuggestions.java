@@ -20,6 +20,7 @@ final class NativeSuggestions {
         TextView currentEditor();
         Coordinates mainlandCenter(TextView editor);
         boolean suggestionsEnabled();
+        boolean detailSelectionEnabled();
         void openSuggestion(SearchClient.Result result);
     }
 
@@ -32,6 +33,12 @@ final class NativeSuggestions {
     private final Method edit, fetch, render, source, modelText, displayedRows, click;
     private final Field controllerModel, controllerFetcher, requestText, responseSource;
     private final Field presenterModel, presenterRow, presenterIndex;
+    private Field homeDispatcher;
+    private Method homeClick;
+    // A presenter can also represent route endpoints and other search modes. Only the
+    // validated click on our own currently displayed home row can arm the native handoff.
+    private Class<?> forwardingHome;
+    private Object tappingRow, replacementRow, tappingPresenter;
     private Edit active;
     // Set only around the synchronous controller.e -> fetcher.b call.
     private Edit issuing;
@@ -42,6 +49,13 @@ final class NativeSuggestions {
     static NativeSuggestions install(HostHooks hooks, HostSymbols symbols, Delegate delegate)
             throws ReflectiveOperationException {
         NativeSuggestions bridge = new NativeSuggestions(symbols, delegate);
+        if (symbols.isReferenceBuild()) {
+            try {
+                bridge.installHomeCard(hooks, symbols);
+            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                diagnostic("provider-suggest-card-unavailable");
+            }
+        }
         bridge.hook(hooks);
         return bridge;
     }
@@ -80,6 +94,22 @@ final class NativeSuggestions {
             throw new NoSuchMethodException("Unexpected Maps autocomplete model");
         }
         for (Method m : new Method[]{source, modelText, displayedRows, fetch, render}) m.setAccessible(true);
+    }
+
+    private void installHomeCard(HostHooks hooks, HostSymbols symbols) throws ReflectiveOperationException {
+        homeDispatcher = checkedField(symbols, symbols.type("aysq"), "d", symbols.type("aynk"));
+        Class<?> row = symbols.type("ayqj");
+        Method dispatch = symbols.method(symbols.type("aymr"), "au", row, row, symbols.type("cjbm"),
+                symbols.type("bdqt"), symbols.type("bdor"));
+        forwardingHome = symbols.type("aynf"); // This search variant forwards the same five arguments to aymr.au.
+        hooks.add(dispatch, "place-suggest-open-card", chain -> {
+            if (!onMain() || tappingRow == null || chain.getArg(0) != tappingRow) return chain.proceed();
+            Object[] args = chain.getArgs().toArray();
+            args[0] = replacementRow;
+            diagnostic("provider-suggest-card-dispatch");
+            return chain.proceed(args);
+        });
+        homeClick = dispatch;
     }
 
     private static Field checkedField(HostSymbols symbols, Class<?> owner, String name, Class<?> expected)
@@ -128,6 +158,22 @@ final class NativeSuggestions {
                             && index >= 0 && index < rows.size() && rows.get(index) == presenterRow.get(presenter)
                             && delegate.mainlandCenter(editor) != null) {
                         diagnostic("provider-suggest-select");
+                        Object row = presenterRow.get(presenter);
+                        if (presenter == tappingPresenter && row == tappingRow) return chain.proceed();
+                        if (place.hasSuggestionTicket() && delegate.detailSelectionEnabled() && homeClick != null
+                                && active != null && active.page == displayed) {
+                            Object handler = homeDispatcher.get(presenter);
+                            if (handler != null && (handler.getClass() == homeClick.getDeclaringClass()
+                                    || handler.getClass() == forwardingHome)) {
+                                active.openSelected(presenter, row, chain.getArg(0), place);
+                                return null;
+                            }
+                        }
+                        if (active != null) active.cancelSelection();
+                        diagnostic("provider-suggest-coordinate"
+                                + " ticket=" + place.hasSuggestionTicket() + " details=" + delegate.detailSelectionEnabled()
+                                + " handler=" + (homeClick == null || homeDispatcher.get(presenter) == null ? "absent"
+                                : homeDispatcher.get(presenter).getClass().getSimpleName()));
                         delegate.openSuggestion(place);
                     }
                     return null;
@@ -204,6 +250,8 @@ final class NativeSuggestions {
         SearchClient client;
         NativeSuggestionsModel.Page page;
         boolean scheduled;
+        int selectionGeneration;
+        Runnable cancelRegistration;
 
         Edit(Object controller, Object model, Object mode, Object fetcher, String text,
                 TextView editor, Coordinates center) {
@@ -252,7 +300,11 @@ final class NativeSuggestions {
             client = new SearchClient(editor.getContext(), this);
             main.postDelayed(timeout, TIMEOUT_MS);
             diagnostic("provider-suggest-start");
-            client.suggest(text.trim(), center);
+            if (homeClick != null && delegate.detailSelectionEnabled() && "SEARCH".equals(((Enum<?>) mode).name())) {
+                client.suggestWithAliases(text.trim(), center);
+            } else {
+                client.suggest(text.trim(), center);
+            }
         }
 
         @Override public void onResults(String query, String provider, List<SearchClient.Result> rows) {
@@ -306,7 +358,56 @@ final class NativeSuggestions {
             }
         }
 
+        void openSelected(Object presenter, Object row, Object clickArgs, SearchClient.Result place) {
+            diagnostic("provider-suggest-register-selection");
+            cancelSelection();
+            int selected = selectionGeneration;
+            Runnable cancel = SearchClient.registerSuggestion(editor.getContext(), place, alias -> {
+                if (selected != selectionGeneration) return;
+                selectionGeneration++;
+                cancelRegistration = null;
+                if (!stillEditing() || displayed != page || !delegate.suggestionsEnabled()
+                        || delegate.mainlandCenter(editor) == null) return;
+                String featureId = NativePlaceResponse.featureId(alias);
+                if (featureId == null || !delegate.detailSelectionEnabled()) {
+                    diagnostic("provider-suggest-selection-unavailable");
+                    delegate.openSuggestion(place);
+                    return;
+                }
+                try {
+                    // The presenter can be recycled while registration is pending. Verify the
+                    // row again before resuming its original click with the same event metadata.
+                    if (presenterRow.get(presenter) != row) return;
+                    List<?> rows = (List<?>) displayedRows.invoke(model);
+                    int index = presenterIndex.getInt(presenter);
+                    if (index < 0 || index >= rows.size() || rows.get(index) != row) return;
+                    replacementRow = projection.row(place, false, featureId);
+                    tappingRow = row;
+                    tappingPresenter = presenter;
+                    click.invoke(presenter, clickArgs);
+                } catch (java.lang.reflect.InvocationTargetException failure) {
+                    // A native click can already have changed screens before reporting an error.
+                    if (tappingPresenter == null) delegate.openSuggestion(place);
+                    diagnostic("provider-suggest-card-open-unavailable");
+                } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                    delegate.openSuggestion(place);
+                } finally {
+                    tappingRow = replacementRow = tappingPresenter = null;
+                }
+            });
+            if (selected == selectionGeneration) cancelRegistration = cancel;
+        }
+
+        void cancelSelection() {
+            selectionGeneration++;
+            if (cancelRegistration != null) {
+                cancelRegistration.run();
+                cancelRegistration = null;
+            }
+        }
+
         void close() {
+            cancelSelection();
             editor.removeOnAttachStateChangeListener(this);
             nativeArgs = null;
             releaseClient();

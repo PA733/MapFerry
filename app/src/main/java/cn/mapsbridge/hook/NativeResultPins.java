@@ -175,6 +175,16 @@ final class NativeResultPins {
         return false;
     }
 
+    /** The detail decoder makes a fresh row (and point) even when the search pin is unchanged. */
+    synchronized void rememberRow(Object row) {
+        try {
+            delivered.removeIf(batch -> batch.stream().allMatch(ref -> ref.get() == null));
+            delivered.add(Collections.singletonList(new WeakReference<>(pointProto.get(row))));
+        } catch (IllegalAccessException unavailable) {
+            Log.w(TAG, "Could not register selected provider pin");
+        }
+    }
+
     // ool may rebuild the outer cqyu while normalizing the identity, but retains its
     // immutable cefu instance. Matching by reference avoids claiming an identical Google POI.
     private synchronized boolean owns(Set<Object> points) {
@@ -248,7 +258,7 @@ final class NativeResultPins {
                     drawn.add(row);
                     markers.add(marker);
                     factory.show.invoke(marker);
-                    if (pickable && selection.bind(mapEngine, marker, wgs,
+                    if (pickable && selection.bind(mapEngine, marker, place, wgs,
                             (String) factory.rowTitle.invoke(null, row))) clickable++;
                 }
                 roadModeByLayer.put(layer, road);

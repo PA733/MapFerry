@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.net.URLDecoder;
+import java.net.UnknownHostException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -44,34 +46,47 @@ public final class PlaceSearchTest {
         String amapId = "B000TEST01";
         String amapJson = """
                 {"status":"1","pois":[{"id":"B000TEST01","name":"测试图书馆","address":"测试路",
-                    "location":"116.403672,39.910634","adcode":"110101"}]}
+                    "location":"116.403672,39.910634","adcode":"110101","type":"科教文化;图书馆|公共设施",
+                    "business":{"tel":"010-00000000","opentime_today":"10:00-17:00","opentime_week":"周一闭馆","rating":"4.3"},
+                    "photos":[{"url":"http://store.is.autonavi.com/showpic/test"},{"url":"https://store.is.autonavi.com/showpic/test"},
+                    {"url":"https://unrelated.example/test"},{"url":"https://aos-comment.amap.com/test?q=private"}]}]}
                 """;
-        PlaceSearch amap = new PlaceSearch(url -> {
+        Place place = detailAfterReconnect(Provider.AMAP, amapId, "unused", url -> {
             check("https".equals(url.getProtocol()) && "restapi.amap.com".equals(url.getHost()));
             check("/v5/place/detail".equals(url.getPath()));
-            check(params(url).equals(Map.of("id", amapId, "key", "public fixture")));
+            check(params(url).equals(Map.of("id", amapId, "key", "public fixture", "show_fields", "business,photos")));
             return amapJson;
         });
-        Place place = amap.detail(Provider.AMAP, amapId, "public fixture", "unused");
         check(place.provider == Provider.AMAP && place.id.equals(amapId));
         check("测试图书馆".equals(place.name) && "测试路".equals(place.address));
         check(place.coordinates.crs == Coordinates.Crs.GCJ02 && place.coordinates.latitude == 39.910634
                 && place.coordinates.longitude == 116.403672);
+        check("图书馆".equals(place.details.category) && "010-00000000".equals(place.details.phone));
+        check("周一闭馆".equals(place.details.openingHours) && place.details.rating == 4.3 && place.details.reviewCount == -1);
+        check(place.details.photoUrls.equals(List.of("https://store.is.autonavi.com/showpic/test")));
 
         String uid = "fixture-uid";
         String row = """
-                {"uid":"fixture-uid","name":"测试图书馆","address":"测试路","location":{"lat":39.910634,"lng":116.403672}}
+                {"uid":"fixture-uid","name":"测试图书馆","address":"测试路","location":{"lat":39.910634,"lng":116.403672},
+                 "telephone":"010-00000001","detail_info":{"classified_poi_tag":"文化;图书馆","shop_hours":"周二至周日",
+                 "overall_rating":4.8,"comment_num":"13","photos":[{"url":"https://store.is.autonavi.com/showpic/ignored"}]}}
                 """;
         String baiduJson = "{\"status\":0,\"results\":[" + row + "]}";
-        PlaceSearch baidu = new PlaceSearch(url -> {
+        Place baiduPlace = detailAfterReconnect(Provider.BAIDU, uid, "fixture", url -> {
             check("https".equals(url.getProtocol()) && "api.map.baidu.com".equals(url.getHost()));
-            String target = "/place/v3/detail?uid=fixture-uid&ret_coordtype=gcj02ll&extensions_adcode=true"
+            String target = "/place/v3/detail?uid=fixture-uid&scope=2&ret_coordtype=gcj02ll&extensions_adcode=true"
                     + "&output=json&ak=public+fixture";
             check((target + "&sn=" + PlaceSearch.baiduSignature(target, "fixture")).equals(url.getFile()));
             return baiduJson;
         });
-        Place baiduPlace = baidu.detail(Provider.BAIDU, uid, "public fixture", "fixture");
         check(baiduPlace.provider == Provider.BAIDU && uid.equals(baiduPlace.id));
+        check("图书馆".equals(baiduPlace.details.category) && "010-00000001".equals(baiduPlace.details.phone));
+        check("周二至周日".equals(baiduPlace.details.openingHours) && baiduPlace.details.rating == 4.8
+                && baiduPlace.details.reviewCount == 13 && baiduPlace.details.photoUrls.isEmpty());
+        String sparse = row.replace("4.8", "8.0").replace("\"13\"", "[]").replace("\"周二至周日\"", "null");
+        PlaceDetails partial = new PlaceSearch(url -> "{\"status\":0,\"result\":" + sparse + "}")
+                .detail(Provider.BAIDU, uid, "fixture", null).details;
+        check(Double.isNaN(partial.rating) && partial.reviewCount == -1 && partial.openingHours.isEmpty());
         check(baiduPlace.coordinates.crs == Coordinates.Crs.GCJ02 && baiduPlace.coordinates.latitude == 39.910634
                 && baiduPlace.coordinates.longitude == 116.403672);
         check(uid.equals(new PlaceSearch(url -> "{\"status\":0,\"result\":" + row + "}")
@@ -90,6 +105,22 @@ public final class PlaceSearchTest {
         safeError(() -> new PlaceSearch(url -> offshore).detail(Provider.BAIDU, uid, "fixture", null), "大陆");
         PlaceSearch failure = new PlaceSearch(url -> { throw new IOException(url.toString()); });
         safeError(() -> failure.detail(Provider.BAIDU, uid, "SECRET", "SECRET"), "连接");
+    }
+
+    /** Reopening the same POI after connectivity returns must issue a fresh exact-ID request. */
+    private static Place detailAfterReconnect(Provider provider, String id, String signingKey,
+                                               PlaceSearch.Transport online) throws Exception {
+        List<String> attempts = new ArrayList<>();
+        PlaceSearch client = new PlaceSearch(url -> {
+            attempts.add(url.toExternalForm());
+            if (attempts.size() == 1) throw new UnknownHostException("disconnected fixture");
+            return online.get(url);
+        });
+        safeError(() -> client.detail(provider, id, "public fixture", signingKey), "连接");
+        check(attempts.size() == 1);
+        Place recovered = client.detail(provider, id, "public fixture", signingKey);
+        check(attempts.size() == 2 && attempts.get(0).equals(attempts.get(1)));
+        return recovered;
     }
 
     private static void checkCityResolution() throws Exception {

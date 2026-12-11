@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 
 import cn.mapsbridge.ipc.SearchClient;
+import cn.mapsbridge.ipc.PlaceAliasStore;
 import dev.mapsbridge.core.Coordinates;
 
 /** Builds the local Maps 26.49.00 search response consumed by awmp.f. Never sent to Google. */
@@ -46,6 +47,10 @@ final class NativePlaceResponse {
                     || place.name == null || place.name.isEmpty()) {
                 throw new IllegalArgumentException("Incomplete search result");
             }
+            if (featureId(place.alias) != null) {
+                locationKeys.add(null);
+                continue;
+            }
             // Maps 26.49's adsj uses a 12-digit Open Location Code, normalized to its
             // cell center, to identify a coordinate independently of a Google merchant.
             String code = openLocationCode.newInstance(place.latitude, place.longitude, 12).toString();
@@ -62,7 +67,10 @@ final class NativePlaceResponse {
             Wire row = new Wire();
             row.message(1, point(place.latitude, place.longitude));
             row.text(3, place.name);
-            if (place.address != null && !place.address.isEmpty()) row.text(4, place.address);
+            if (place.address != null && !place.address.isEmpty()) {
+                row.text(4, place.address); // Result list address.
+                if (place.alias != null) row.text(24, place.address); // Formatted place sheet address.
+            }
             // The search map layer reads its visible label from cqyu.ay.c (cjzz).
             Wire mapLabel = new Wire();
             mapLabel.text(4, place.name);
@@ -70,9 +78,11 @@ final class NativePlaceResponse {
             // The native identity lookup selects the first matching key; leave collocated
             // results unkeyed so that selecting one cannot open a different merchant.
             String key = locationKeys.get(i);
-            if (!ambiguous.contains(key)) {
+            String featureId = featureId(place.alias);
+            if (featureId != null || !ambiguous.contains(key)) {
                 Wire identifier = new Wire();
-                identifier.text(5, key); // ccnl.g: normalized coordinate-only lookup
+                if (featureId != null) identifier.text(1, featureId);
+                else identifier.text(5, key); // ccnl.g: normalized coordinate-only lookup
                 Wire reference = new Wire();
                 reference.message(1, identifier); // ckxw.c
                 row.message(162, reference); // cqyu.h
@@ -91,6 +101,11 @@ final class NativePlaceResponse {
         query.message(3, fragment);
         response.message(6, query);
         return parse.invoke(null, defaultResponse, response.toByteArray());
+    }
+
+    static String featureId(PlaceAliasStore.Alias alias) {
+        if (alias == null || alias.low == 0 || !PlaceAliasStore.hasAliasPrefix(alias.high)) return null;
+        return "0x" + Long.toHexString(alias.high) + ":0x" + Long.toHexString(alias.low);
     }
 
     /** crbs.g carries the native camera. bkoc.c requires both a position and a viewport size. */

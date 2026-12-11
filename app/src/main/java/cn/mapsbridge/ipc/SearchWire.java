@@ -1,7 +1,13 @@
 package cn.mapsbridge.ipc;
 
+import android.database.sqlite.SQLiteException;
 import android.os.Bundle;
 
+import java.util.ArrayList;
+import java.util.Collections;
+
+import dev.mapsbridge.core.PlaceDetails;
+import dev.mapsbridge.core.PlaceSearch;
 import dev.mapsbridge.core.Provider;
 
 final class SearchWire {
@@ -27,6 +33,8 @@ final class SearchWire {
     static final int PLAN_GUIDED_ROUTES = 20;
     static final int REROUTE_AMAP_NON_DRIVING = 21;
     static final int REROUTE_BAIDU_NON_DRIVING = 22;
+    static final int SELECT_SUGGESTION = 23;
+    static final int SUGGESTION_ALIAS = 24;
 
     static boolean isRouteRequest(int kind) {
         return kind == PLAN_ROUTE || kind == PLAN_NAVIGATION || kind == PLAN_GUIDED_ROUTES || rerouteProvider(kind) != null;
@@ -67,8 +75,11 @@ final class SearchWire {
     static final String ROWS = "places";
     static final String NAME = "name";
     static final String ADDRESS = "address";
+    private static final String CARD_DETAILS = "placeCardDetails";
     static final String ID = "id";
     static final String WANT_ALIASES = "wantPlaceAliases";
+    static final String WANT_SUGGESTION_TICKETS = "wantSuggestionTickets";
+    static final String SUGGESTION_TICKET = "suggestionTicket";
     static final String ALIAS_HIGH = "placeAliasHigh";
     static final String ALIAS_LOW = "placeAliasLow";
     static final String ALIAS_DISPLAY_NAME = "alias_display_name";
@@ -86,11 +97,31 @@ final class SearchWire {
     static final int MAX_NAME_CHARS = 256;
 
     static boolean completeId(String id) {
-        return id != null && id.length() <= MAX_ID_CHARS && !id.trim().isEmpty();
+        return PlaceSearch.supportsDetailId(id) && id.length() <= MAX_ID_CHARS;
     }
 
     static String completeDisplayName(String name) {
         return name != null && name.length() <= MAX_NAME_CHARS && !name.trim().isEmpty() ? name : null;
+    }
+
+    static void putDetails(Bundle row, PlaceDetails details) {
+        Bundle card = new Bundle();
+        card.putString("category", details.category);
+        card.putString("phone", details.phone);
+        card.putString("openingHours", details.openingHours);
+        card.putDouble("rating", details.rating);
+        card.putInt("reviewCount", details.reviewCount);
+        card.putStringArrayList("photoUrls", new ArrayList<>(details.photoUrls));
+        row.putBundle(CARD_DETAILS, card);
+    }
+
+    static PlaceDetails readDetails(Bundle row) {
+        Bundle card = row.getBundle(CARD_DETAILS);
+        if (card == null) return PlaceDetails.EMPTY;
+        ArrayList<String> photos = card.getStringArrayList("photoUrls");
+        return new PlaceDetails(card.getString("category", ""), card.getString("phone", ""),
+                card.getString("openingHours", ""), card.getDouble("rating", Double.NaN),
+                card.getInt("reviewCount", -1), photos == null ? Collections.emptyList() : photos);
     }
 
     static void putPlaceId(Bundle data, Provider provider, String id, String displayName, PlaceAliasStore store) {
@@ -102,7 +133,11 @@ final class SearchWire {
             data.putString(ID, "");
         } else {
             data.putString(ID, id);
-            putAlias(data, store.getOrCreate(provider, id, displayName));
+            try {
+                putAlias(data, store.getOrCreate(provider, id, displayName));
+            } catch (SQLiteException unavailable) {
+                // Preserve the usable provider result when its durable identity cannot be committed.
+            }
         }
     }
 

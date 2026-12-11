@@ -155,12 +155,21 @@ public final class PlaceAliasStore implements AutoCloseable {
         }
     }
 
-    /** A verified detail response may refresh a name without allocating any new identity. */
+    /** Update the name when the user selects or receives a new result with this same ID. */
     void rememberDisplayName(Alias alias, String displayName) {
         String name = SearchWire.completeDisplayName(displayName);
         if (alias.high == high && alias.low != 0 && name != null) {
             db.execSQL("UPDATE aliases SET display_name=? WHERE low=? AND display_name IS NOT ?",
                     new Object[]{name, alias.low, name});
+        }
+    }
+
+    /** A late detail response can fill a legacy blank, but must preserve a newer selected title. */
+    void fillMissingDisplayName(Alias alias, String displayName) {
+        String name = SearchWire.completeDisplayName(displayName);
+        if (alias.high == high && alias.low != 0 && name != null) {
+            db.execSQL("UPDATE aliases SET display_name=? WHERE low=? AND display_name IS NULL",
+                    new Object[]{name, alias.low});
         }
     }
 

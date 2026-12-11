@@ -6,11 +6,13 @@
 
 Maps 按低 64 位为带有效 ID 的地点历史生成去重键。模块在自己的免备份目录使用 `place-aliases.db` 保存安装级高位、唯一低位、供应商及完整 POI ID。自 v2 起，高位以三个十六进制 `F` 开头，余下 52 位在首次建库时随机生成。低位从 `0xffffffffffffffff` 开始递减。第一次分配和更新下一个编号在同一个事务中提交，重复申请同一来源和 POI 返回原值。数据库和 IPC 都保留全部位模式，零低位表示可用编号已经耗尽。首次打开 v1 测试库会在一个事务中重建两张别名表，旧测试映射作废。[存储实现](../../../app/src/main/java/cn/mapsbridge/ipc/PlaceAliasStore.java)
 
-显式调用 `SearchClient.searchWithAliases` 后，具有完整供应商 ID 的搜索结果可带上 `Result.alias`。v3 在这条别名记录中保存供应商返回的完整地点名称，长度上限与搜索结果一致。`SearchClient.resolveAlias` 按完整两段 ID 在本机读取归属及已知名称。v2 数据库升级后保留全部绑定和下次分配编号。原记录的名称为空，直到下次收到同一 POI 带别名的搜索结果或核验过的供应商详情。`fetchAliasDetails` 按原供应商取详情并校验返回的 POI ID。普通构建的搜索结果继续使用坐标引用。清除模块数据或换设备会失去本机映射。
+显式调用 `SearchClient.searchWithAliases` 后，具有完整供应商 ID 的搜索结果可带上 `Result.alias`。v3 在这条别名记录中保存供应商返回的完整地点名称，长度上限与搜索结果一致。`SearchClient.resolveAlias` 按完整两段 ID 在本机读取归属及已知名称。v2 数据库升级后保留全部绑定和下次分配编号。原记录的名称为空，直到下次收到同一 POI 带别名的搜索结果或核验过的供应商详情。`fetchAliasDetails` 按原供应商取详情并校验返回的 POI ID。正式构建在适配的 26.49 普通详情入口可用时为含完整 POI ID 的搜索结果分配别名。普通详情使用别名记录中的完整名称作主标题。旧记录缺少名称时，从本次已核验的详情填入。26.48 继续使用坐标引用。清除模块数据或换设备会失去本机映射。
 
 ## 26.49 普通地点详情试验包
 
-普通地点详情在启动本地和在线处理之前经过 `atlo.c()`。试验包在这里增加一个 hook，直接读取当前句柄持有的 `cfts` 请求，历史写入和历史点击继续由 Maps 完成。没有候选别名的请求立即进入原流程。一致的候选 ID 交给模块服务做完整查表。未登记则恢复该句柄的原生请求，已登记则按原供应商的 POI ID 取详情，构造含名称、地址、坐标及同一别名的 `cftt`，再交给该句柄的原回调。离线或前台大陆定位条件不满足时只核对归属。请求的两份 ID 相互矛盾时先查本机归属，避免将已登记地点错误地交给另一来源。[请求分流](live/NativeDetailIdentity.java) · [传输入口](live/NativeDetailTransport.java)
+以下为正式接入前的隔离验证，与当前正式构建的验收范围分别记录。[当前地点卡适配](../../../docs/roadmap.md#普通地点卡)
+
+普通地点详情在启动本地和在线处理之前经过 `atlo.c()`。试验包在这里增加一个 hook，直接读取当前句柄持有的 `cfts` 请求，历史写入和历史点击继续由 Maps 完成。没有候选别名的请求立即进入原流程。一致的候选 ID 交给模块服务做完整查表。未登记则恢复该句柄的原生请求，已登记则按原供应商的 POI ID 取详情，构造含名称、地址、坐标及同一别名的 `cftt`，再交给该句柄的原回调。离线或前台大陆定位条件不满足时只核对归属。请求的两份 ID 相互矛盾时先查本机归属，避免将已登记地点错误地交给另一来源。[请求分流](../../../app/src/main/java/cn/mapsbridge/hook/NativeDetailIdentity.java) · [传输入口](../../../app/src/main/java/cn/mapsbridge/hook/NativeDetailTransport.java)
 
 ```sh
 python3 scripts/trials/transport/build.py --detail-transport receive-only --output build/history-validation/detail-receiver-26.49.apk

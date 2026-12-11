@@ -15,8 +15,10 @@ import android.os.Process;
 import android.os.RemoteException;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
+import dev.mapsbridge.core.PlaceDetails;
 import dev.mapsbridge.core.Provider;
 
 /** Isolated main-looper test with an in-process Messenger peer. No application or location access. */
@@ -79,6 +81,10 @@ public final class AliasClientFixture extends ContextWrapper implements SearchCl
                 row.putString(SearchWire.ADDRESS, "阅江西路");
                 row.putDouble(SearchWire.LATITUDE, 23.106);
                 row.putDouble(SearchWire.LONGITUDE, 113.325);
+                if (reply == Reply.FOUND) {
+                    SearchWire.putDetails(row, new PlaceDetails("观景台", "020-00000000", "09:00–18:00", 4.5, 23,
+                            Collections.singletonList("https://store.is.autonavi.com/fixture.jpg")));
+                }
                 SearchWire.putAlias(row, new PlaceAliasStore.Alias(reply == Reply.WRONG_HIGH ? HIGH ^ 1 : HIGH,
                         reply == Reply.WRONG_LOW ? LOW ^ 1 : LOW));
                 if (response.what == SearchWire.PLACE_DETAILS) response.setData(row);
@@ -117,9 +123,15 @@ public final class AliasClientFixture extends ContextWrapper implements SearchCl
 
     @Override public void onResult(SearchClient.Result place) {
         notifications++;
-        require(details && reply == Reply.FOUND && place.alias.high == HIGH && place.alias.low == LOW
+        require(details && (reply == Reply.FOUND || reply == Reply.LEGACY_FOUND)
+                && place.alias.high == HIGH && place.alias.low == LOW
                 && "public-fixture".equals(place.id) && "广州塔".equals(place.name) && "阅江西路".equals(place.address)
                 && place.latitude == 23.106 && place.longitude == 113.325);
+        if (reply == Reply.LEGACY_FOUND) require(place.details == PlaceDetails.EMPTY);
+        else require("观景台".equals(place.details.category) && "020-00000000".equals(place.details.phone)
+                && "09:00–18:00".equals(place.details.openingHours) && place.details.rating == 4.5
+                && place.details.reviewCount == 23 && place.details.photoUrls.equals(
+                        Collections.singletonList("https://store.is.autonavi.com/fixture.jpg")));
     }
 
     @Override public void onMissing() {
@@ -160,14 +172,35 @@ public final class AliasClientFixture extends ContextWrapper implements SearchCl
         }
     }
 
+    private static void checkSuggestionTickets() {
+        SuggestionTickets tickets = new SuggestionTickets();
+        long first = tickets.issue(Provider.AMAP, "public-fixture", "广州塔", 1);
+        long second = tickets.issue(Provider.BAIDU, "public-fixture", "广州塔", 1);
+        require(first != 0 && second != 0 && first != second);
+        require(tickets.resolve(first, 1).provider == Provider.AMAP
+                && tickets.resolve(second, 1).provider == Provider.BAIDU
+                && "public-fixture".equals(tickets.resolve(second, 1).poiId));
+        require(tickets.resolve(second, 2) == null && tickets.resolve(0, 1) == null
+                && new SuggestionTickets().resolve(first, 1) == null);
+        require(tickets.issue(Provider.BAIDU, "", "广州塔", 1) == 0);
+        require(tickets.issue(Provider.AMAP, "id|other", "广州塔", 1) == 0);
+        for (int i = 0; i < 100; i++) tickets.issue(Provider.AMAP, "fixed-" + i, "固定地点", 1);
+        require(tickets.resolve(first, 1) == null && tickets.resolve(second, 1) == null);
+        long recent = tickets.issue(Provider.BAIDU, "public-fixture", "广州塔", 1);
+        tickets.clear();
+        require(tickets.resolve(recent, 1) == null);
+    }
+
     public static void main(String[] args) {
         try {
             if (Looper.getMainLooper() == null) Looper.prepareMainLooper();
             checkWireBits();
+            checkSuggestionTickets();
+            SuggestionClientFixture home = new SuggestionClientFixture();
+            home.start();
             List<AliasClientFixture> peers = new ArrayList<>();
             for (boolean details : new boolean[]{false, true}) {
                 for (Reply reply : Reply.values()) {
-                    if (details && reply == Reply.LEGACY_FOUND) continue;
                     if (!details && (reply == Reply.WRONG_HIGH || reply == Reply.WRONG_LOW)) continue;
                     AliasClientFixture peer = new AliasClientFixture(reply, details);
                     peers.add(peer);
@@ -176,6 +209,7 @@ public final class AliasClientFixture extends ContextWrapper implements SearchCl
                 }
             }
             new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                home.verify();
                 for (AliasClientFixture peer : peers) {
                     int calls = peer.requestHigh() == 0 || peer.requestLow() == 0 ? 0 : 1;
                     require(peer.requests == calls && peer.releases == calls);

@@ -14,11 +14,12 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import cn.mapsbridge.ipc.PlaceAliasStore;
 import cn.mapsbridge.ipc.SearchClient;
 
-/** Opt-in 26.49 ordinary-place transport experiment. Installs one hook, on the handle's start. */
+/** Routes a Maps 26.49 ordinary place-details request before its local and online legs start. */
 final class NativeDetailTransport {
     private static final String TAG = "MapsBridgeDetail";
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -28,6 +29,7 @@ final class NativeDetailTransport {
     private final BooleanSupplier mainlandForeground;
     private final NativeDetailIdentity identity;
     private final NativePlaceResponse responses;
+    private Consumer<Object> rowConsumer;
     private final Method start, stop, finish, allowsOnline, encode, parse, accept, detach;
     private final Constructor<?> nativeOnlineCallback;
     private final Field request, terminal, onlinePolicy, callback, sink, decoder, manager, key,
@@ -39,7 +41,7 @@ final class NativeDetailTransport {
 
     private NativeDetailTransport(HostSymbols s, Context context, NativePlaceResponse responses,
                                   BooleanSupplier mainlandForeground) throws ReflectiveOperationException {
-        if (!s.isReferenceBuild()) throw new IllegalArgumentException("Details trial requires Maps 26.49");
+        if (!s.isReferenceBuild()) throw new IllegalArgumentException("Place details require Maps 26.49");
         this.context = context.getApplicationContext();
         this.mainlandForeground = mainlandForeground;
         this.responses = responses;
@@ -135,7 +137,11 @@ final class NativeDetailTransport {
         synchronized (pending) { return pending.values().toArray(new Pending[0]); }
     }
 
-    /** Build a fresh immutable cftt. The trial's search row encoder writes the issued feature pair. */
+    void onRow(Consumer<Object> consumer) {
+        rowConsumer = consumer;
+    }
+
+    /** Build an immutable cftt with the same feature identity as the selected search row. */
     Object detailResponse(SearchClient.Result place) throws ReflectiveOperationException {
         if (place.alias == null) throw new IllegalArgumentException("Missing issued alias");
         Object search = responses.build(place.name, Collections.singletonList(place), 0, 0, false);
@@ -143,6 +149,7 @@ final class NativeDetailTransport {
         byte[] encoded = (byte[]) encode.invoke(source);
         NativePlaceResponse.Wire row = new NativePlaceResponse.Wire();
         row.write(encoded, 0, encoded.length);
+        NativeDetailFields.append(row, place);
         row.integer(16, 1);  // cqyu.S -> ool.g -> ooi.c (details already present)
         NativePlaceResponse.Wire message = new NativePlaceResponse.Wire();
         message.message(1, row);
@@ -165,6 +172,7 @@ final class NativeDetailTransport {
                 || !(Math.abs(Math.IEEEremainder(longitude.getDouble(geo) - place.longitude, 360)) <= 1e-6)) {
             throw new IllegalStateException("Native detail model did not preserve the provider row");
         }
+        if (rowConsumer != null) rowConsumer.accept(decoded);
         return result;
     }
 
@@ -313,6 +321,7 @@ final class NativeDetailTransport {
                         } else if (result != null) {
                             // atlm.a(cftt,null) -> atlo.e / b() -> a() latches terminal, then bvzz.e.
                             accept.invoke(nativeOnlineCallback.newInstance(handle), result, null);
+                            if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "provider-detail-delivered");
                         } else {
                             // No backend leg started. Complete the host's error branch immediately.
                             status.set(handle, unavailable);

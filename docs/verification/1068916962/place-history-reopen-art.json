@@ -1,0 +1,59 @@
+{
+  "environment": "Pixel 11 Pro XL, isolated Android shell ART",
+  "androidApi": 37,
+  "mapsVersionCode": 1068916962,
+  "mapsBaseSha256": "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b",
+  "independentWriteAndReadProcesses": true,
+  "distinctProviderAliases": true,
+  "excludedPlaceSkipped": true,
+  "cases": [
+    {
+      "source": "coordinate",
+      "writerSubmitted": true,
+      "nativeCardDispatch": true,
+      "sheetTitleMatches": true,
+      "toolbarTitleMatches": false,
+      "addressLinesPreservedInHistoryModel": false,
+      "positionWithinOneMicrodegree": true,
+      "fullIdentityMatchesThroughHistory": true,
+      "rootIdIsZero": true,
+      "nestedIdPresent": false
+    },
+    {
+      "source": "AMAP",
+      "writerSubmitted": true,
+      "nativeCardDispatch": true,
+      "sheetTitleMatches": true,
+      "toolbarTitleMatches": true,
+      "addressLinesPreservedInHistoryModel": false,
+      "positionWithinOneMicrodegree": true,
+      "fullIdentityMatchesThroughHistory": true,
+      "bothRequestIdentitiesMatch": true,
+      "expectedProviderAndPoiRecovered": true
+    },
+    {
+      "source": "BAIDU",
+      "writerSubmitted": true,
+      "nativeCardDispatch": true,
+      "sheetTitleMatches": true,
+      "toolbarTitleMatches": true,
+      "addressLinesPreservedInHistoryModel": false,
+      "positionWithinOneMicrodegree": true,
+      "fullIdentityMatchesThroughHistory": true,
+      "bothRequestIdentitiesMatch": true,
+      "expectedProviderAndPoiRecovered": true
+    }
+  ],
+  "originalHostPaths": [
+    "bbiw.i(ooi,int) creates cjza and cjyz",
+    "cnrh.toByteArray / parseFrom(cjyz)",
+    "ayqz.b(cjza,bdor,bykh) constructs ool then ooi and calls aste.b before asmz.x",
+    "atlq 30-argument details constructor from reopened ooi, then cnrh.toByteArray / parseFrom(cfts)"
+  ],
+  "substitutedBoundaries": [
+    "ayth.g(cjyz) captures cache submission before any account/profile filters or host storage",
+    "asmz.x(aste,boolean) captures card launch arguments before screen or network activity",
+    "bdhp.e supplies an empty real cfts builder in place of the common context/display header"
+  ],
+  "networkRequestsSent": 0
+}

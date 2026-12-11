@@ -11,26 +11,28 @@ public final class Place {
     public final String name;
     public final String address;
     public final Coordinates coordinates;
+    public final PlaceDetails details;
     /** Distance from the nearby search center in metres, or NaN for a search without a center. */
     public final double distanceMeters;
 
     Place(Provider provider, String id, String name, String address, Coordinates coordinates) {
-        this(provider, id, name, address, coordinates, Double.NaN);
+        this(provider, id, name, address, coordinates, PlaceDetails.EMPTY, Double.NaN);
     }
 
-    private Place(Provider provider, String id, String name, String address,
-                  Coordinates coordinates, double distanceMeters) {
+    Place(Provider provider, String id, String name, String address, Coordinates coordinates,
+          PlaceDetails details, double distanceMeters) {
         this.provider = provider;
         this.id = id;
         this.name = name;
         this.address = address;
         this.coordinates = coordinates;
+        this.details = details;
         this.distanceMeters = distanceMeters;
     }
 
     Place withDistanceMeters(double meters) {
         if (!Double.isFinite(meters) || meters < 0) throw new IllegalArgumentException("Invalid distance");
-        return new Place(provider, id, name, address, coordinates, meters);
+        return new Place(provider, id, name, address, coordinates, details, meters);
     }
 
     /** On the tested Maps version, the street markings and satellite imagery use different coordinates. */

@@ -1,7 +1,5 @@
 package cn.mapsbridge.hook;
 
-import android.content.Context;
-
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.function.Supplier;
@@ -86,17 +84,6 @@ final class NativeDetailIdentity {
     }
 
     /** Start, receive results and cancel on the main thread, as required by SearchClient. */
-    Runnable dispatch(Object request, Context context, Callback callback) {
-        return dispatch(request, new Lookup() {
-            public Runnable fetch(long high, long low, SearchClient.DetailListener listener) {
-                return SearchClient.fetchAliasDetails(context, high, low, listener);
-            }
-            public Runnable resolve(long high, long low, SearchClient.AliasListener listener) {
-                return SearchClient.resolveAlias(context, high, low, listener);
-            }
-        }, callback);
-    }
-
     Runnable dispatch(Object request, Lookup lookup, Callback callback) {
         Pair outer = null, inner = null;
         try {

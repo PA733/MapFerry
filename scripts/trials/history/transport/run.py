@@ -23,9 +23,9 @@ def run(work):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(body)
         sources.append(file)
-    live = HERE.parent / "live"
-    transport = live / "NativeDetailTransport.java"
-    router = live / "NativeDetailIdentity.java"
+    hook = offline.MAIN / "java/cn/mapsbridge/hook"
+    transport = hook / "NativeDetailTransport.java"
+    router = hook / "NativeDetailIdentity.java"
     actual = [transport, router, offline.MAIN / "java/cn/mapsbridge/hook/HostSymbols.java",
               offline.MAIN / "java/cn/mapsbridge/ipc/PlaceAliasStore.java"]
     sdk = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or Path.home() / "Android/Sdk")

@@ -45,8 +45,11 @@ public final class SearchService extends Service {
     private final RequestQueue suggestions = new RequestQueue();
     private final ExecutorService routeWorkers = Executors.newFixedThreadPool(RoutePlan.Mode.values().length);
     private static final AtomicLong settingsVersion = new AtomicLong();
+    private static final SuggestionTickets suggestionTickets = new SuggestionTickets();
     private final RequestQueue routeQueries = new RequestQueue();
     private final RequestQueue aliasLookups = new RequestQueue();
+    // A slow detail lookup for a dismissed card must not hold up a new keyword search.
+    private final RequestQueue placeDetails = new RequestQueue();
     // Each edit may bind a new service instance. Cache just one approximate cell in the
     // module process so consecutive edits need not repeat the reverse geocoding call.
     private static volatile CityHint lastCity;
@@ -68,6 +71,7 @@ public final class SearchService extends Service {
 
     static void sourceSettingsChanged() {
         settingsVersion.incrementAndGet();
+        suggestionTickets.clear();
         lastCity = null;
     }
 
@@ -110,6 +114,7 @@ public final class SearchService extends Service {
             submissions.cancel(client, request);
             suggestions.cancel(client, request);
             aliasLookups.cancel(client, request);
+            placeDetails.cancel(client, request);
             routeQueries.cancel(client, request);
             return true;
         }
@@ -117,8 +122,9 @@ public final class SearchService extends Service {
             routeQueries.enqueue(client, new Request(reply, request, "", msg.getData(), msg.what));
             return true;
         }
-        if (msg.what == SearchWire.RESOLVE_ALIAS || msg.what == SearchWire.FETCH_ALIAS_DETAILS) {
-            RequestQueue queue = msg.what == SearchWire.RESOLVE_ALIAS ? aliasLookups : submissions;
+        if (msg.what == SearchWire.RESOLVE_ALIAS || msg.what == SearchWire.FETCH_ALIAS_DETAILS
+                || msg.what == SearchWire.SELECT_SUGGESTION) {
+            RequestQueue queue = msg.what == SearchWire.FETCH_ALIAS_DETAILS ? placeDetails : aliasLookups;
             queue.enqueue(client, new Request(reply, request, "", msg.getData(), msg.what));
             return true;
         }
@@ -209,6 +215,10 @@ public final class SearchService extends Service {
         Bundle input = job.input;
         if (SearchWire.isRouteRequest(job.kind)) {
             planRoute(job);
+            return;
+        }
+        if (job.kind == SearchWire.SELECT_SUGGESTION) {
+            registerSuggestion(job);
             return;
         }
         if (job.kind == SearchWire.RESOLVE_ALIAS || job.kind == SearchWire.FETCH_ALIAS_DETAILS) {
@@ -315,12 +325,16 @@ public final class SearchService extends Service {
                     && (provider == Provider.AMAP || provider == Provider.BAIDU)
                     && input.getBoolean(SearchWire.WANT_ALIASES);
             boolean needStore = wantAliases && page.stream().anyMatch(p -> SearchWire.completeId(p.id));
-            try (PlaceAliasStore store = needStore ? new PlaceAliasStore(this) : null) {
+            try (PlaceAliasStore store = openResultAliases(needStore)) {
                 for (Place place : page) {
                     if (job.stopped()) return;
                     Bundle row = placeRow(place);
-                    SearchWire.putPlaceId(row, place.provider, wantAliases && !needStore ? "" : place.id,
+                    SearchWire.putPlaceId(row, place.provider, wantAliases && !SearchWire.completeId(place.id) ? "" : place.id,
                             place.name, store);
+                    if (suggesting && input.getBoolean(SearchWire.WANT_SUGGESTION_TICKETS)) {
+                        row.putLong(SearchWire.SUGGESTION_TICKET,
+                                suggestionTickets.issue(place.provider, place.id, place.name, job.settingsAtSubmit));
+                    }
                     rows.add(row);
                 }
             }
@@ -462,6 +476,36 @@ public final class SearchService extends Service {
         }
     }
 
+    private PlaceAliasStore openResultAliases(boolean needed) {
+        try {
+            return needed ? new PlaceAliasStore(this) : null;
+        } catch (SQLiteException unavailable) {
+            // The search itself succeeded. These rows can still open their named coordinates.
+            return null;
+        }
+    }
+
+    private void registerSuggestion(Request job) {
+        long ticket = job.input.getLong(SearchWire.SUGGESTION_TICKET);
+        PlaceAliasStore.PlaceRef selected = suggestionTickets.resolve(ticket, settingsVersion.get());
+        SearchSettings settings = new SearchSettings(this);
+        if (selected == null || !settings.suggestionsEnabled() || settings.defaultProvider() != selected.provider) {
+            send(job.reply, job.id, SearchWire.ERROR, new Bundle());
+            return;
+        }
+        try (PlaceAliasStore store = new PlaceAliasStore(this)) {
+            if (job.stopped()) return;
+            if (settingsVersion.get() != job.settingsAtSubmit) {
+                send(job.reply, job.id, SearchWire.ERROR, new Bundle());
+                return;
+            }
+            Bundle result = new Bundle();
+            result.putLong(SearchWire.SUGGESTION_TICKET, ticket);
+            SearchWire.putAlias(result, store.getOrCreate(selected.provider, selected.poiId, selected.displayName));
+            if (!job.stopped()) send(job.reply, job.id, SearchWire.SUGGESTION_ALIAS, result);
+        }
+    }
+
     private void fetchDetails(Request job, PlaceAliasStore.Alias alias, PlaceAliasStore.PlaceRef ref) {
         SearchSettings settings = new SearchSettings(this);
         try {
@@ -482,12 +526,17 @@ public final class SearchService extends Service {
             }
             Bundle row = placeRow(place);
             row.putString(SearchWire.ID, ref.poiId);
+            SearchWire.putDetails(row, place.details);
             SearchWire.putAlias(row, alias);
-            try (PlaceAliasStore store = new PlaceAliasStore(this)) {
-                store.rememberDisplayName(alias, place.name);
-            } catch (SQLiteException unavailable) {
-                // A verified detail response is still usable if the cached name cannot be updated.
-                Log.w("MapsBridgeQuery", "Could not refresh the local place name");
+            if (ref.displayName != null) {
+                // Search and detail APIs can use different labels for the same branch.
+                row.putString(SearchWire.NAME, ref.displayName);
+            } else {
+                try (PlaceAliasStore store = new PlaceAliasStore(this)) {
+                    store.fillMissingDisplayName(alias, place.name);
+                } catch (SQLiteException unavailable) {
+                    Log.w("MapsBridgeQuery", "Could not fill the local place name");
+                }
             }
             if (!job.stopped()) send(job.reply, job.id, SearchWire.PLACE_DETAILS, row);
         } catch (IOException unavailable) {
@@ -588,6 +637,7 @@ public final class SearchService extends Service {
         submissions.close();
         suggestions.close();
         aliasLookups.close();
+        placeDetails.close();
         routeQueries.close();
         routeWorkers.shutdownNow();
         super.onDestroy();

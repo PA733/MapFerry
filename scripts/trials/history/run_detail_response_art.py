@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the built trial APK's typed place details through the genuine 26.49 Maps callback on ART."""
+"""Decode the module APK's typed place details through the genuine 26.49 Maps callback on ART."""
 import argparse
 import hashlib
 import json
@@ -28,7 +28,7 @@ def build(work):
     sourcepath = os.pathsep.join(map(str, (offline.MAIN / "java", offline.ROOT / "core/src/main/java")))
     subprocess.run(["javac", "--release", "17", "-encoding", "UTF-8", "-cp", os.pathsep.join(map(str, (platform, api))),
                     "-sourcepath", sourcepath, "-d", classes, HERE / "transport/NativeResponseArt.java",
-                    HERE / "live/NativeDetailTransport.java", HERE / "live/NativeDetailIdentity.java"], check=True)
+                    HERE / "transport/NativeResponseArtHours.java"], check=True)
     d8 = [sdk / "build-tools" / offline.CONFIG["mapsBuildTools"] / "d8", "--min-api", offline.CONFIG["mapsMinSdk"],
           "--lib", platform]
     # Load the actual module classes from the supplied APK at run time. The public API classes allow
@@ -92,7 +92,7 @@ def run(serial, module, work):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", help="omit to compile only")
-    parser.add_argument("--module-apk", type=Path, help="26.49 trial with the alias-aware row encoder")
+    parser.add_argument("--module-apk", type=Path, help="module APK with the 26.49 detail adapter")
     parser.add_argument("--expected-address-section", choices=("shown", "hidden"),
                         help="assert whether the nonempty fixed address appears in the native row binding")
     parser.add_argument("--output", type=Path)

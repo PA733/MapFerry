@@ -14,7 +14,7 @@ from run_history_dispatch import BASELINE, build, offline
 
 HERE = Path(__file__).resolve().parent
 CASES = HERE / "router" / "RequestRouterCases.java"
-ROUTER = HERE / "live" / "NativeDetailIdentity.java"
+ROUTER = offline.MAIN / "java/cn/mapsbridge/hook/NativeDetailIdentity.java"
 ART_SOURCES = (CASES, ROUTER, HERE / "router" / "RequestRouterArt.java")
 
 

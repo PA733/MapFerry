@@ -23,8 +23,8 @@ def install(main, replace_once, *, user_serial):
     service = java / "cn/mapsbridge/ipc/SearchService.java"
     code = replace_once(service.read_text(), "import dev.mapsbridge.core.PlaceSearch;",
                         "import dev.mapsbridge.core.PlaceSearch;\nimport dev.mapsbridge.core.FixturePois;")
-    code = replace_once(code, "        Provider provider = settings.defaultProvider();",
-                        "        Provider provider = FixturePois.enabled(this) ? Provider.AMAP : settings.defaultProvider();")
+    code = replace_once(code, "\n        Provider provider = settings.defaultProvider();\n",
+                        "\n        Provider provider = FixturePois.enabled(this) ? Provider.AMAP : settings.defaultProvider();\n")
     code = replace_once(code, "            profile = settings.load(provider);",
                         "            profile = loadProfile(settings, provider);")
     for variable in ("profile", "current"):

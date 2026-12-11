@@ -11,8 +11,8 @@ def install(hook, replace_once):
     code = entry.read_text()
     code = replace_once(code, "    private NativePlaceResponse responses;",
                         "    private NativePlaceResponse responses;\n    private boolean historyProbeReady;")
-    code = replace_once(code, "            hooks.activate();",
-                        "            hooks.activate();\n"
+    code = replace_once(code, "            execution = query;\n            hooks.activate();",
+                        "            execution = query;\n            hooks.activate();\n"
                         "            historyProbeReady = HistoryProbeFixture.install(this, symbols, activity);")
     anchor = "                response = responses.build(searched, rows, viewportWidth, height, roadCoordinates);"
     code = replace_once(code, anchor, """                response = historyProbeReady
@@ -30,8 +30,6 @@ def install(hook, replace_once):
 
     Object build(String keyword, List<SearchClient.Result> places, int width, int height,
                  boolean roadCoordinates, String publicFeature) throws ReflectiveOperationException {""")
-    coordinate_key = "                identifier.text(5, key); // ccnl.g: normalized coordinate-only lookup"
-    code = replace_once(code, coordinate_key,
-                        "                if (publicFeature != null) identifier.text(1, publicFeature);\n"
-                        "                else identifier.text(5, key);")
+    code = replace_once(code, "            String featureId = featureId(place.alias);",
+                        "            String featureId = publicFeature != null ? publicFeature : featureId(place.alias);")
     projection.write_text(code)

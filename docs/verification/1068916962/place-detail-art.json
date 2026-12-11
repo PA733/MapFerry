@@ -1,0 +1,59 @@
+{
+  "cases": 2,
+  "nativeSuccessfulDecodes": 2,
+  "nativeCallbacks": 2,
+  "duplicateDeliveries": 0,
+  "backendLegsStarted": 0,
+  "twoTitlesAddressPointFullAliasAndLoadedFlagMatch": true,
+  "addressSection": [
+    {
+      "providerAddress": "公开地址样例",
+      "addressLines": [
+        "公开地址样例"
+      ],
+      "addressGetter": "公开地址样例",
+      "sectionLabel": "公开地址样例",
+      "shouldShowSection": true,
+      "categoryRatingAndCountMatch": true,
+      "openingHoursMatch": true,
+      "phoneAndDialTargetMatch": true,
+      "galleryAndCoverMatch": true,
+      "headerActionsAndCallTargetMatch": true
+    },
+    {
+      "providerAddress": "",
+      "addressLines": [],
+      "addressGetter": "",
+      "sectionLabel": "",
+      "shouldShowSection": false,
+      "categoryRatingAndCountMatch": true,
+      "openingHoursMatch": true,
+      "phoneAndDialTargetMatch": true,
+      "galleryAndCoverMatch": true,
+      "headerActionsAndCallTargetMatch": true
+    }
+  ],
+  "weeklyAndOvernightHoursVerified": true,
+  "mapsVersionCode": 1068916962,
+  "baseSha256": "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b",
+  "trialApkSha256": "af54685a5ac9bc9b143914ca1efdfc4cd7d5850adf7909f8b4d9db021c962497",
+  "androidApi": 37,
+  "environment": "shell ART",
+  "nativeResponsePath": [
+    "NativeDetailTransport.detailResponse",
+    "atlm.a",
+    "atlo.b",
+    "atlo.a",
+    "bvzz.e",
+    "atlq.b",
+    "asto.a"
+  ],
+  "substitutes": [
+    "two local provider rows",
+    "application graph supplies decode timing with optional app services absent",
+    "terminal place model listener",
+    "ordinary address-row configuration"
+  ],
+  "accountDataUsed": false,
+  "networkRequestsSent": 0
+}

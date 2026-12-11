@@ -129,6 +129,25 @@ public final class ProjectionFixture {
                 new SearchClient.Result("fixture-b", "广州塔（乙入口）", "阅江西路", 23.108, 113.328, Double.NaN));
         NativeSuggestionsModel suggestions = new NativeSuggestionsModel(symbols);
         Field rowPayload = symbols.field(symbols.type("ayqj"), "c");
+        if ("crbw".equals(payloadType.getName())) {
+            HostSymbols baseline = new HostSymbols(payloadType.getClassLoader());
+            new NativePinCard(baseline);
+            SearchClient.Result selected = samples.get(0);
+            String id = "0x6d617073ffff0001:0xffffffffffffffff";
+            Object row = suggestions.row(selected, false, id);
+            Object payload = rowPayload.get(row);
+            Object detail = payloadType.getField("h").get(payload);
+            Class<?> template = detail.getClass();
+            Object location = template.getField("h").get(detail);
+            if ((payloadType.getField("b").getInt(payload) & 32) == 0
+                    || !id.equals(template.getField("d").get(detail))
+                    || !selected.name.equals(template.getField("g").get(detail))
+                    || location == null || location.getClass().getField("c").getDouble(location) != selected.longitude
+                    || location.getClass().getField("d").getDouble(location) != selected.latitude) {
+                throw new AssertionError("Selected home row lacks its native feature reference or WGS84 anchor");
+            }
+            System.out.println("PASS home selection template and current-list pin selection adapter");
+        }
         for (String mode : Arrays.asList("START_LOCATION", "END_LOCATION")) {
             Object source = symbols.enumValue("aypz", mode);
             NativeSuggestionsModel.Page page = suggestions.build(source, "广州塔", samples);

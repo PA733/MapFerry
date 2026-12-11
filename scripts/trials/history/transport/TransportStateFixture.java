@@ -39,6 +39,61 @@ public class TransportStateFixture {
     }
     private static void passed(String name) { System.out.println("CASE\t" + name); }
 
+    // Reuse the same bridge, manager key, and full place ID. Only Maps' request handle changes on retry.
+    private static void reopenAfterFailure(boolean offlinePolicy) throws Exception {
+        TransportHarness.reset();
+        asyb manager = new asyb();
+        atlo first = create(id(-1), manager, "tower");
+        first.l.online = !offlinePolicy;
+        SearchClient.Call original = begin(first, 0, !offlinePolicy, -1);
+        if (offlinePolicy) original.found(); // Local registry recognizes an owned place while offline.
+        else original.unavailable(); // An allowed provider request reported a transport failure.
+        failed(first);
+
+        atlo retry = create(id(-1), manager, "tower");
+        SearchClient.Call restored = begin(retry, 1, true, -1);
+        original.found();
+        original.missing();
+        check(!retry.i && retry.starts == 0 && manager.g.get("tower") == retry,
+                "old reply changed the reopened card");
+        restored.found();
+        Handler.advance(25_000);
+        success(retry, -1);
+        failed(first);
+        check(SearchClient.calls.size() == 2, "unexpected extra lookup after retry");
+        passed(offlinePolicy ? "owned place reopened online after an offline ownership check"
+                : "same place retries successfully after a provider connection error");
+    }
+
+    private static void reconnectDuringLookup() throws Exception {
+        TransportHarness.reset();
+        asyb manager = new asyb();
+        atlo first = create(id(-1), manager, "tower");
+        SearchClient.Call interrupted = begin(first, 0, true, -1);
+        first.l.online = false;
+        Handler.advance(200);
+        check(interrupted.cancelled()[0] && SearchClient.calls.size() == 2, "lost connection during detail fetch");
+        SearchClient.Call ownership = SearchClient.calls.get(1);
+        check(ownership.owner() != null && ownership.high() == HIGH && ownership.low() == -1,
+                "offline lookup must resolve the same full alias locally");
+
+        atlo retry = create(id(-1), manager, "tower");
+        SearchClient.Call restored = begin(retry, 2, true, -1);
+        // The network returns and the old transport replies before the next publication watchdog tick.
+        interrupted.found();
+        ownership.found();
+        check(first.i && first.stops == 1 && first.successes + first.errors + first.starts == 0,
+                "replaced offline request delivered a stale outcome");
+        check(manager.g.get("tower") == retry && !retry.i, "old lookup detached the new subscriber");
+        restored.found();
+        ownership.missing();
+        interrupted.unavailable();
+        Handler.advance(25_000);
+        success(retry, -1);
+        check(SearchClient.calls.size() == 3, "reconnect started duplicate lookups");
+        passed("reconnect and reopen during an offline ownership check suppresses both old replies");
+    }
+
     public static void main(String[] args) throws Exception {
         TransportHarness.reset();
         atlo h = create(PUBLIC, null, null);
@@ -173,6 +228,9 @@ public class TransportStateFixture {
         check(SearchClient.calls.size() == 1, "delayed decoder publication was lost");
         SearchClient.calls.get(0).found(); success(h, -1);
         passed("decoder publication after native start is observed without a second hook");
+        reopenAfterFailure(true);
+        reopenAfterFailure(false);
+        reconnectDuringLookup();
         System.out.println("OK\tJVM-transport");
     }
 }

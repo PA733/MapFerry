@@ -130,7 +130,11 @@ package android.os;
 public class SystemClock { public static long uptimeMillis() { return Handler.now; } }
 // source android/util/Log.java
 package android.util;
-public class Log { public static int w(String tag, String message) { System.err.println(tag + " " + message); return 0; } }
+public class Log {
+    public static final int DEBUG = 3;
+    public static boolean isLoggable(String tag, int level) { return false; }
+    public static int d(String tag, String message) { return 0; }
+    public static int w(String tag, String message) { System.err.println(tag + " " + message); return 0; } }
 // source android/content/Context.java
 package android.content;
 public class Context {

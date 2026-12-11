@@ -59,7 +59,10 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private int editorId;
     private NativeQueryExecution execution;
     private NativePlaceResponse responses;
+    private boolean verifiedReferenceApk;
+    private NativeDetailTransport detailTransport;
     private NativeResultPins pins;
+    private NativePinCard pinCard;
     private NativeSuggestions suggestions;
     private NativeRouteTransport routes;
     private volatile boolean routeAccess;
@@ -127,6 +130,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
                     foreground = null;
                     pausePreferences();
                     if (execution != null) execution.clear();
+                    if (detailTransport != null) detailTransport.clear();
                     region.pause(activity);
                 }
                 return result;
@@ -144,7 +148,11 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
             long code = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
             if (code == VERSION_CODE) {
                 referencePending = true;
-                installRoutes(host);
+                // Detail and route transports require the exact reviewed base APK.
+                verifiedReferenceApk = ApkInstallIdentity.matches(new String[]{host.getApplicationInfo().sourceDir},
+                        Collections.singletonList("76703314:da1b2f58a3b9ba9202b59e557cb43310d2e83a75fb4e188ffebe4c82d94fd779"),
+                        Build.VERSION.SDK_INT >= 28);
+                if (verifiedReferenceApk) installRoutes(host);
                 return;
             }
             String modulePath = getModuleApplicationInfo().sourceDir;
@@ -177,7 +185,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
                     Log.w(TAG, "Maps update discovery unavailable: " + unavailable.getClass().getSimpleName());
                 }
             });
-        } catch (PackageManager.NameNotFoundException | RuntimeException | LinkageError unavailable) {
+        } catch (PackageManager.NameNotFoundException | IOException | RuntimeException | LinkageError unavailable) {
             Log.w(TAG, "Maps build information unavailable");
         }
     }
@@ -185,11 +193,6 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private void installRoutes(Context context) {
         HostHooks hooks = new HostHooks(this);
         try {
-            // The reference search adapter also supports this versionCode. Route schemas
-            // are verified separately against this installed code APK.
-            if (!ApkInstallIdentity.matches(new String[]{context.getApplicationInfo().sourceDir},
-                    Collections.singletonList("76703314:da1b2f58a3b9ba9202b59e557cb43310d2e83a75fb4e188ffebe4c82d94fd779"),
-                    Build.VERSION.SDK_INT >= 28)) return;
             HostSymbols routeSymbols = new HostSymbols(context.getClassLoader());
             NativeRouteTransport.Delegate routeDelegate = new NativeRouteTransport.Delegate() {
                 @Override public boolean enabled() { return routeAccess && resumedActivity != null; }
@@ -310,7 +313,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
             }
             // Deep links can start a route on the first resume. Warm the preference at app startup.
             readRoutePreference(context, preferenceGeneration);
-        } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
             hooks.discard();
             Log.w(TAG, "Maps route integration unavailable: " + incompatible.getClass().getSimpleName());
         }
@@ -340,7 +343,8 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
             if (!symbols.isReferenceBuild()) HostProjectionCheck.verify(symbols, responses);
             NativeQueryExecution query = NativeQueryExecution.install(hooks, symbols, this);
             try {
-                pins = NativeResultPins.install(hooks, symbols, this::openNamedPlace);
+                pins = NativeResultPins.install(hooks, symbols, this::openPin);
+                if (verifiedReferenceApk && symbols.isReferenceBuild()) pinCard = new NativePinCard(symbols);
             } catch (ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
                 if (!symbols.isReferenceBuild()) throw incompatible;
                 Log.w(TAG, "Provider map markers unavailable: " + incompatible.getClass().getSimpleName());
@@ -353,9 +357,24 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
             }
             execution = query;
             hooks.activate();
+            if (verifiedReferenceApk && symbols.isReferenceBuild()) installDetails(activity, symbols);
         } catch (JSONException | ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
             hooks.discard();
             Log.w(TAG, "Maps search integration unavailable: " + incompatible.getClass().getSimpleName());
+        }
+    }
+
+    private void installDetails(Activity activity, HostSymbols symbols) {
+        HostHooks hooks = new HostHooks(this);
+        try {
+            NativeDetailTransport adapter = NativeDetailTransport.install(hooks, symbols, activity, responses,
+                    () -> foreground != null && region.gateStatus(foreground) == DeviceRegion.GateStatus.MAINLAND);
+            if (pins != null) adapter.onRow(pins::rememberRow);
+            hooks.activate();
+            detailTransport = adapter;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            hooks.discard();
+            Log.w(TAG, "Place details unavailable: " + unavailable.getClass().getSimpleName());
         }
     }
 
@@ -411,6 +430,27 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
 
     @Override public boolean suggestionsEnabled() {
         return foreground != null && suggestEnabled && (pins == null || !pins.awaitingMapMode(foreground));
+    }
+
+    @Override public boolean detailSelectionEnabled() {
+        return detailTransport != null;
+    }
+
+    private boolean openPin(View view, Object model, double latitude, double longitude, String name) {
+        Activity owner = foreground;
+        if (owner == null || view.getRootView() != owner.getWindow().getDecorView()
+                || mainlandCenter(owner) == null) return false;
+        if (detailTransport != null && pinCard != null) {
+            try {
+                if (pinCard.open(owner, model)) {
+                    if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "provider-pin-card-selected");
+                    return true;
+                }
+            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                Log.w(TAG, "Native marker selection unavailable");
+            }
+        }
+        return openNamedPlace(latitude, longitude, name);
     }
 
     @Override public void openSuggestion(SearchClient.Result result) {
@@ -503,13 +543,18 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
             completion.onFinished(this::close);
             if (closed) return;
             if (center != null) {
-                client.search(query, center);
+                search(query, center);
                 return;
             }
             // The host request remains cancellable while a foreground fix is being refreshed.
             waitingQuery = query;
             waitDeadline = SystemClock.uptimeMillis() + 2500;
             tryFreshFix();
+        }
+
+        private void search(String query, Coordinates center) {
+            if (detailTransport != null) client.searchWithAliases(query, center);
+            else client.search(query, center);
         }
 
         private void tryFreshFix() {
@@ -519,7 +564,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
             }
             Coordinates center = region.mainlandCenter(owner);
             if (center != null) {
-                client.search(waitingQuery, center);
+                search(waitingQuery, center);
                 waitingQuery = null;
                 return;
             }

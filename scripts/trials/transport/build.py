@@ -61,8 +61,9 @@ def guard_native_ownership(entry, ipc):
     # Both the asynchronous location wait and Messenger's later service connection /
     # optional center exchange may outlive the request. Hold the owner lock for dispatch.
     for name in ("query", "waitingQuery"):
-        line = "client.search(" + name + ", center);"
-        entry = replace_once(entry, line, "completion.whileCurrent(() -> " + line[:-1] + ");")
+        call = "search(" + name + ", center)"
+        entry = replace_once(entry, "\n                " + call + ";\n",
+                             "\n                completion.whileCurrent(() -> " + call + ");\n")
     anchor = "        @Override public void onResults(String searched"
     entry = replace_once(entry, anchor,
             "        @Override public void whileCurrent(Runnable send) { completion.whileCurrent(send); }\n\n" + anchor)
@@ -134,6 +135,8 @@ def main():
         # already-delivered provider rows are a separate, explicitly comparable build.
         entry = hook / "MapsSearchEntry.java"
         code = entry.read_text()
+        # Keep the production detail APK check while omitting the unrelated route hooks.
+        code = replace_once(code, "                if (verifiedReferenceApk) installRoutes(host);\n", "")
         start = '            try {\n                pins = NativeResultPins.install' if args.native_renderer else (
                 '            try {\n                suggestions = NativeSuggestions.install')
         end = '            execution = query;'
@@ -159,13 +162,18 @@ def main():
             probe = importlib.util.module_from_spec(probe_spec)
             probe_spec.loader.exec_module(probe)
             probe.install(hook, replace_once)
-        if args.detail_transport:
+        if args.detail_transport != "issue-aliases":
+            code = replace_once(entry.read_text(),
+                    "            if (detailTransport != null) client.searchWithAliases(query, center);\n            else client.search(query, center);",
+                    "            client.search(query, center);")
+            if args.detail_transport is None:
+                code = replace_once(code, "            if (verifiedReferenceApk && symbols.isReferenceBuild()) installDetails(activity, symbols);", "")
+            entry.write_text(code)
+        if args.fixture_pois is not None:
             detail_path = HERE.parent / "history/live/detail_overlay.py"
             detail_spec = importlib.util.spec_from_file_location("detail_overlay", detail_path)
             details = importlib.util.module_from_spec(detail_spec)
             detail_spec.loader.exec_module(details)
-            details.install(hook, replace_once, issue_aliases=args.detail_transport == "issue-aliases")
-        if args.fixture_pois is not None:
             fixture_path = HERE.parent / "history/live/fixture_pois_overlay.py"
             fixture_spec = importlib.util.spec_from_file_location("fixture_pois_overlay", fixture_path)
             fixture = importlib.util.module_from_spec(fixture_spec)
