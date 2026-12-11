@@ -168,7 +168,7 @@ public final class RouteResponseArt {
             if (mode == RoutePlan.Mode.DRIVING) {
                 steps.set(1, steps.get(1).withTurn(RoutePlan.Turn.RIGHT));
             }
-            int alternatives = modes.length == 1 ? 2 : 1 + mode.ordinal();
+            int alternatives = modes.length == 1 ? 2 : RoutePlan.maxAlternatives(Provider.AMAP, mode);
             for (int i = 0; i < alternatives; i++) {
                 int number = plans.size();
                 plans.add(new RoutePlan(Provider.AMAP, mode, 1600 + number, number == 0 ? 901 : 4320 + number, steps));
@@ -308,7 +308,7 @@ public final class RouteResponseArt {
             equal(false, upgrades.getClass().getMethod("b", groupClass).invoke(upgrades, group));
             Object tab = groupClass.getMethod("p").invoke(group);
             RoutePlan.Mode mode = modes[modeIndex];
-            int count = 1 + mode.ordinal();
+            int count = (int) plans.stream().filter(plan -> plan.mode == mode).count();
             equal(count, call(tab, "c"));
             List<?> labels = (List<?>) field(call(tab, "w"), "b");
             equal(count, labels.size());

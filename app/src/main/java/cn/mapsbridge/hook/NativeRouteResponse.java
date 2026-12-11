@@ -137,7 +137,7 @@ final class NativeRouteResponse {
                                  byte[] destinationWaypoint, Coordinates destination, List<Integer> tabModes,
                                  int selectedTab, Set<RoutePlan.Mode> navigationModes, BiConsumer<String, RoutePlan> issued,
                                  Consumer<String> guidedId) {
-        if (plans.isEmpty() || plans.size() > RoutePlan.Mode.values().length * RoutePlan.MAX_ALTERNATIVES) {
+        if (plans.isEmpty()) {
             throw new IllegalArgumentException("Unexpected number of route alternatives");
         }
         Wire directions = directions(originWaypoint, origin, destinationWaypoint, destination);
@@ -153,7 +153,7 @@ final class NativeRouteResponse {
         for (int i = 0; i < plans.size(); i++) {
             RoutePlan plan = plans.get(i);
             int count = counts.getOrDefault(plan.mode, 0) + 1;
-            if (count > RoutePlan.MAX_ALTERNATIVES || plan.provider != plans.get(0).provider) {
+            if (count > RoutePlan.maxAlternatives(plan.provider, plan.mode) || plan.provider != plans.get(0).provider) {
                 throw new IllegalArgumentException("Inconsistent route alternatives");
             }
             counts.put(plan.mode, count);
@@ -311,6 +311,11 @@ final class NativeRouteResponse {
         int previousLat = 0, previousLon = 0, count = 0;
         for (int stepIndex = 0; stepIndex < plan.steps.size(); stepIndex++) {
             List<Coordinates> geometry = plan.steps.get(stepIndex).geometry;
+            if (geometry.size() == 1) {
+                // A point-only transfer instruction has no line to add between the two rides.
+                starts[stepIndex] = -1;
+                continue;
+            }
             for (int i = 0; i < geometry.size(); i++) {
                 Coordinates point = geometry.get(i).toWgs84();
                 int lat = (int) Math.round(point.latitude * 1e7);
@@ -327,6 +332,17 @@ final class NativeRouteResponse {
             ends[stepIndex] = count - 1;
         }
         if (count < 2) throw new IllegalArgumentException("Empty route shape");
+        // Maps needs a maneuver index even for a one-metre transfer. Use the next real
+        // movement's start (or the last vertex for a final instruction) for both ends.
+        int nextVertex = count - 1;
+        for (int i = starts.length - 1; i >= 0; i--) {
+            if (starts[i] < 0) {
+                starts[i] = nextVertex;
+                ends[i] = nextVertex;
+            } else {
+                nextVertex = starts[i];
+            }
+        }
         return shape;
     }
 

@@ -207,8 +207,8 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
             if (scenario == Case.V3_REPLY) args.putInt(SearchWire.MAX_ROUTE_FORMAT, 3);
             RoutePayload.writeReply(data, scenario == Case.LEGACY_REPLY ? new Bundle() : args, payload);
             if (scenario == Case.TRUNCATED) {
-                byte[] bytes = data.getByteArray(SearchWire.GUIDED_ROUTES);
-                data.putByteArray(SearchWire.GUIDED_ROUTES, Arrays.copyOf(bytes, bytes.length - 1));
+                byte[] bytes = data.getByteArray(SearchWire.TRANSFER_POINT_ROUTES);
+                data.putByteArray(SearchWire.TRANSFER_POINT_ROUTES, Arrays.copyOf(bytes, bytes.length - 1));
             }
             reply.setData(roundTrip(data));
             if (cancelled()) cancel.run();
@@ -428,6 +428,90 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
         }
     }
 
+    private static void transitAlternativesPayload() throws IOException {
+        RoutePlan transit = route(RoutePlan.Mode.TRANSIT);
+        RoutePlan.Step transfer = new RoutePlan.Step(RoutePlan.Mode.WALKING, "步行换乘",
+                List.of(START.toGcj02()), 1, 3).withDistanceContribution(52);
+        RoutePlan.Step secondInstruction = new RoutePlan.Step(RoutePlan.Mode.WALKING, "进站",
+                List.of(START.toGcj02()), 2, 4).withDistanceContribution(0);
+        RoutePlan compact = transit.withSteps(List.of(transfer, secondInstruction, transit.steps.get(1)));
+        RoutePlan drive = route(RoutePlan.Mode.DRIVING), walk = route(RoutePlan.Mode.WALKING);
+        List<RoutePlan.Mode> modes = List.of(drive.mode, transit.mode, walk.mode);
+        List<RoutePlan> mixed = new ArrayList<>(Collections.nCopies(3, drive));
+        mixed.add(compact);
+        for (int i = 1; i < 5; i++) mixed.add(transit.withEstimatedArrival(1_800_000_000L + i));
+        mixed.addAll(Collections.nCopies(3, walk));
+
+        // A v7 host receives three fully representable alternatives in source order. A v8
+        // host can read all eleven routes, including the anchored instruction with no line.
+        for (int format = 7; format <= RoutePayload.CURRENT_FORMAT; format++) {
+            Bundle request = new Bundle(), reply = new Bundle();
+            request.putInt(SearchWire.MAX_ROUTE_FORMAT, format);
+            RoutePayload.writeReply(reply, request, mixed);
+            List<RoutePlan> actual = RoutePayload.readReply(roundTrip(reply), modes);
+            check(actual.size() == (format == 7 ? 9 : 11));
+            int firstNormal = 3;
+            if (format >= 8) {
+                RoutePlan.Step point = actual.get(3).steps.get(0);
+                check(point.geometry.size() == 1 && point.geometry.get(0).distanceMetersTo(START.toGcj02()) < 0.02
+                        && point.distanceMeters == 1 && point.distanceContributionMeters == 52
+                        && point.durationSeconds == 3 && "步行换乘".equals(point.instruction));
+                RoutePlan.Step next = actual.get(3).steps.get(1);
+                check(next.distanceMeters == 2 && next.distanceContributionMeters == 0);
+                check(actual.get(3).steps.get(2).distanceContributionMeters == -1);
+                firstNormal++;
+            }
+            for (int i = firstNormal; i < actual.size() - 3; i++)
+                check(actual.get(i).estimatedArrivalEpochSeconds == 1_800_000_001L + i - firstNormal);
+        }
+        Bundle v8 = new Bundle(), transferReply = new Bundle();
+        v8.putInt(SearchWire.MAX_ROUTE_FORMAT, 8);
+        RoutePayload.writeReply(transferReply, v8, List.of(compact));
+        Bundle wrongVersion = new Bundle();
+        wrongVersion.putByteArray(SearchWire.GUIDED_ROUTES, transferReply.getByteArray(SearchWire.TRANSFER_POINT_ROUTES));
+        expectInvalidRoutes(wrongVersion, transit.mode);
+        // At the end of a point step, -1 means the enclosing walk supplied no separate length.
+        Bundle finalTransfer = new Bundle();
+        RoutePayload.writeReply(finalTransfer, v8, List.of(transit.withSteps(
+                List.of(transit.steps.get(1), transfer.withDistanceContribution(-1)))));
+        RoutePlan.Step restored = RoutePayload.readReply(roundTrip(finalTransfer), List.of(transit.mode)).get(0).steps.get(1);
+        check(restored.distanceMeters == 1 && restored.distanceContributionMeters == -1);
+        byte[] bytes = finalTransfer.getByteArray(SearchWire.TRANSFER_POINT_ROUTES);
+        ByteBuffer.wrap(bytes).putInt(bytes.length - Integer.BYTES, -2);
+        finalTransfer.putByteArray(SearchWire.TRANSFER_POINT_ROUTES, bytes);
+        expectInvalidRoutes(finalTransfer, transit.mode);
+        RoutePlan baidu = new RoutePlan(Provider.BAIDU, transit.mode, transit.distanceMeters,
+                transit.durationSeconds, transit.steps);
+        for (List<RoutePlan> excessive : List.of(Collections.nCopies(4, baidu), Collections.nCopies(6, transit))) {
+            Bundle reply = new Bundle();
+            RoutePayload.writeReply(reply, v8, excessive);
+            expectInvalidRoutes(reply, transit.mode);
+        }
+        Bundle v7 = new Bundle(), partial = new Bundle();
+        v7.putInt(SearchWire.MAX_ROUTE_FORMAT, 7);
+        partial.putStringArray(SearchWire.ROUTE_MODES, new String[]{"DRIVING", "TRANSIT"});
+        partial.putIntArray(SearchWire.ROUTE_OUTCOMES, new int[]{SearchWire.ROUTE_AVAILABLE, SearchWire.ROUTE_AVAILABLE});
+        RoutePayload.writeReply(partial, v7, List.of(drive, compact));
+        check(Arrays.equals(partial.getIntArray(SearchWire.ROUTE_OUTCOMES),
+                new int[]{SearchWire.ROUTE_AVAILABLE, SearchWire.ROUTE_QUERY_FAILED}));
+        check(RoutePayload.readReply(roundTrip(partial), List.of(drive.mode, transit.mode)).size() == 1);
+        try {
+            RoutePayload.writeReply(new Bundle(), v7, List.of(compact));
+            throw new AssertionError("An incompatible route was acknowledged by the legacy protocol");
+        } catch (IOException expected) {
+            // A host without per-mode outcomes receives its original fallback.
+        }
+    }
+
+    private static void expectInvalidRoutes(Bundle reply, RoutePlan.Mode mode) throws IOException {
+        try {
+            RoutePayload.readReply(roundTrip(reply), List.of(mode));
+            throw new AssertionError("Invalid alternatives accepted");
+        } catch (IOException expected) {
+            // Receiver enforces the negotiated geometry and per-mode limits.
+        }
+    }
+
     private static void guidanceScopes() {
         List<RoutePlan.Mode> all = Arrays.asList(RoutePlan.Mode.TRANSIT, RoutePlan.Mode.WALKING, RoutePlan.Mode.DRIVING);
         Bundle input = new Bundle();
@@ -559,6 +643,7 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
         arrivalPayload();
         walkingPayload();
         transitArrivalPayload();
+        transitAlternativesPayload();
         guidanceScopes();
         oversized();
         parallelBatch();

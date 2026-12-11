@@ -53,7 +53,9 @@ final class NativeRouteTrip {
                 for (int i = first; i < end; i++) {
                     RoutePlan.Step member = plan.steps.get(i);
                     int meters = member.displayDistanceMeters();
-                    groupMeters += meters;
+                    // A walking transfer can have a reported total even when the provider
+                    // describes only one metre of it in a maneuver.
+                    groupMeters += member.distanceContributionMeters >= 0 ? member.distanceContributionMeters : meters;
                     if (member.durationContributionSeconds < 0) completeDuration = false;
                     else groupSeconds += member.durationContributionSeconds;
                     group.message(2, maneuver(member, starts[i], i == 0, meters, format, member.mode == RoutePlan.Mode.TRANSIT

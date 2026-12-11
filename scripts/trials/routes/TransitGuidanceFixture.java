@@ -58,7 +58,20 @@ final class TransitGuidanceFixture {
                     RouteResponseArt.parseRoutes(host, preview), a, goal);
             TransitEligibilityFixture.verify(host, model, previewModel, plan.estimatedArrivalEpochSeconds);
             if (replay(host, model, plan) > 40) throw new AssertionError("Ended before final walking approach");
-            if (provider == Provider.AMAP) TransitRequiredFieldsFixture.verify(host, context, a, goal, bytes);
+            if (provider == Provider.AMAP) {
+                TransitRequiredFieldsFixture.verify(host, context, a, goal, bytes);
+                RoutePlan.Step transfer = new RoutePlan.Step(RoutePlan.Mode.WALKING, "走到换乘点", List.of(c.toGcj02()), 1, 1);
+                List<RoutePlan.Step> withTransfer = List.of(walk(a, b), ride, transfer,
+                        ride(c, e, RoutePlan.Vehicle.METRO, "示例地铁线"), walk(e, f));
+                int totalMeters = withTransfer.stream().mapToInt(s -> s.distanceMeters).sum();
+                int totalSeconds = withTransfer.stream().mapToInt(s -> s.durationSeconds).sum();
+                RoutePlan changed = new RoutePlan(provider, plan.mode, totalMeters, totalSeconds, withTransfer,
+                        false, System.currentTimeMillis() / 1000 + totalSeconds);
+                byte[] guided = NativeRouteResponse.build(List.of(changed), RouteResponseArt.waypoint(a), a,
+                        RouteResponseArt.waypoint(f), f, List.of(), -1, Set.of(RoutePlan.Mode.TRANSIT), null);
+                Object live = TransitEligibilityFixture.model(host, context, RouteResponseArt.parseRoutes(host, guided), a, f);
+                if (replay(host, live, changed) > 40) throw new AssertionError("Incomplete point-transfer trip");
+            }
         }
     }
 

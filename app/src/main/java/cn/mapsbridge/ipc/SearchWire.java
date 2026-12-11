@@ -56,6 +56,7 @@ final class SearchWire {
     static final String ARRIVAL_ROUTES = "routesV5";
     static final String PROVIDER_ARRIVAL_ROUTES = "routesV6";
     static final String GUIDED_ROUTES = "routesV7";
+    static final String TRANSFER_POINT_ROUTES = "routesV8";
     static final int ROUTE_TIMEOUT_MS = 30_000;
     static final String MODULE = "cn.mapsbridge";
     static final String SERVICE = "cn.mapsbridge.ipc.SearchService";

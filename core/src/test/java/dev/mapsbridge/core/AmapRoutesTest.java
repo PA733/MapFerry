@@ -28,6 +28,8 @@ public final class AmapRoutesTest {
         transitArrivalEstimate();
         lineAppearance();
         transferPointNotes();
+        shortTransferAlternatives();
+        stationBlockDistances();
         cancelledTransit();
         responseErrors();
         diagnosticOutcomes();
@@ -224,6 +226,82 @@ public final class AmapRoutesTest {
                         && access.geometry.get(1).longitude == 116.401, "keep the original transfer shape");
         check("进入车站，穿过通道，前往站台".equals(access.instruction)
                         && access.distanceMeters == 99, "preserve maneuver order and reported distances");
+    }
+
+    private static void shortTransferAlternatives() throws Exception {
+        String point = """
+                {"step_distance":1,"duration":2,"instruction":"换乘","polyline":"116.4,39.9;116.4,39.9"}""";
+        String valid = transferAlternative(point).replace("\"walking\":{", "\"walking\":{\"distance\":1,\"cost\":{\"duration\":5},");
+        List<String> rows = new ArrayList<>();
+        rows.add(transferAlternative(point.replace("step_distance", "missing_distance")));
+        rows.add(transferAlternative(point.replace("distance\":1", "distance\":3")));
+        rows.add(valid.replace("\"distance\":1,", "\"distance\":100,"));
+        rows.add(transferAlternative(point + "," + point + "," + point));
+        rows.add(transferAlternative(point + "," + point.replace("116.4", "117.4")));
+        rows.add(transferAlternative(point).replace(",\"bus\":{\"buslines\":[" + LINE + "]}", ""));
+        for (int i = 0; i < 6; i++) rows.add(valid.replace("12000", String.valueOf(12000 + i)));
+        RoutePlanner planner = new RoutePlanner(url -> {
+            if (url.getPath().endsWith("/regeo")) return city("010", "110101");
+            Map<String, String> params = PlaceSearchTest.params(url);
+            check(!params.containsKey("AlternativeRoute"), "request the five default AMap transit alternatives");
+            return "{\"status\":\"1\",\"route\":{\"transits\":[" + String.join(",", rows) + "]}}";
+        });
+        List<RoutePlan> plans = planner.plan(Provider.AMAP, RoutePlan.Mode.TRANSIT, ORIGIN, DESTINATION, "fixture", null);
+        check(plans.size() == 5, "deliver up to five complete AMap transit alternatives");
+        for (int i = 0; i < plans.size(); i++) {
+            RoutePlan plan = plans.get(i);
+            check(plan.distanceMeters == 12000 + i && plan.steps.size() == 2,
+                    "preserve provider order and skip incomplete alternatives");
+            RoutePlan.Step note = plan.steps.get(0);
+            check(note.geometry.size() == 1 && note.geometry.get(0).longitude == 116.4 && note.mode == RoutePlan.Mode.WALKING,
+                    "station transfer is an instruction at the supplied point");
+            check("换乘".equals(note.instruction) && note.distanceMeters == 1 && note.durationSeconds == 2
+                            && note.durationContributionSeconds == 5,
+                    "retain reported transfer distance, instruction, maneuver time and block time");
+        }
+        List<RoutePlan.Step> steps = plans.get(0).steps;
+        for (Provider provider : List.of(Provider.AMAP, Provider.BAIDU)) {
+            try {
+                new RoutePlan(provider, RoutePlan.Mode.WALKING, 2, 2, List.of(steps.get(0),
+                        new RoutePlan.Step(RoutePlan.Mode.WALKING, "过街", steps.get(1).geometry)));
+                throw new AssertionError("standalone walking routes need real geometry");
+            } catch (IllegalArgumentException expected) {}
+        }
+        try {
+            new RoutePlan(Provider.BAIDU, RoutePlan.Mode.TRANSIT, 100, 50, steps);
+            throw new AssertionError("point transfer limited to AMap transit");
+        } catch (IllegalArgumentException expected) {}
+    }
+
+    private static void stationBlockDistances() throws Exception {
+        String one = """
+                {"instruction":"前往站台","step_distance":1,"duration":2,"polyline":"116.4,39.9;116.4,39.9"}""";
+        String two = one.replace("前往站台", "站内换乘");
+        String block = """
+                "walking":{"origin":"116.4,39.9","destination":"116.400005,39.9","distance":52,
+                "cost":{"duration":18},"steps":[""";
+        String trip = transferAlternative(one).replace("\"walking\":{\"steps\":[", block);
+        String distinctStops = trip.replace("116.400005,39.9", "116.402,39.9");
+        String misplaced = trip.replace("116.4,39.9;116.4,39.9", "116.45,39.9;116.45,39.9");
+        String missingAnchor = trip.replace("\"origin\":\"116.4,39.9\",", "");
+        String longerStep = trip.replace("step_distance\":1", "step_distance\":25");
+        String doubleNote = trip.replace(one, one + "," + two).replace("distance\":52", "distance\":1");
+        String body = "{\"status\":\"1\",\"route\":{\"transits\":[" + String.join(",", distinctStops, misplaced,
+                missingAnchor, longerStep, trip, trip.replace("distance\":52", "distance\":25"), doubleNote) + "]}}";
+        RoutePlanner planner = new RoutePlanner(url -> url.getPath().endsWith("/regeo") ? city("010", "110101") : body);
+        List<RoutePlan> plans = planner.plan(Provider.AMAP, RoutePlan.Mode.TRANSIT, ORIGIN, DESTINATION, "fixture", null);
+        check(plans.size() == 3, "only colocated endpoints and tiny maneuvers qualify for the block-level distance");
+        int[] expected = {52, 25, 1};
+        for (int i = 0; i < expected.length; i++) {
+            RoutePlan.Step first = plans.get(i).steps.get(0);
+            check(first.distanceContributionMeters == expected[i] && first.displayDistanceMeters() == 1
+                    && first.durationContributionSeconds == 18 && first.durationSeconds == 2,
+                    "retain separate transfer totals, maneuver lengths and durations");
+        }
+        RoutePlan.Step next = plans.get(2).steps.get(1);
+        check(next.instruction.equals("站内换乘") && next.displayDistanceMeters() == 1
+                && next.distanceContributionMeters == 0 && next.durationContributionSeconds == 0,
+                "two colocated meters of maneuver instructions can belong to a one-meter block");
     }
 
     private static void lineAppearance() throws Exception {

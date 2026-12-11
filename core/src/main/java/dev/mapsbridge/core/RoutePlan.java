@@ -16,6 +16,12 @@ public final class RoutePlan {
     }
     public static final int MAX_ALTERNATIVES = 3;
     public static final int MAX_VIA_STOPS = 128;
+    // AMap may report a one-metre station transfer as a single vertex.
+    static final int TRANSFER_POINT_TOLERANCE_METERS = 2;
+
+    public static int maxAlternatives(Provider provider, Mode mode) {
+        return provider == Provider.AMAP && mode == Mode.TRANSIT ? 5 : MAX_ALTERNATIVES;
+    }
 
     public static final class Stop {
         public final String name;
@@ -58,11 +64,15 @@ public final class RoutePlan {
                 || distanceMeters < 0 || durationSeconds < 0 || steps == null || steps.isEmpty()) {
             throw new IllegalArgumentException("无效的路线方案。");
         }
+        boolean hasMovement = false;
         for (Step step : steps) {
-            if (step == null || mode != Mode.TRANSIT && step.mode != mode) {
+            if (step == null || mode != Mode.TRANSIT && step.mode != mode
+                    || step.geometry.size() == 1 && (provider != Provider.AMAP || mode != Mode.TRANSIT)) {
                 throw new IllegalArgumentException("无效的路线分段。");
             }
+            hasMovement |= step.geometry.size() >= 2;
         }
+        if (!hasMovement) throw new IllegalArgumentException("缺少路线形状。");
         this.provider = provider;
         this.mode = mode;
         this.distanceMeters = distanceMeters;
@@ -90,6 +100,8 @@ public final class RoutePlan {
         public final List<Coordinates> geometry;
         /** Distance in metres as reported by the provider; -1 if unavailable. */
         public final int distanceMeters;
+        /** Add this share of a point-only transfer's total; -1 uses the individual step distance. */
+        public final int distanceContributionMeters;
         public final int durationSeconds;
         /** Seconds to add when totaling a transfer, including a block-level duration reported only once. */
         public final int durationContributionSeconds;
@@ -151,17 +163,17 @@ public final class RoutePlan {
                     int durationContributionSeconds, List<Stop> viaStops, String lineCity, String lineId) {
             this(mode, instruction, geometry, lineName, departureStop, arrivalStop, distanceMeters, durationSeconds,
                     vehicle, lineColorRgb, headsign, stopCount, durationContributionSeconds, viaStops, lineCity, lineId,
-                    Turn.UNKNOWN, "");
+                    Turn.UNKNOWN, "", -1);
         }
 
         private Step(Mode mode, String instruction, List<Coordinates> geometry,
                      String lineName, String departureStop, String arrivalStop, int distanceMeters,
                      int durationSeconds, Vehicle vehicle, int lineColorRgb, String headsign, int stopCount,
                      int durationContributionSeconds, List<Stop> viaStops, String lineCity, String lineId, Turn turn,
-                     String enteringInstruction) {
+                     String enteringInstruction, int distanceContributionMeters) {
             this.turn = Objects.requireNonNull(turn);
             this.enteringInstruction = Objects.requireNonNull(enteringInstruction);
-            if (distanceMeters < -1) throw new IllegalArgumentException("无效的路段距离。");
+            if (distanceMeters < -1 || distanceContributionMeters < -1) throw new IllegalArgumentException("无效的路段距离。");
             if (durationSeconds < -1 || durationContributionSeconds < -1 || stopCount < -1
                     || lineColorRgb < -1 || lineColorRgb > 0xffffff || viaStops.size() > MAX_VIA_STOPS) {
                 throw new IllegalArgumentException("无效的路段信息。");
@@ -178,11 +190,14 @@ public final class RoutePlan {
                     previous = point;
                 }
             }
-            if (shape.size() < 2) throw new IllegalArgumentException("缺少路线形状。");
+            boolean shortTransfer = mode == Mode.WALKING && shape.size() == 1
+                    && distanceMeters > 0 && distanceMeters <= TRANSFER_POINT_TOLERANCE_METERS;
+            if (!shortTransfer && (shape.size() < 2 || distanceContributionMeters >= 0)) throw new IllegalArgumentException("缺少路线形状。");
             this.mode = mode;
             this.instruction = Objects.requireNonNull(instruction);
             this.geometry = Collections.unmodifiableList(shape);
             this.distanceMeters = distanceMeters;
+            this.distanceContributionMeters = distanceContributionMeters;
             this.durationSeconds = durationSeconds;
             this.durationContributionSeconds = durationContributionSeconds;
             this.lineName = Objects.requireNonNull(lineName);
@@ -199,21 +214,28 @@ public final class RoutePlan {
 
         public Step withLineColor(int rgb) {
             return new Step(mode, instruction, geometry, lineName, departureStop, arrivalStop, distanceMeters,
-                    durationSeconds, vehicle, rgb, headsign, stopCount, durationContributionSeconds, viaStops, lineCity, lineId, turn, enteringInstruction);
+                    durationSeconds, vehicle, rgb, headsign, stopCount, durationContributionSeconds, viaStops, lineCity, lineId, turn, enteringInstruction, distanceContributionMeters);
+        }
+
+        public Step withDistanceContribution(int meters) {
+            if (distanceContributionMeters == meters) return this;
+            return new Step(mode, instruction, geometry, lineName, departureStop, arrivalStop, distanceMeters,
+                    durationSeconds, vehicle, lineColorRgb, headsign, stopCount, durationContributionSeconds,
+                    viaStops, lineCity, lineId, turn, enteringInstruction, meters);
         }
 
         public Step withTurn(Turn turn) {
             if (this.turn == turn) return this;
             return new Step(mode, instruction, geometry, lineName, departureStop, arrivalStop, distanceMeters,
                     durationSeconds, vehicle, lineColorRgb, headsign, stopCount, durationContributionSeconds,
-                    viaStops, lineCity, lineId, turn, enteringInstruction);
+                    viaStops, lineCity, lineId, turn, enteringInstruction, distanceContributionMeters);
         }
 
         public Step withEnteringInstruction(String words) {
             if (enteringInstruction.equals(words)) return this;
             return new Step(mode, instruction, geometry, lineName, departureStop, arrivalStop, distanceMeters,
                     durationSeconds, vehicle, lineColorRgb, headsign, stopCount, durationContributionSeconds,
-                    viaStops, lineCity, lineId, turn, words);
+                    viaStops, lineCity, lineId, turn, words, distanceContributionMeters);
         }
 
         /** Estimate the travelled length along the provider's shape only when no distance was supplied. */

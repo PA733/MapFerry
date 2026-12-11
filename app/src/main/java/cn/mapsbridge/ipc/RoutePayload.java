@@ -8,6 +8,7 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -19,7 +20,7 @@ import dev.mapsbridge.core.RoutePlan;
 final class RoutePayload {
     private static final String[] FORMAT_KEYS = {SearchWire.ROUTES, SearchWire.STYLED_ROUTES,
             SearchWire.DETAILED_ROUTES, SearchWire.MANEUVER_ROUTES, SearchWire.ARRIVAL_ROUTES,
-            SearchWire.PROVIDER_ARRIVAL_ROUTES, SearchWire.GUIDED_ROUTES};
+            SearchWire.PROVIDER_ARRIVAL_ROUTES, SearchWire.GUIDED_ROUTES, SearchWire.TRANSFER_POINT_ROUTES};
     static final int CURRENT_FORMAT = FORMAT_KEYS.length;
     // The Binder transaction buffer is shared with other transactions in flight.
     static final int MAX_BYTES = 240 * 1024;
@@ -32,7 +33,34 @@ final class RoutePayload {
         // A running Maps process may still have the old module classes after an APK update.
         int format = Math.min(request.getInt(SearchWire.MAX_ROUTE_FORMAT, 1), CURRENT_FORMAT);
         require(format >= 1);
+        if (format < 8) routes = legacyAlternatives(reply, routes);
         reply.putByteArray(FORMAT_KEYS[format - 1], encode(routes, format));
+    }
+
+    // Older readers need a line for every step and support only three alternatives per mode.
+    private static List<RoutePlan> legacyAlternatives(Bundle reply, List<RoutePlan> routes) throws IOException {
+        List<RoutePlan> compatible = new ArrayList<>(routes.size());
+        int transitCount = 0;
+        boolean hasAmapTransit = false;
+        for (RoutePlan route : routes) {
+            if (route.provider == Provider.AMAP && route.mode == RoutePlan.Mode.TRANSIT) {
+                hasAmapTransit = true;
+                if (transitCount == RoutePlan.MAX_ALTERNATIVES
+                        || route.steps.stream().anyMatch(step -> step.geometry.size() == 1)) continue;
+                transitCount++;
+            }
+            compatible.add(route);
+        }
+        if (hasAmapTransit && transitCount == 0) {
+            // A mode with only unrepresentable alternatives is a delivery failure.
+            int[] outcomes = reply.getIntArray(SearchWire.ROUTE_OUTCOMES);
+            String[] modes = reply.getStringArray(SearchWire.ROUTE_MODES);
+            require(outcomes != null && modes != null && outcomes.length == modes.length);
+            int index = Arrays.asList(modes).indexOf(RoutePlan.Mode.TRANSIT.name());
+            require(index >= 0 && outcomes[index] == SearchWire.ROUTE_AVAILABLE);
+            outcomes[index] = SearchWire.ROUTE_QUERY_FAILED;
+        }
+        return compatible;
     }
 
     static List<RoutePlan> readReply(Bundle reply, List<RoutePlan.Mode> expectedModes) throws IOException {
@@ -48,7 +76,7 @@ final class RoutePayload {
     }
 
     private static byte[] encode(List<RoutePlan> routes, int format) throws IOException {
-        require(routes.size() <= RoutePlan.MAX_ALTERNATIVES * RoutePlan.Mode.values().length);
+        require(routes.size() <= maxRoutes(format, Arrays.asList(RoutePlan.Mode.values())));
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(bytes);
         out.writeByte(routes.size());
@@ -104,6 +132,10 @@ final class RoutePayload {
                 for (Coordinates point : step.geometry) {
                     writePoint(out, point);
                 }
+                if (format >= 8 && step.geometry.size() == 1) {
+                    // The instruction and its enclosing walk can have different reported lengths.
+                    out.writeInt(step.distanceContributionMeters);
+                }
             }
         }
         require(bytes.size() <= MAX_BYTES);
@@ -114,7 +146,7 @@ final class RoutePayload {
         require(payload != null && payload.length <= MAX_BYTES);
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload));
         int count = in.readUnsignedByte();
-        require(!expectedModes.isEmpty() && count <= RoutePlan.MAX_ALTERNATIVES * expectedModes.size());
+        require(!expectedModes.isEmpty() && count <= maxRoutes(format, expectedModes));
         int modeIndex = -1, countInMode = 0;
         List<RoutePlan> routes = new ArrayList<>(count);
         try {
@@ -128,7 +160,8 @@ final class RoutePayload {
                     countInMode = 0;
                 }
                 countInMode++;
-                require(countInMode <= RoutePlan.MAX_ALTERNATIVES);
+                int limit = format >= 8 ? RoutePlan.maxAlternatives(provider, mode) : RoutePlan.MAX_ALTERNATIVES;
+                require(countInMode <= limit);
                 int meters = in.readInt();
                 int seconds = in.readInt();
                 long estimatedArrival = format >= 7 && mode == RoutePlan.Mode.TRANSIT ? in.readLong() : 0;
@@ -174,13 +207,20 @@ final class RoutePayload {
                     String entering = hasEnteringInstruction(format, provider, mode, stepMode)
                             ? readText(in, MAX_INSTRUCTION_CHARS) : "";
                     int points = in.readInt();
-                    require(points >= 2 && points <= in.available() / 8);
+                    require(points >= (format >= 8 ? 1 : 2) && points <= in.available() / 8);
                     List<Coordinates> geometry = new ArrayList<>(points);
                     for (int p = 0; p < points; p++) {
                         geometry.add(readPoint(in));
                     }
                     RoutePlan.Step step = new RoutePlan.Step(stepMode, instruction, geometry, line, departure, arrival,
                             stepMeters, stepSeconds, vehicle, color, headsign, stops, contribution, via);
+                    if (step.geometry.size() == 1) {
+                        require(format >= 8 && points == 1 && provider == Provider.AMAP
+                                && mode == RoutePlan.Mode.TRANSIT && stepMode == RoutePlan.Mode.WALKING);
+                        int walkingBlockMeters = in.readInt();
+                        require(walkingBlockMeters >= -1);
+                        step = step.withDistanceContribution(walkingBlockMeters);
+                    }
                     steps.add(step.withTurn(turn).withEnteringInstruction(entering));
                 }
                 routes.add(new RoutePlan(provider, mode, meters, seconds, steps, arrivalFlag == 1, estimatedArrival));
@@ -190,6 +230,13 @@ final class RoutePayload {
         }
         require(in.available() == 0);
         return routes;
+    }
+
+    private static int maxRoutes(int format, List<RoutePlan.Mode> modes) {
+        if (format < 8) return RoutePlan.MAX_ALTERNATIVES * modes.size();
+        int total = 0;
+        for (RoutePlan.Mode mode : modes) total += RoutePlan.maxAlternatives(Provider.AMAP, mode);
+        return total;
     }
 
     private static Coordinates readPoint(DataInputStream in) throws IOException {

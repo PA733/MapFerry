@@ -24,7 +24,11 @@ public final class StepProjectionFixture {
             int groupMeters = plan.distanceMeters;
             if (transit) {
                 groupMeters = 0;
-                for (int i = first; i < first + size; i++) groupMeters += plan.steps.get(i).displayDistanceMeters();
+                for (int i = first; i < first + size; i++) {
+                    RoutePlan.Step member = plan.steps.get(i);
+                    groupMeters += member.distanceContributionMeters >= 0
+                            ? member.distanceContributionMeters : member.displayDistanceMeters();
+                }
             }
             Object summary = group.getClass().getMethod("q").invoke(group);
             equal(groupMeters, field(field(summary, "e"), "c"));

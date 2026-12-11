@@ -49,8 +49,7 @@ final class AmapRoutes {
                 if (originCity.code.equals(destinationCity.code) && originCity.name.equals(destinationCity.name)) {
                     lineCity = originCity.name;
                 }
-                options = "&city1=" + PlaceSearch.encode(originCity.code) + "&city2=" + PlaceSearch.encode(destinationCity.code)
-                        + "&AlternativeRoute=" + RoutePlan.MAX_ALTERNATIVES;
+                options = "&city1=" + PlaceSearch.encode(originCity.code) + "&city2=" + PlaceSearch.encode(destinationCity.code);
                 if (guidedTransit) {
                     LocalDateTime departure = LocalDateTime.now(CHINA_TIME).truncatedTo(ChronoUnit.MINUTES);
                     options += "&date=" + departure.toLocalDate() + "&time=" + TRANSIT_TIME.format(departure);
@@ -78,7 +77,8 @@ final class AmapRoutes {
         boolean transit = mode == RoutePlan.Mode.TRANSIT;
         JSONArray alternatives = response.getJSONObject("route").getJSONArray(transit ? "transits" : "paths");
         List<RoutePlan> plans = new ArrayList<>();
-        for (int i = 0; i < alternatives.length() && plans.size() < RoutePlan.MAX_ALTERNATIVES; i++) {
+        int limit = RoutePlan.maxAlternatives(Provider.AMAP, mode);
+        for (int i = 0; i < alternatives.length() && plans.size() < limit; i++) {
             Stage failedAt = Stage.INVALID_DRIVING_STEPS;
             try {
                 JSONObject plan = alternatives.getJSONObject(i);
@@ -88,7 +88,7 @@ final class AmapRoutes {
                 if (transit) {
                     inService = addTransitSegments(plan.getJSONArray("segments"), steps, lineCity);
                 } else {
-                    arrivalConfirmed = addRoadSteps(plan.getJSONArray("steps"), mode, steps, false);
+                    arrivalConfirmed = addRoadSteps(plan.getJSONArray("steps"), mode, steps, null);
                 }
                 failedAt = Stage.INVALID_DRIVING_DISTANCE;
                 int distance = Integer.parseInt(plan.getString("distance"));
@@ -128,7 +128,8 @@ final class AmapRoutes {
     }
 
     private static boolean addRoadSteps(JSONArray rows, RoutePlan.Mode mode, List<RoutePlan.Step> steps,
-                                        boolean transferWalk) throws JSONException {
+                                        JSONObject transfer) throws JSONException {
+        boolean transferWalk = transfer != null;
         int first = steps.size();
         List<PointNote> pending = new ArrayList<>();
         RoutePlan.Turn previousAction = RoutePlan.Turn.UNKNOWN;
@@ -211,10 +212,51 @@ final class AmapRoutes {
             pending.clear();
             steps.add(movement);
         }
-        for (PointNote note : pending) {
-            if (note.meters != 0) throw new JSONException("Unanchored transfer point");
-        }
+        if (!pending.isEmpty()) addPointTransfer(transfer, pending, steps, first);
         return arrivalConfirmed;
+    }
+
+    private static void addPointTransfer(JSONObject walking, List<PointNote> notes, List<RoutePlan.Step> steps,
+                                         int first) throws JSONException {
+        boolean pointOnlyBlock = steps.size() == first;
+        Coordinates firstPoint = null;
+        long pointMeters = 0;
+        int blockMeters = RoutePlanner.optionalMeters(walking, "distance");
+        Coordinates origin = null, destination = null;
+        for (PointNote note : notes) {
+            if (note.meters == 0) continue;
+            if (firstPoint == null) {
+                firstPoint = note.point;
+                origin = transferEndpoint(walking, "origin");
+                destination = transferEndpoint(walking, "destination");
+                if (origin != null && destination != null
+                        && origin.distanceMetersTo(destination) > RoutePlan.TRANSFER_POINT_TOLERANCE_METERS) {
+                    throw new JSONException("Disconnected transfer endpoints");
+                }
+            }
+            pointMeters += note.meters;
+            boolean needsEndpoints = Math.max(pointMeters, blockMeters) > RoutePlan.TRANSFER_POINT_TOLERANCE_METERS;
+            if (!pointOnlyBlock || !note.meets(firstPoint) || note.meters < 0
+                    || note.meters > RoutePlan.TRANSFER_POINT_TOLERANCE_METERS
+                    || (origin != null && !note.meets(origin)) || (destination != null && !note.meets(destination))
+                    || needsEndpoints && (origin == null || destination == null)) {
+                throw new JSONException("Unanchored transfer point");
+            }
+            // AMap can give a 1 m maneuver and a 52 m station walk at the same two endpoints.
+            // Keep each instruction's distance; assign the block total exactly once to its group.
+            RoutePlan.Step step = new RoutePlan.Step(RoutePlan.Mode.WALKING, note.text,
+                    Collections.singletonList(note.point), note.meters, note.seconds);
+            if (blockMeters >= 0) step = step.withDistanceContribution(steps.size() == first ? blockMeters : 0);
+            steps.add(step);
+        }
+    }
+
+    private static Coordinates transferEndpoint(JSONObject walking, String field) throws JSONException {
+        String encoded = label(walking, field);
+        if (encoded.isEmpty()) return null;
+        List<Coordinates> points = RoutePlanner.polyline(encoded);
+        if (points.size() != 1) throw new JSONException("Invalid transfer endpoint");
+        return points.get(0);
     }
 
     private static boolean roadArrival(JSONObject step) {
@@ -275,7 +317,7 @@ final class AmapRoutes {
         }
 
         boolean meets(Coordinates endpoint) {
-            return point.distanceMetersTo(endpoint) <= 2;
+            return point.distanceMetersTo(endpoint) <= RoutePlan.TRANSFER_POINT_TOLERANCE_METERS;
         }
 
         RoutePlan.Step attach(RoutePlan.Step movement, boolean before) {
@@ -306,7 +348,7 @@ final class AmapRoutes {
             if (walking != null) {
                 JSONArray walkSteps = walking.optJSONArray("steps");
                 if (walkSteps != null && walkSteps.length() > 0) {
-                    addRoadSteps(walkSteps, RoutePlan.Mode.WALKING, steps, true);
+                    addRoadSteps(walkSteps, RoutePlan.Mode.WALKING, steps, walking);
                     int blockSeconds = duration(walking);
                     if (blockSeconds >= 0) {
                         // v5 commonly provides only the transfer's total. Preserve it once
@@ -315,7 +357,8 @@ final class AmapRoutes {
                             RoutePlan.Step walk = steps.get(j);
                             steps.set(j, new RoutePlan.Step(walk.mode, walk.instruction, walk.geometry, "", "", "",
                                     walk.distanceMeters, walk.durationSeconds, RoutePlan.Vehicle.UNKNOWN, -1, "", -1,
-                                    j == before ? blockSeconds : 0, Collections.emptyList()));
+                                    j == before ? blockSeconds : 0, Collections.emptyList())
+                                    .withDistanceContribution(walk.distanceContributionMeters));
                         }
                     }
                 } else if (!"0".equals(walking.optString("distance"))) {
