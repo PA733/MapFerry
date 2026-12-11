@@ -64,14 +64,22 @@ public final class RoutePlanner {
     public List<RoutePlan> plan(Provider provider, RoutePlan.Mode mode, Coordinates origin,
                                 Coordinates destination, String key, String signingKey,
                                 BooleanSupplier mayRequest) throws IOException {
-        return plan(provider, mode, origin, destination, key, signingKey, mayRequest, Purpose.PREVIEW);
+        return plan(provider, mode, origin, destination, key, signingKey, mayRequest, Purpose.PREVIEW, false);
     }
 
     /** Navigation-authorized planning can request Baidu's driving instructions for every alternative. */
     public List<RoutePlan> planNavigation(Provider provider, RoutePlan.Mode mode, Coordinates origin,
                                           Coordinates destination, String key, String signingKey,
                                           BooleanSupplier mayRequest) throws IOException {
-        return plan(provider, mode, origin, destination, key, signingKey, mayRequest, Purpose.NAVIGATION);
+        return plan(provider, mode, origin, destination, key, signingKey, mayRequest, Purpose.NAVIGATION, false);
+    }
+
+    /** A preview can include guidance and, for newer clients, the provider's explicit no-route error. */
+    public List<RoutePlan> planPreview(Provider provider, RoutePlan.Mode mode, Coordinates origin,
+                                       Coordinates destination, String key, String signingKey,
+                                       BooleanSupplier mayRequest, boolean guidance, boolean reportNoRouteCode) throws IOException {
+        return plan(provider, mode, origin, destination, key, signingKey, mayRequest,
+                guidance ? Purpose.NAVIGATION : Purpose.PREVIEW, reportNoRouteCode);
     }
 
     /** An active drive requires a replacement with guidance. A preview cannot replace the current trip. */
@@ -83,12 +91,12 @@ public final class RoutePlanner {
     /** Recompute the remaining route using the active trip's provider and travel mode. */
     public List<RoutePlan> reroute(Provider provider, RoutePlan.Mode mode, Coordinates origin, Coordinates destination,
                                    String key, String signingKey, BooleanSupplier mayRequest) throws IOException {
-        return plan(provider, mode, origin, destination, key, signingKey, mayRequest, Purpose.REROUTE);
+        return plan(provider, mode, origin, destination, key, signingKey, mayRequest, Purpose.REROUTE, false);
     }
 
     private List<RoutePlan> plan(Provider provider, RoutePlan.Mode mode, Coordinates origin,
                                  Coordinates destination, String key, String signingKey,
-                                 BooleanSupplier mayRequest, Purpose purpose) throws IOException {
+                                 BooleanSupplier mayRequest, Purpose purpose, boolean reportNoRouteCode) throws IOException {
         if ((provider != Provider.AMAP && provider != Provider.BAIDU) || mode == null) {
             throw new IllegalArgumentException("请选择路线来源和出行方式。");
         }
@@ -122,7 +130,7 @@ public final class RoutePlanner {
                 // A first lookup can still display Direction v2 steps when guidance is empty or unavailable.
                 // The transport rechecks permission/cancellation before this same-source fallback.
             }
-            return BaiduRoutes.plan(client, mode, start, end, key.trim(), signingKey, guidedTransit);
+            return BaiduRoutes.query(client, mode, start, end, key.trim(), signingKey, guidedTransit, reportNoRouteCode);
         } catch (JSONException | IllegalArgumentException malformed) {
             throw new SearchException("无法读取地图服务返回的路线。");
         }
@@ -198,7 +206,6 @@ public final class RoutePlanner {
         boolean amap = provider == Provider.AMAP;
         if ((amap ? "1" : "0").equals(status)) return;
         String code = amap ? response.optString("infocode") : status;
-        String suffix = code.matches("[0-9]{1,6}") ? "（错误码 " + code + "）" : "";
-        throw new SearchException((amap ? "高德" : "百度") + "未能完成路线查询" + suffix + "。");
+        throw SearchException.routeFailure(provider, code);
     }
 }

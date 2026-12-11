@@ -24,23 +24,17 @@ final class BaiduRoutes {
     static List<RoutePlan> plan(PlaceSearch client, RoutePlan.Mode mode, Coordinates origin,
                                 Coordinates destination, String key, String signingKey)
             throws IOException, JSONException {
-        return plan(client, mode, origin, destination, key, signingKey, false);
-    }
-
-    static List<RoutePlan> plan(PlaceSearch client, RoutePlan.Mode mode, Coordinates origin,
-                                Coordinates destination, String key, String signingKey, boolean guidedTransit)
-            throws IOException, JSONException {
-        return query(client, mode, origin, destination, key, signingKey, guidedTransit);
+        return query(client, mode, origin, destination, key, signingKey, false, false);
     }
 
     static List<RoutePlan> navigation(PlaceSearch client, Coordinates origin, Coordinates destination,
                                       String key, String signingKey) throws IOException, JSONException {
-        return query(client, RoutePlan.Mode.DRIVING, origin, destination, key, signingKey, true);
+        return query(client, RoutePlan.Mode.DRIVING, origin, destination, key, signingKey, true, false);
     }
 
-    private static List<RoutePlan> query(PlaceSearch client, RoutePlan.Mode mode, Coordinates origin,
-                                         Coordinates destination, String key, String signingKey,
-                                         boolean guidance) throws IOException, JSONException {
+    static List<RoutePlan> query(PlaceSearch client, RoutePlan.Mode mode, Coordinates origin,
+                                 Coordinates destination, String key, String signingKey,
+                                 boolean guidance, boolean reportNoRouteCode) throws IOException, JSONException {
         boolean navigation = guidance && mode == RoutePlan.Mode.DRIVING;
         String endpoint = navigation ? "/api_navigate/v1/route_plan" : "/direction/v2/" + mode.name().toLowerCase(Locale.ROOT);
         String target = endpoint + "?origin=" + endpointValue(origin)
@@ -58,6 +52,7 @@ final class BaiduRoutes {
         if ((mode == RoutePlan.Mode.DRIVING && "7".equals(status))
                 || (mode == RoutePlan.Mode.WALKING && "2001".equals(status))
                 || (mode == RoutePlan.Mode.TRANSIT && "1001".equals(status))) {
+            if (reportNoRouteCode) throw SearchException.routeFailure(Provider.BAIDU, status);
             return Collections.emptyList();
         }
         RoutePlanner.checkStatus(response, Provider.BAIDU);

@@ -24,6 +24,7 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -33,13 +34,17 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import dev.mapsbridge.core.Coordinates;
 import dev.mapsbridge.core.Provider;
 import dev.mapsbridge.core.RoutePlan;
+import dev.mapsbridge.core.SearchException;
 
 /** Run on ART in an isolated shell process. All route points identify public Beijing landmarks. */
 public final class RouteClientFixture extends ContextWrapper implements SearchClient.RouteListener {
     private enum Case { WALK, DRIVE, TRANSIT, LEGACY_REPLY, V2_REPLY, V3_REPLY, EMPTY, FAIL, WRONG_MODE, TRUNCATED, CANCEL, SILENT, MIXED,
         MIXED_EMPTY_SLOT, MIXED_ALL_EMPTY, MIXED_MISSING, MIXED_DUPLICATE, MIXED_OUT_OF_ORDER, MIXED_TOO_MANY,
+        MIXED_OUTCOMES, MIXED_ALL_ISSUES, MIXED_OUTCOME_COUNT, MIXED_UNKNOWN_OUTCOME, MIXED_OVERSIZED_CODE,
+        MIXED_ROUTE_WITH_ERROR, MIXED_SUCCESS_WITHOUT_ROUTE,
         MIXED_FAIL, MIXED_WRONG_SOURCE, MIXED_CANCEL, NAVIGATION, MIXED_GUIDED, TRANSIT_GUIDED,
         REROUTE(Provider.AMAP, RoutePlan.Mode.DRIVING), REROUTE_WRONG_SOURCE(Provider.AMAP, RoutePlan.Mode.DRIVING),
+        REROUTE_UNEXPECTED_OUTCOMES(Provider.AMAP, RoutePlan.Mode.DRIVING),
         BAIDU_REROUTE(Provider.BAIDU, RoutePlan.Mode.DRIVING), BAIDU_REROUTE_WRONG_SOURCE(Provider.BAIDU, RoutePlan.Mode.DRIVING),
         AMAP_WALK(Provider.AMAP, RoutePlan.Mode.WALKING), BAIDU_WALK(Provider.BAIDU, RoutePlan.Mode.WALKING),
         AMAP_TRANSIT(Provider.AMAP, RoutePlan.Mode.TRANSIT), BAIDU_TRANSIT(Provider.BAIDU, RoutePlan.Mode.TRANSIT),
@@ -143,7 +148,8 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
         Bundle args = roundTrip(request.getData());
         List<RoutePlan.Mode> requested = requestedModes();
         String[] names = args.getStringArray(SearchWire.ROUTE_MODES);
-        check(args.size() == (explicitGuidance ? 4 : 3) && args.getInt(SearchWire.MAX_ROUTE_FORMAT) == RoutePayload.CURRENT_FORMAT
+        check(args.getBoolean(SearchWire.WANT_ROUTE_OUTCOMES) == !rerouting());
+        check(args.size() == (rerouting() ? 3 : explicitGuidance ? 5 : 4) && args.getInt(SearchWire.MAX_ROUTE_FORMAT) == RoutePayload.CURRENT_FORMAT
                 && names != null && names.length == requested.size());
         if (explicitGuidance) {
             String guided = scenario == Case.MIXED_GUIDED ? "WALKING" : "TRANSIT";
@@ -159,6 +165,10 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
             List<RoutePlan> payload = new ArrayList<>();
             for (RoutePlan.Mode option : requested) {
                 if (scenario == Case.EMPTY || scenario == Case.MIXED_ALL_EMPTY
+                        || scenario == Case.MIXED_ALL_ISSUES
+                        || scenario == Case.MIXED_OUTCOMES && option != RoutePlan.Mode.TRANSIT
+                        || option == RoutePlan.Mode.TRANSIT && (scenario == Case.MIXED_SUCCESS_WITHOUT_ROUTE
+                                || scenario == Case.MIXED_UNKNOWN_OUTCOME || scenario == Case.MIXED_OVERSIZED_CODE)
                         || scenario == Case.MIXED_EMPTY_SLOT && option == RoutePlan.Mode.WALKING) continue;
                 RoutePlan row = route(scenario == Case.WRONG_MODE || scenario == Case.WALK_WRONG_MODE
                         ? RoutePlan.Mode.DRIVING : option);
@@ -181,6 +191,18 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
             if (scenario == Case.MIXED_MISSING) completed = Arrays.copyOf(names, names.length - 1);
             if (scenario == Case.MIXED_DUPLICATE) completed[1] = completed[0];
             data.putStringArray(SearchWire.ROUTE_MODES, completed);
+            int[] outcomes = switch (scenario) {
+                case MIXED_OUTCOMES -> new int[]{0, 20803, SearchWire.ROUTE_QUERY_FAILED};
+                case MIXED_ALL_ISSUES -> new int[]{SearchWire.ROUTE_NO_ROUTES, 20803, 20803};
+                case MIXED_OUTCOME_COUNT -> new int[]{0, 0};
+                case MIXED_UNKNOWN_OUTCOME -> new int[]{-3, 0, 0};
+                case MIXED_OVERSIZED_CODE -> new int[]{1_000_000, 0, 0};
+                case MIXED_ROUTE_WITH_ERROR -> new int[]{20803, 0, 0};
+                case MIXED_SUCCESS_WITHOUT_ROUTE, MIXED_CANCEL, MIXED_GUIDED -> new int[]{0, 0, 0};
+                case REROUTE_UNEXPECTED_OUTCOMES -> new int[]{0};
+                default -> null; // Legacy service without per-mode outcomes.
+            };
+            if (outcomes != null) data.putIntArray(SearchWire.ROUTE_OUTCOMES, outcomes);
             if (scenario == Case.V2_REPLY) args.putInt(SearchWire.MAX_ROUTE_FORMAT, 2);
             if (scenario == Case.V3_REPLY) args.putInt(SearchWire.MAX_ROUTE_FORMAT, 3);
             RoutePayload.writeReply(data, scenario == Case.LEGACY_REPLY ? new Bundle() : args, payload);
@@ -191,15 +213,42 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
             reply.setData(roundTrip(data));
             if (cancelled()) cancel.run();
             request.replyTo.send(reply);
+            if (scenario == Case.MIXED_OUTCOMES) {
+                Message duplicate = Message.obtain(null, kind, request.arg1, 0);
+                duplicate.setData(roundTrip(data));
+                request.replyTo.send(duplicate);
+            }
         } catch (IOException | RemoteException failure) {
             throw new AssertionError(failure);
         }
         return true;
     }
 
+    @Override public void onRoutes(List<RoutePlan> routes, Map<RoutePlan.Mode, Integer> issues) {
+        notifications++;
+        switch (scenario) {
+            case MIXED_OUTCOMES -> {
+                check(routes.size() == 1 && routes.get(0).mode == RoutePlan.Mode.TRANSIT);
+                check(issues.equals(Map.of(RoutePlan.Mode.WALKING, 20803,
+                        RoutePlan.Mode.DRIVING, SearchWire.ROUTE_QUERY_FAILED)));
+            }
+            case MIXED_ALL_ISSUES -> {
+                check(routes.isEmpty());
+                check(issues.equals(Map.of(RoutePlan.Mode.TRANSIT, SearchWire.ROUTE_NO_ROUTES,
+                        RoutePlan.Mode.WALKING, 20803, RoutePlan.Mode.DRIVING, 20803)));
+            }
+            case MIXED_GUIDED -> {
+                check(issues.isEmpty() && routes.size() == 3);
+                for (int i = 0; i < routes.size(); i++) check(routes.get(i).mode == requestedModes().get(i));
+            }
+            default -> throw new AssertionError("Unexpected per-mode callback for " + scenario);
+        }
+    }
+
     @Override public void onRoutes(List<RoutePlan> routes) {
         notifications++;
-        if (scenario == Case.MIXED || scenario == Case.MIXED_GUIDED) {
+        check(scenario != Case.REROUTE_UNEXPECTED_OUTCOMES);
+        if (scenario == Case.MIXED) {
             check(routes.size() == 3);
             for (int i = 0; i < 3; i++) check(routes.get(i).mode == requestedModes().get(i));
             return;
@@ -256,6 +305,9 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
         check(scenario == Case.FAIL || scenario == Case.WRONG_MODE || scenario == Case.TRUNCATED || scenario == Case.SILENT
                 || scenario == Case.MIXED_MISSING || scenario == Case.MIXED_DUPLICATE || scenario == Case.MIXED_OUT_OF_ORDER
                 || scenario == Case.MIXED_TOO_MANY || scenario == Case.MIXED_FAIL || scenario == Case.MIXED_WRONG_SOURCE
+                || scenario == Case.MIXED_OUTCOME_COUNT || scenario == Case.MIXED_UNKNOWN_OUTCOME
+                || scenario == Case.MIXED_OVERSIZED_CODE || scenario == Case.MIXED_ROUTE_WITH_ERROR
+                || scenario == Case.MIXED_SUCCESS_WITHOUT_ROUTE || scenario == Case.REROUTE_UNEXPECTED_OUTCOMES
                 || scenario.name().endsWith("WRONG_SOURCE") || scenario == Case.WALK_WRONG_MODE);
     }
 
@@ -415,7 +467,7 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
         ExecutorService workers = Executors.newFixedThreadPool(3);
         try {
             CountDownLatch allStarted = new CountDownLatch(3);
-            List<RoutePlan> rows = RouteBatch.query(workers, modes, 5000, option -> {
+            RouteBatch.Result complete = RouteBatch.query(workers, modes, 5000, true, option -> {
                 allStarted.countDown();
                 try {
                     check(allStarted.await(3, TimeUnit.SECONDS));
@@ -424,14 +476,29 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
                 }
                 return Collections.singletonList(route(option));
             });
-            for (int i = 0; i < 3; i++) check(rows.get(i).mode == modes.get(i));
+            for (int i = 0; i < 3; i++) check(complete.routes.get(i).mode == modes.get(i));
+            check(Arrays.equals(complete.outcomes, new int[]{0, 0, 0}));
 
-            List<RoutePlan> partial = RouteBatch.query(workers, modes, 3000, option -> option == RoutePlan.Mode.TRANSIT ?
+            RouteBatch.Result partial = RouteBatch.query(workers, modes, 3000, true, option -> option == RoutePlan.Mode.TRANSIT ?
                     Collections.emptyList() : Collections.singletonList(route(option)));
-            check(partial.size() == 2 && partial.get(0).mode == modes.get(0) && partial.get(1).mode == modes.get(2));
-            check(RouteBatch.query(workers, modes, 3000, option -> Collections.emptyList()).isEmpty());
+            check(partial.routes.size() == 2 && partial.routes.get(0).mode == modes.get(0) && partial.routes.get(1).mode == modes.get(2));
+            check(Arrays.equals(partial.outcomes, new int[]{0, SearchWire.ROUTE_NO_ROUTES, 0}));
+            RouteBatch.Result unavailable = RouteBatch.query(workers, modes, 3000, true, option -> {
+                if (option == RoutePlan.Mode.WALKING) throw SearchException.routeFailure(Provider.AMAP, "20803");
+                if (option == RoutePlan.Mode.DRIVING) throw new IOException("Provider failure");
+                return Collections.emptyList();
+            });
+            check(unavailable.routes.isEmpty());
+            check(Arrays.equals(unavailable.outcomes, new int[]{20803, SearchWire.ROUTE_NO_ROUTES, SearchWire.ROUTE_QUERY_FAILED}));
+
+            RouteBatch.Result usable = RouteBatch.query(workers, modes, 3000, true, option -> {
+                if (option == RoutePlan.Mode.TRANSIT) return List.of(route(option));
+                throw SearchException.routeFailure(Provider.AMAP, "20803");
+            });
+            check(usable.routes.size() == 1 && usable.routes.get(0).mode == RoutePlan.Mode.TRANSIT);
+            check(Arrays.equals(usable.outcomes, new int[]{20803, 0, 20803}));
             try {
-                RouteBatch.query(workers, modes, 3000, option -> {
+                RouteBatch.query(workers, modes, 3000, false, option -> {
                     if (option == RoutePlan.Mode.TRANSIT) throw new IOException("Provider failure");
                     return Collections.singletonList(route(option));
                 });
@@ -443,7 +510,7 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
             CountDownLatch canceled = new CountDownLatch(3);
             CountDownLatch begun = new CountDownLatch(3);
             try {
-                RouteBatch.query(workers, modes, 500, blockingPlan(begun, canceled));
+                RouteBatch.query(workers, modes, 500, true, blockingPlan(begun, canceled));
                 throw new AssertionError("Mixed preview exceeded the shared deadline");
             } catch (IOException timeout) {
                 check(begun.getCount() == 0 && canceled.await(3, TimeUnit.SECONDS));
@@ -454,7 +521,7 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
             AtomicBoolean abandoned = new AtomicBoolean();
             Thread coordinator = new Thread(() -> {
                 try {
-                    RouteBatch.query(workers, modes, 30_000, blockingPlan(oldStarted, oldCanceled));
+                    RouteBatch.query(workers, modes, 30_000, true, blockingPlan(oldStarted, oldCanceled));
                 } catch (IOException expected) {
                     abandoned.set(Thread.currentThread().isInterrupted());
                 }
@@ -464,7 +531,7 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
             coordinator.interrupt(); // SearchService.cancelActive does this for a route request.
             coordinator.join(3000);
             check(!coordinator.isAlive() && abandoned.get() && oldCanceled.await(3, TimeUnit.SECONDS));
-            check(RouteBatch.query(workers, modes, 3000, option -> Collections.singletonList(route(option))).size() == 3);
+            check(RouteBatch.query(workers, modes, 3000, false, option -> Collections.singletonList(route(option))).routes.size() == 3);
         } finally {
             workers.shutdownNow();
         }

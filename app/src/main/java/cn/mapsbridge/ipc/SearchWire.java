@@ -40,6 +40,12 @@ final class SearchWire {
         };
     }
     static final String ROUTE_MODES = "routeModes";
+    static final String WANT_ROUTE_OUTCOMES = "wantRouteOutcomes";
+    // Parallel to ROUTE_MODES. Positive values carry the provider's numeric error code.
+    static final String ROUTE_OUTCOMES = "routeOutcomes";
+    static final int ROUTE_AVAILABLE = 0;
+    static final int ROUTE_NO_ROUTES = -1;
+    static final int ROUTE_QUERY_FAILED = -2;
     static final String NAVIGATION_MODES = "navigationModes";
     static final String ROUTE_ENDPOINTS = "wgs84RouteEndpoints";
     static final String MAX_ROUTE_FORMAT = "maxRouteFormat";

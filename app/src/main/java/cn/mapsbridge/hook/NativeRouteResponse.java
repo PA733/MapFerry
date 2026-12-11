@@ -114,6 +114,25 @@ final class NativeRouteResponse {
         throw new IllegalArgumentException("Missing route guidance");
     }
 
+    static byte[] noRoutes(NativeRouteRequest request) {
+        Wire directions = directions(request.originWaypoint, request.origin, request.destinationWaypoint, request.destination);
+        directions.integer(4, 4); // cjnj.NO_ROUTES_FOUND. There is no recommended trip or trip index group.
+        if (request.tabModes.isEmpty()) {
+            directions.integer(29, NativeRouteTrip.travelMode(request.selectedMode()));
+        } else {
+            directions.integer(29, 6); // ckpk.MIXED
+            directions.message(41, tabs(Collections.emptyList(), Collections.emptyList(), request.tabModes, request.selectedTab));
+        }
+        return response(directions, Collections.emptyList());
+    }
+
+    private static Wire directions(byte[] originWaypoint, Coordinates origin, byte[] destinationWaypoint, Coordinates destination) {
+        Wire directions = new Wire(); // cqzc
+        directions.message(1, resolvedWaypoint(originWaypoint, origin));
+        directions.message(1, resolvedWaypoint(arrivalWaypoint(destinationWaypoint, destination), destination));
+        return directions;
+    }
+
     private static byte[] encode(List<RoutePlan> plans, byte[] originWaypoint, Coordinates origin,
                                  byte[] destinationWaypoint, Coordinates destination, List<Integer> tabModes,
                                  int selectedTab, Set<RoutePlan.Mode> navigationModes, BiConsumer<String, RoutePlan> issued,
@@ -121,9 +140,7 @@ final class NativeRouteResponse {
         if (plans.isEmpty() || plans.size() > RoutePlan.Mode.values().length * RoutePlan.MAX_ALTERNATIVES) {
             throw new IllegalArgumentException("Unexpected number of route alternatives");
         }
-        Wire directions = new Wire(); // cqzc
-        directions.message(1, resolvedWaypoint(originWaypoint, origin));
-        directions.message(1, resolvedWaypoint(arrivalWaypoint(destinationWaypoint, destination), destination));
+        Wire directions = directions(originWaypoint, origin, destinationWaypoint, destination);
         directions.integer(3, 0); // recommended trip index
         directions.integer(4, 0); // cjnj.SUCCESS
         EnumMap<RoutePlan.Mode, Integer> counts = new EnumMap<>(RoutePlan.Mode.class);
@@ -172,6 +189,10 @@ final class NativeRouteResponse {
         }
         directions.integer(29, mode);
         directions.message(19, group);
+        return response(directions, plans);
+    }
+
+    private static byte[] response(Wire directions, List<RoutePlan> plans) {
         Wire tactile = new Wire();
         tactile.message(1, directions);
         Wire response = new Wire();

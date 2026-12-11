@@ -10,6 +10,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.concurrent.Executor;
@@ -81,6 +82,7 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
     private List<RoutePlan> plans;
     private Provider requestedProvider;
     private int starts, releases;
+    private final List<String> notices = new ArrayList<>();
     private boolean enabled = true;
     private Set<RoutePlan.Mode> allowedModes = Set.of(RoutePlan.Mode.DRIVING);
     private Set<RoutePlan.Mode> navigationRequested;
@@ -118,6 +120,7 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
     }
 
     @Override public boolean enabled() { return enabled; }
+    @Override public void showRouteIssues(String message) { notices.add(message); }
     @Override public Set<RoutePlan.Mode> navigationModes() { return allowedModes; }
     @Override public Runnable localAliasName(long high, long low, Consumer<String> reply) {
         check(high == 0xfff1000000000001L && low == -1L, "lookup uses complete feature ID");
@@ -432,6 +435,28 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         assertRestored(call, result);
     }
 
+    private void previewIssues(Request request, Map<RoutePlan.Mode, Integer> issues, String expected, boolean cancel)
+            throws Exception {
+        Call call = new Call(request);
+        var result = call.a(call.argument);
+        mainQueue();
+        var available = plans.stream().filter(plan -> !issues.containsKey(plan.mode)).toList();
+        callback.onRoutes(available, issues);
+        network.drain();
+        check(notices.isEmpty(), "no warning before host delivery");
+        if (cancel) result.cancel(false);
+        mainQueue();
+        callback.onRoutes(available, issues);
+        mainQueue();
+        check(call.attempts == 0 && releases == 1, "no native retry or duplicate");
+        check(notices.equals(cancel ? List.of() : List.of(expected)), "one summary only for a delivered preview");
+        if (cancel) return;
+        String body = new String(((Response) result.get(1, TimeUnit.SECONDS)).payload, StandardCharsets.ISO_8859_1);
+        for (RoutePlan plan : plans) {
+            check(body.contains(plan.mode.name()) == available.contains(plan), "only available modes have trips");
+        }
+    }
+
     private void unexpectedMode() throws Exception {
         Request request = new Request(2, 0);
         Call call = new Call(request);
@@ -562,6 +587,16 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         new RouteTransportFixture().missingTransit(new Request(RouteRequestFixture.mixedRequest(1)), false);
         new RouteTransportFixture().missingTransit(new Request(RouteRequestFixture.mixedRequest(1)), true);
         new RouteTransportFixture().missingTransit(new Request(2, 3), false);
+        var mixedRequest = new Request(RouteRequestFixture.mixedRequest(0)); // Unavailable driving selected.
+        var partial = Map.of(RoutePlan.Mode.WALKING, 20803, RoutePlan.Mode.DRIVING, 20803);
+        for (boolean cancel : List.of(false, true)) {
+            new RouteTransportFixture().previewIssues(mixedRequest, partial, "路线查询异常：步行[20803]、驾车[20803]", cancel);
+        }
+        new RouteTransportFixture().previewIssues(mixedRequest,
+                Map.of(RoutePlan.Mode.WALKING, SearchClient.QUERY_FAILED, RoutePlan.Mode.TRANSIT, SearchClient.NO_ROUTES,
+                        RoutePlan.Mode.DRIVING, 20803), "路线查询异常：步行[查询失败]、公交[无可用路线]、驾车[20803]", false);
+        new RouteTransportFixture().previewIssues(new Request(2, 3), Map.of(RoutePlan.Mode.TRANSIT, SearchClient.NO_ROUTES),
+                "路线查询异常：公交[无可用路线]", false);
         new RouteTransportFixture().unexpectedMode();
         new RouteTransportFixture().restore(false, false);
         new RouteTransportFixture().restore(true, false);

@@ -92,11 +92,25 @@ public final class RouteResponseArt {
             verify(host, context, RoutePlan.Mode.values());
             // Same five requested tabs, but the provider found no public-transit itinerary.
             verify(host, context, RoutePlan.Mode.DRIVING, RoutePlan.Mode.WALKING);
+            for (int mode : new int[]{0, 2, 3}) {
+                verifyNoRoutes(host, RouteRequestFixture.sampleRequest(2, mode));
+            }
+            verifyNoRoutes(host, RouteRequestFixture.mixedRequest(1));
             System.out.println("OK route-projection");
         } catch (Throwable error) {
             error.printStackTrace(System.err);
             System.exit(1);
         }
+    }
+
+    private static void verifyNoRoutes(ClassLoader host, byte[] requestBytes) throws Exception {
+        NativeRouteRequest request = NativeRouteRequest.parse(requestBytes);
+        Object routes = parseRoutes(host, NativeRouteResponse.noRoutes(request));
+        equal("NO_ROUTES_FOUND", ((Enum<?>) call(routes, "h")).name());
+        equal(false, call(routes, "t"));
+        equal(0, call(routes, "c"));
+        equal(2, call(routes, "e"));
+        if (!request.tabModes.isEmpty()) verifyTabSlots(routes, request.tabModes, request.selectedTab, List.of());
     }
 
     // Observe the actual Maps model, without setting a navigation flag, starting a service
@@ -276,20 +290,7 @@ public final class RouteResponseArt {
                 .newInstance(defaultFlags(host, "cgfi"), unused);
         Class<?> modeState = host.loadClass("xak");
         equal(true, modeState.getMethod("p", modeState).invoke(null, state)); // tab changes can reuse this response
-        Object metadata = field(field(routes, "b"), "r");
-        equal(2, field(metadata, "d")); // Transit stays selected even when the provider finds no service.
-        List<?> slots = (List<?>) field(metadata, "c");
-        equal(tabModes.size(), slots.size());
-        for (int i = 0; i < slots.size(); i++) {
-            int mode = tabModes.get(i);
-            boolean supported = mode == 0 || mode == 2 || mode == 3;
-            equal(supported ? 2 : 0, field(slots.get(i), "c"));
-            if (supported) {
-                List<?> groups = (List<?>) field(field(slots.get(i), "d"), "c");
-                boolean hasPlans = plans.stream().anyMatch(p -> NativeRouteTrip.travelMode(p.mode) == mode);
-                equal(hasPlans ? 1 : 0, groups.size());
-            }
-        }
+        verifyTabSlots(routes, tabModes, 2, plans);
         Object adapter = grouping.getConstructors()[0].newInstance(flags, defaultFlags(host, "cgun"),
                 defaultFlags(host, "cgtu"), defaultFlags(host, "cgkk"));
         List<?> builders = (List<?>) grouping.getMethod("f", host.loadClass("xak"), java.util.Map.class)
@@ -318,6 +319,24 @@ public final class RouteResponseArt {
                 Object summary = call(trip, "x");
                 equal(NativeRouteTrip.travelMode(mode), field(summary, "c"));
                 equal(plans.get(globalIndex++).distanceMeters, field(field(summary, "e"), "c"));
+            }
+        }
+    }
+
+    private static void verifyTabSlots(Object routes, List<Integer> tabModes, int selected, List<RoutePlan> plans)
+            throws ReflectiveOperationException {
+        Object metadata = field(field(routes, "b"), "r");
+        equal(selected, field(metadata, "d"));
+        List<?> slots = (List<?>) field(metadata, "c");
+        equal(tabModes.size(), slots.size());
+        for (int i = 0; i < slots.size(); i++) {
+            int mode = tabModes.get(i);
+            boolean supported = mode == 0 || mode == 2 || mode == 3;
+            equal(supported ? 2 : 0, field(slots.get(i), "c"));
+            if (supported) {
+                List<?> groups = (List<?>) field(field(slots.get(i), "d"), "c");
+                boolean hasPlans = plans.stream().anyMatch(p -> NativeRouteTrip.travelMode(p.mode) == mode);
+                equal(hasPlans ? 1 : 0, groups.size());
             }
         }
     }

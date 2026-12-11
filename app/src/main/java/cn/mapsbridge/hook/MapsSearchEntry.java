@@ -17,6 +17,7 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.view.View;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -192,6 +193,11 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
             HostSymbols routeSymbols = new HostSymbols(context.getClassLoader());
             NativeRouteTransport.Delegate routeDelegate = new NativeRouteTransport.Delegate() {
                 @Override public boolean enabled() { return routeAccess && resumedActivity != null; }
+
+                @Override public void showRouteIssues(String message) {
+                    Activity activity = resumedActivity;
+                    if (activity != null) Toast.makeText(activity, message, Toast.LENGTH_LONG).show();
+                }
 
                 @Override public Set<RoutePlan.Mode> navigationModes() {
                     if (!routeAccess) return Collections.emptySet();

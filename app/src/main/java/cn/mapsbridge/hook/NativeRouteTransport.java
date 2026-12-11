@@ -15,7 +15,9 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Future;
@@ -31,6 +33,7 @@ import dev.mapsbridge.core.RoutePlan;
 final class NativeRouteTransport {
     interface Delegate {
         boolean enabled();
+        default void showRouteIssues(String message) {}
         default Set<RoutePlan.Mode> navigationModes() { return Collections.emptySet(); }
         default boolean navigationSessionAllowed() { return !navigationModes().isEmpty(); }
         default Runnable localAliasName(long high, long low, Consumer<String> reply) {
@@ -347,6 +350,10 @@ final class NativeRouteTransport {
         }
 
         @Override public void onRoutes(List<RoutePlan> plans) {
+            onRoutes(plans, Collections.emptyMap());
+        }
+
+        @Override public void onRoutes(List<RoutePlan> plans, Map<RoutePlan.Mode, Integer> issues) {
             if (!current() || plans == null) { restore(); return; }
             EnumSet<RoutePlan.Mode> available = EnumSet.noneOf(RoutePlan.Mode.class);
             for (RoutePlan plan : plans) {
@@ -363,31 +370,36 @@ final class NativeRouteTransport {
                 for (RoutePlan plan : plans) counts.put(plan.mode, counts.getOrDefault(plan.mode, 0) + 1);
                 trace("route-results selected=" + request.selectedMode() + " counts=" + counts);
             }
-            // A successful mixed query can have an empty transit tab (e.g. a short walk).
-            // Maps can still switch to the other returned tabs without querying again.
-            // RouteBatch reports lookup errors separately through onUnavailable.
+            // Preserve the empty transit tab supported by older services without per-mode outcomes.
             boolean emptyTransitTab = !request.tabModes.isEmpty() && request.selectedMode() == RoutePlan.Mode.TRANSIT
                     && !available.isEmpty();
-            if ((!emptyTransitTab && !available.contains(request.selectedMode())) || !request.modes.containsAll(available)) {
+            boolean emptySelected = ticket == null && (issues.containsKey(request.selectedMode()) || emptyTransitTab);
+            if ((!emptySelected && !available.contains(request.selectedMode())) || !request.modes.containsAll(available)) {
                 trace("route-results-unusable selected=" + request.selectedMode() + " available=" + available);
                 restore();
                 return;
             }
             try {
+                String notice = issues.isEmpty() || ticket != null ? null : issueMessage(issues);
                 worker.execute(() -> {
                     if (result.isDone()) return;
                     try {
-                        byte[] bytes = ticket == null
-                                ? NativeRouteResponse.build(plans, request.originWaypoint, request.origin,
-                                        request.destinationWaypoint, request.destination, request.tabModes, request.selectedTab,
-                                        navigationModes, guidedIds::add)
-                                : NativeRouteResponse.buildReroute(plans, request, (id, plan) -> {
-                                    issuedId = id;
-                                    guidedIds.add(id);
-                                    replacement = plan;
-                                });
+                        byte[] bytes;
+                        if (plans.isEmpty()) {
+                            bytes = NativeRouteResponse.noRoutes(request);
+                        } else if (ticket == null) {
+                            bytes = NativeRouteResponse.build(plans, request.originWaypoint, request.origin,
+                                    request.destinationWaypoint, request.destination, request.tabModes, request.selectedTab,
+                                    navigationModes, guidedIds::add);
+                        } else {
+                            bytes = NativeRouteResponse.buildReroute(plans, request, (id, plan) -> {
+                                issuedId = id;
+                                guidedIds.add(id);
+                                replacement = plan;
+                            });
+                        }
                         Object response = parse.invoke(null, defaultResponse, bytes);
-                        main.post(() -> complete(response));
+                        main.post(() -> complete(response, notice));
                     } catch (ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
                         trace("projection-unavailable");
                         main.post(this::restore);
@@ -403,7 +415,7 @@ final class NativeRouteTransport {
             restore();
         }
 
-        void complete(Object response) {
+        void complete(Object response, String notice) {
             if (!current()) { restore(); return; }
             try {
                 if (ticket != null) ticket.issued(issuedId, replacement);
@@ -412,6 +424,9 @@ final class NativeRouteTransport {
                         rememberIssued(guidedIds);
                     }
                     trace(ticket == null ? "provider-response-" + request.modes : "route-reroute-response");
+                    if (notice != null && epoch == generation && previewEpoch == previewGeneration && delegate.enabled()) {
+                        delegate.showRouteIssues(notice);
+                    }
                 }
                 cancelProvider();
             } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
@@ -477,6 +492,26 @@ final class NativeRouteTransport {
                 result.cancel(false);
             }
         }
+    }
+
+    private static String issueMessage(Map<RoutePlan.Mode, Integer> issues) {
+        StringJoiner list = new StringJoiner("、", "路线查询异常：", "");
+        for (RoutePlan.Mode mode : new RoutePlan.Mode[]{RoutePlan.Mode.WALKING, RoutePlan.Mode.TRANSIT, RoutePlan.Mode.DRIVING}) {
+            Integer code = issues.get(mode);
+            if (code == null) continue;
+            String name = switch (mode) {
+                case WALKING -> "步行";
+                case TRANSIT -> "公交";
+                case DRIVING -> "驾车";
+            };
+            String reason = switch (code) {
+                case SearchClient.NO_ROUTES -> "无可用路线";
+                case SearchClient.QUERY_FAILED -> "查询失败";
+                default -> Integer.toString(code);
+            };
+            list.add(name + "[" + reason + "]");
+        }
+        return list.toString();
     }
 
     private static void trace(String event) {

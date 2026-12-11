@@ -286,7 +286,8 @@ public final class PlaceSearch {
         try {
             JSONObject response = new JSONObject(body);
             if (!(amap ? "1" : "0").equals(response.getString("status"))) {
-                throw new SearchException("地图服务未能确定搜索城市。");
+                String statusCode = amap ? response.optString("infocode") : response.optString("status");
+                throw new SearchException("地图服务未能确定搜索城市。", SearchException.numericCode(statusCode));
             }
             JSONObject result = response.optJSONObject(amap ? "regeocode" : "result");
             JSONObject address = result == null ? null : result.optJSONObject("addressComponent");
@@ -491,8 +492,7 @@ public final class PlaceSearch {
         if ((amap ? "1" : "0").equals(status)) return;
         String code = amap ? response.optString("infocode") : status;
         String label = amap ? "高德" : "百度";
-        String suffix = code.matches("[0-9]{1,6}") ? "（错误码 " + code + "）" : "";
-        throw new SearchException(label + "未能完成搜索" + suffix + "。");
+        throw SearchException.providerFailure(label + "未能完成搜索", code);
     }
 
     private static List<Place> closestMatches(Coordinates center, List<Place> matches) {

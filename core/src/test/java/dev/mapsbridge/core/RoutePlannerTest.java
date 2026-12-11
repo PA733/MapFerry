@@ -59,7 +59,23 @@ final class RoutePlannerTest {
             planner.plan(Provider.BAIDU, RoutePlan.Mode.DRIVING, STATION, GATE, "fixture", "fixture");
             throw new AssertionError("Expected network error");
         } catch (SearchException expected) {
-            check(!expected.getMessage().contains("fixture") && !expected.getMessage().contains("http"));
+            check(expected.providerCode == 0 && !expected.getMessage().contains("fixture")
+                    && !expected.getMessage().contains("http"));
+        }
+        RoutePlanner limit = new RoutePlanner(url -> "{\"status\":\"0\",\"infocode\":\"20803\",\"info\":\"private\"}");
+        try {
+            limit.planPreview(Provider.AMAP, RoutePlan.Mode.WALKING, STATION, GATE, "fixture", "", () -> true, false, true);
+            throw new AssertionError("Expected walking range error");
+        } catch (SearchException expected) {
+            check(expected.providerCode == 20803 && !expected.getMessage().contains("private"));
+        }
+        RoutePlanner emptyTransit = new RoutePlanner(url -> "{\"status\":1001}");
+        check(emptyTransit.plan(Provider.BAIDU, RoutePlan.Mode.TRANSIT, STATION, GATE, "fixture", "").isEmpty());
+        try {
+            emptyTransit.planPreview(Provider.BAIDU, RoutePlan.Mode.TRANSIT, STATION, GATE, "fixture", "", () -> true, false, true);
+            throw new AssertionError("Expected explicit transit no-route code");
+        } catch (SearchException expected) {
+            check(expected.providerCode == 1001);
         }
     }
 

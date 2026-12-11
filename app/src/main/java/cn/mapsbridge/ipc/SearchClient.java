@@ -16,9 +16,11 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -40,8 +42,15 @@ public final class SearchClient implements AutoCloseable {
 
     public interface RouteListener {
         void onRoutes(List<RoutePlan> routes);
+        /** Each entry identifies a requested mode with no usable plan in a completed preview. */
+        default void onRoutes(List<RoutePlan> routes, Map<RoutePlan.Mode, Integer> issues) {
+            onRoutes(routes);
+        }
         void onUnavailable();
     }
+
+    public static final int NO_ROUTES = SearchWire.ROUTE_NO_ROUTES;
+    public static final int QUERY_FAILED = SearchWire.ROUTE_QUERY_FAILED;
 
     public interface AliasListener {
         /** A null place is an authoritative miss in the local registry. */
@@ -233,6 +242,7 @@ public final class SearchClient implements AutoCloseable {
         if (callback == null) throw new IllegalArgumentException("Missing route listener");
         List<RoutePlan.Mode> requested = modes == null ? Collections.emptyList() : new ArrayList<>(modes);
         String[] names = new String[requested.size()];
+        Provider required = SearchWire.rerouteProvider(operation);
         Bundle data = null;
         if (!requested.isEmpty() && requested.size() <= RoutePlan.Mode.values().length
                 && !requested.contains(null) && new HashSet<>(requested).size() == requested.size()
@@ -241,6 +251,7 @@ public final class SearchClient implements AutoCloseable {
             data = new Bundle();
             for (int i = 0; i < names.length; i++) names[i] = requested.get(i).name();
             data.putStringArray(SearchWire.ROUTE_MODES, names);
+            if (required == null) data.putBoolean(SearchWire.WANT_ROUTE_OUTCOMES, true);
             if (operation == SearchWire.PLAN_GUIDED_ROUTES) {
                 data.putStringArray(SearchWire.NAVIGATION_MODES, guided.stream().map(Enum::name).toArray(String[]::new));
             }
@@ -254,13 +265,17 @@ public final class SearchClient implements AutoCloseable {
                 return;
             }
             List<RoutePlan> routes;
+            Map<RoutePlan.Mode, Integer> issues = null;
             try {
                 Bundle result = msg.getData();
                 if (!Arrays.equals(names, result.getStringArray(SearchWire.ROUTE_MODES))) {
                     throw new IOException("Incomplete route reply");
                 }
                 routes = RoutePayload.readReply(result, requested);
-                Provider required = SearchWire.rerouteProvider(operation);
+                if (result.containsKey(SearchWire.ROUTE_OUTCOMES)) {
+                    if (required != null) throw new IOException("Unexpected reroute outcomes");
+                    issues = readIssues(result.getIntArray(SearchWire.ROUTE_OUTCOMES), requested, routes);
+                }
                 if (required != null) {
                     for (RoutePlan plan : routes) {
                         if (plan.provider != required) throw new IOException("Reroute source changed");
@@ -270,8 +285,27 @@ public final class SearchClient implements AutoCloseable {
                 callback.onUnavailable();
                 return;
             }
-            callback.onRoutes(routes);
+            if (issues == null) callback.onRoutes(routes);
+            else callback.onRoutes(routes, issues);
         });
+    }
+
+    private static Map<RoutePlan.Mode, Integer> readIssues(int[] outcomes, List<RoutePlan.Mode> requested,
+                                                           List<RoutePlan> routes) throws IOException {
+        if (outcomes == null || outcomes.length != requested.size()) throw new IOException("Incomplete route outcomes");
+        EnumSet<RoutePlan.Mode> available = EnumSet.noneOf(RoutePlan.Mode.class);
+        for (RoutePlan route : routes) available.add(route.mode);
+        EnumMap<RoutePlan.Mode, Integer> issues = new EnumMap<>(RoutePlan.Mode.class);
+        for (int i = 0; i < outcomes.length; i++) {
+            RoutePlan.Mode mode = requested.get(i);
+            int outcome = outcomes[i];
+            if (outcome < QUERY_FAILED || outcome > 999999
+                    || (outcome == SearchWire.ROUTE_AVAILABLE) != available.contains(mode)) {
+                throw new IOException("Invalid route outcome");
+            }
+            if (outcome != SearchWire.ROUTE_AVAILABLE) issues.put(mode, outcome);
+        }
+        return Collections.unmodifiableMap(issues);
     }
 
     private static Runnable singleRequest(Context context, int kind, Bundle data, int timeout,

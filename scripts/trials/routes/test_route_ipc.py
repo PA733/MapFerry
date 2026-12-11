@@ -144,7 +144,7 @@ def main():
                 raise ValueError("The Maps 26.49 reference base APK is required")
             fixtures = [HERE / name for name in ("TransitRerouteFixture.java", "TransitEligibilityFixture.java", "TransitNavigationSamples.java", "TransitRequiredFieldsFixture.java", "TransitGuidanceFixture.java", "RouteResponseArt.java", "NativeWalkingFixture.java", "NativeGuidanceDataFixture.java", "NativeRerouteFixture.java", "NamedDestinationFixture.java", "NavigationTrialArea.java", "NativeDrivingReplayFixture.java", "NativeTripTranslationFixture.java", "TransitProjectionFixture.java", "TransitBoardingFixture.java", "StepProjectionFixture.java", "LongWalkFixture.java", "TransitBadgeFixture.java", "NativeTransitIconFixture.java", "TransitSeparatorFixture.java", "TransitPolylineFixture.java", "TransferSegmentsFixture.java")]
             classpath += os.pathsep + str(offline.extract_xposed_api(Path(work)))
-            fixtures += [HERE / name for name in ("BaiduNavigationFixture.java", "BaiduDrivingSamples.java", "WalkingNavigationSamples.java", "RouteClientFixture.java")]
+            fixtures += [HERE / name for name in ("BaiduNavigationFixture.java", "BaiduDrivingSamples.java", "WalkingNavigationSamples.java", "RouteClientFixture.java", "RouteRequestFixture.java")]
             main_class = "cn.mapsbridge.hook.RouteResponseArt"
             arguments = [base]
             expected = "OK route-projection"

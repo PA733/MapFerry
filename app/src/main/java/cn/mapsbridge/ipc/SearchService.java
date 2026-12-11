@@ -390,17 +390,19 @@ public final class SearchService extends Service {
                 }
             };
             long remaining = SearchWire.ROUTE_TIMEOUT_MS - (SystemClock.elapsedRealtime() - job.createdAt);
-            List<RoutePlan> routes = RouteBatch.query(routeWorkers, modes, remaining,
-                    mode -> planMode(provider, mode, origin, destination, profile, allowed, guided.contains(mode), required != null));
+            boolean reportOutcomes = required == null && job.input.getBoolean(SearchWire.WANT_ROUTE_OUTCOMES, false);
+            RouteBatch.Result batch = RouteBatch.query(routeWorkers, modes, remaining, reportOutcomes,
+                    mode -> planMode(provider, mode, origin, destination, profile, allowed, guided.contains(mode),
+                            required != null, reportOutcomes));
             if (job.stopped()) return;
             if (!allowed.getAsBoolean()) {
                 send(job.reply, job.id, SearchWire.ERROR, new Bundle());
                 return;
             }
-            routes = TransitLineColors.apply(this, routes);
+            List<RoutePlan> routes = TransitLineColors.apply(this, batch.routes);
             Bundle result = new Bundle();
-            // Every mode completed successfully, including modes returning an empty list.
             result.putStringArray(SearchWire.ROUTE_MODES, names);
+            if (reportOutcomes) result.putIntArray(SearchWire.ROUTE_OUTCOMES, batch.outcomes);
             RoutePayload.writeReply(result, job.input, routes);
             if (allowed.getAsBoolean()) {
                 send(job.reply, job.id, SearchWire.ROUTE_PLANS, result);
@@ -439,7 +441,7 @@ public final class SearchService extends Service {
 
     private List<RoutePlan> planMode(Provider provider, RoutePlan.Mode mode, Coordinates origin,
                                      Coordinates destination, SearchSettings.Profile profile,
-                                     BooleanSupplier allowed, boolean guidance, boolean reroute) throws IOException {
+                                     BooleanSupplier allowed, boolean guidance, boolean reroute, boolean reportOutcomes) throws IOException {
         MetroColorCatalog catalog = mode == RoutePlan.Mode.TRANSIT ? TransitLineColors.catalog(this) : null;
         boolean debug = Log.isLoggable(ROUTE_TAG, Log.DEBUG);
         String source = " provider=" + provider + " mode=" + mode;
@@ -450,8 +452,8 @@ public final class SearchService extends Service {
         try {
             List<RoutePlan> plans;
             if (reroute) plans = planner.reroute(provider, mode, origin, destination, profile.key, profile.signingKey, allowed);
-            else if (guidance) plans = planner.planNavigation(provider, mode, origin, destination, profile.key, profile.signingKey, allowed);
-            else plans = planner.plan(provider, mode, origin, destination, profile.key, profile.signingKey, allowed);
+            else plans = planner.planPreview(provider, mode, origin, destination, profile.key, profile.signingKey,
+                    allowed, guidance, reportOutcomes);
             if (debug) Log.d(ROUTE_TAG, "provider-mode-result" + source + " count=" + plans.size());
             return plans;
         } catch (IOException | RuntimeException failure) {
