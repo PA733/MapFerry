@@ -6,9 +6,12 @@ import java.net.URL;
 import java.net.URLDecoder;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public final class PlaceSearchTest {
+    private static final Coordinates TIANANMEN = Coordinates.wgs84(39.909230, 116.397428);
+
     public static void main(String[] args) throws Exception {
         CoordinatesTest.main(args);
         MainlandRegionTest.main(args);
@@ -19,8 +22,16 @@ public final class PlaceSearchTest {
         checkMainlandSearch();
         NearbySearchTest.main(args);
         checkCityResolution();
-        checkCityBias(Provider.AMAP);
-        checkCityBias(Provider.BAIDU);
+        checkCityBias(Provider.AMAP, null);
+        checkCityBias(Provider.BAIDU, null);
+        Locale original = Locale.getDefault(Locale.Category.FORMAT);
+        try {
+            Locale.setDefault(Locale.Category.FORMAT, Locale.GERMANY);
+            checkCityBias(Provider.AMAP, TIANANMEN);
+            checkCityBias(Provider.BAIDU, TIANANMEN);
+        } finally {
+            Locale.setDefault(Locale.Category.FORMAT, original);
+        }
         BaiduCitySuggestionTest.main(args);
         PlaceSuggestionTest.main(args);
         RoutePlannerTest.run();
@@ -82,7 +93,7 @@ public final class PlaceSearchTest {
     }
 
     private static void checkCityResolution() throws Exception {
-        Coordinates handset = Coordinates.wgs84(39.909230, 116.397428);
+        Coordinates handset = TIANANMEN;
         PlaceSearch amap = new PlaceSearch(url -> {
             check("https".equals(url.getProtocol()) && "restapi.amap.com".equals(url.getHost())
                     && "/v3/geocode/regeo".equals(url.getPath()));
@@ -129,6 +140,7 @@ public final class PlaceSearchTest {
             check(query.equals(params.get(amap ? "keywords" : "query")));
             check(key.equals(params.get(amap ? "key" : "ak")));
             check("true".equals(params.get(amap ? "city_limit" : "region_limit")));
+            checkNoLocation(params);
             check("10".equals(params.get("page_size")));
             check((amap ? "1" : "0").equals(params.get("page_num")));
             if (!amap) {
@@ -194,11 +206,16 @@ public final class PlaceSearchTest {
         return values;
     }
 
+    private static void checkNoLocation(Map<String, String> params) {
+        check(!params.containsKey("location") && !params.containsKey("center") && !params.containsKey("coord_type"));
+    }
+
     private static void checkMainlandSearch() throws Exception {
         String query = "上海 博物馆";
         PlaceSearch amap = new PlaceSearch(url -> {
             Map<String, String> values = params(url);
             check(!values.containsKey("city_limit") && !values.containsKey("region"));
+            checkNoLocation(values);
             check(query.equals(values.get("keywords")));
             return fixture("amap-search");
         });
@@ -206,9 +223,13 @@ public final class PlaceSearchTest {
         check(amap.searchMainland(Provider.AMAP, query, "public fixture", null).size() == 2);
         check(amap.searchWithCityBias(Provider.AMAP, null, query, "public fixture", null).size() == 2);
         check(amap.searchWithCityBias(Provider.AMAP, "", query, "public fixture", null).size() == 2);
+        // An authorized location with an unresolved city must still take the nationwide path.
+        check(amap.searchWithCityBias(Provider.AMAP, "", TIANANMEN, query, "public fixture", null).size() == 2);
+        check(amap.searchWithCityBias(Provider.AMAP, "全国", TIANANMEN, query, "public fixture", null).size() == 2);
         PlaceSearch baidu = new PlaceSearch(url -> {
             Map<String, String> values = params(url);
             check("全国".equals(values.get("region")) && "false".equals(values.get("region_limit")));
+            checkNoLocation(values);
             check(query.equals(values.get("query")) && "gcj02ll".equals(values.get("ret_coordtype")));
             // Covers the encoded path, ordered query and signing key for this region.
             check(url.getQuery().endsWith("&sn=7d9e406570626c2f79d0816455aec7fc"));
@@ -217,6 +238,8 @@ public final class PlaceSearchTest {
         check(baidu.searchMainland(Provider.BAIDU, query, "public fixture", "dummy%/salt+").size() == 1);
         check(baidu.searchWithCityBias(Provider.BAIDU, null, query, "public fixture", "dummy%/salt+").size() == 1);
         check(baidu.searchWithCityBias(Provider.BAIDU, "", query, "public fixture", "dummy%/salt+").size() == 1);
+        check(baidu.searchWithCityBias(Provider.BAIDU, "", TIANANMEN, query, "public fixture", "dummy%/salt+").size() == 1);
+        check(baidu.searchWithCityBias(Provider.BAIDU, "全国", TIANANMEN, query, "public fixture", "dummy%/salt+").size() == 1);
         PlaceSearch cities = new PlaceSearch(url -> "{\"status\":0,\"result_type\":\"city_type\","
                 + "\"results\":[{\"name\":\"上海市\",\"num\":30}]}");
         safeError(() -> cities.searchMainland(Provider.BAIDU, "博物馆", "public fixture", null), "加上城市名");
@@ -225,19 +248,30 @@ public final class PlaceSearchTest {
         invalid(() -> offline.searchMainland(Provider.AMAP, " ", "public fixture", null));
     }
 
-    private static void checkCityBias(Provider provider) throws IOException {
+    private static void checkCityBias(Provider provider, Coordinates center) throws IOException {
         boolean amap = provider == Provider.AMAP;
-        for (String query : List.of("广州 白云火车站", "广州白云火车站", "火车站")) {
+        for (String query : List.of("广州 白云火车站", "广州白云火车站", "火车站", "肯德基")) {
             PlaceSearch search = new PlaceSearch(url -> {
                 check((amap ? "/v5/place/text" : "/place/v3/region").equals(url.getPath()));
                 Map<String, String> values = params(url);
                 check("北京市".equals(values.get("region")));
                 check("false".equals(values.get(amap ? "city_limit" : "region_limit")));
-                check(query.equals(values.get(amap ? "keywords" : "query")) && !values.containsKey("location"));
+                check(query.equals(values.get(amap ? "keywords" : "query")));
+                check(!values.containsKey("radius") && !values.containsKey("sortrule") && !values.containsKey("filter"));
+                if (center == null) {
+                    checkNoLocation(values);
+                } else if (amap) {
+                    check("116.403672,39.910634".equals(values.get("location")));
+                } else {
+                    check("39.910634,116.403672".equals(values.get("center")));
+                    check("2".equals(values.get("coord_type")) && !values.containsKey("location"));
+                }
                 if (!amap) {
                     if ("广州 白云火车站".equals(query)) {
-                        // Fixed vector for the encoded soft-city request, computed independently with hashlib.
-                        check("961c7064ee359a405b481e568cf510f9".equals(values.get("sn")));
+                        // Independent hashlib vectors cover the signed request with and without a center.
+                        String expectedSn = center == null ? "961c7064ee359a405b481e568cf510f9"
+                                : "ed8a065caf8b90c00c4a31322a7b6734";
+                        check(expectedSn.equals(values.get("sn")));
                     }
                     return """
                             {"status":0,"results":[
@@ -251,7 +285,9 @@ public final class PlaceSearchTest {
                           {"id":"local","name":"北京站","adcode":"110101","location":"116.43,39.90"}]}
                         """;
             });
-            List<Place> rows = search.searchWithCityBias(provider, "北京市", query, "public fixture", "dummy%/salt+");
+            List<Place> rows = center == null
+                    ? search.searchWithCityBias(provider, "北京市", query, "public fixture", "dummy%/salt+")
+                    : search.searchWithCityBias(provider, "北京市", center, query, "public fixture", "dummy%/salt+");
             check(rows.size() == 2 && "far".equals(rows.get(0).id) && "local".equals(rows.get(1).id));
         }
     }

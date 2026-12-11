@@ -17,7 +17,7 @@
     <string name="search_setup_needed">要在 Google 地图中使用大陆地点搜索，请选择高德或百度，保存服务密钥。</string>
     <string name="search_default_summary">Google 地图默认使用%1$s</string>
     <string name="search_prefer_nearby">搜索时参考当前位置</string>
-    <string name="search_nearby_help">开启后，在大陆用 Google 地图搜索且未填写搜索城市时，会向所选来源发送当前位置。高德或百度会参考你所在的城市，按相关性排列地点，结果也可包含外地地点。</string>
+    <string name="search_nearby_help">开启后，在大陆用 Google 地图搜索且城市留空时，会将当前位置发送给所选来源。识别出你所在的城市后，高德或百度会在你提交搜索时参考当前位置推荐附近地点，也可返回相关的外地地点。</string>
     <string name="search_provider_suggestions">使用高德或百度的搜索联想</string>
     <string name="search_provider_suggestions_help">在大陆输入地点时，停顿后会将关键词发送给默认地点来源。同时开启「搜索时参考当前位置」且搜索城市留空时，也可向该来源发送当前位置。</string>
     <string name="provider_routes">使用高德或百度规划大陆路线</string>

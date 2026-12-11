@@ -301,7 +301,7 @@ public final class SearchService extends Service {
                 if (!mayContinueLocalSearch(job, settings, provider, profile)) return;
                 String hint = cityAtCenter(search, provider, center, profile, job);
                 if (!mayContinueLocalSearch(job, settings, provider, profile)) return;
-                places = search.searchWithCityBias(provider, hint, query, profile.key, profile.signingKey);
+                places = search.searchWithCityBias(provider, hint, center, query, profile.key, profile.signingKey);
                 if (!mayContinueLocalSearch(job, settings, provider, profile)) return;
                 scope = hint.isEmpty() ? SearchClient.Scope.MAINLAND : SearchClient.Scope.MAINLAND_WITH_CITY_BIAS;
             } else {

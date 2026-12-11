@@ -33,6 +33,7 @@ public final class PlaceSearch {
     private static final String AMAP_SUGGESTION = "/v3/assistant/inputtips";
     private static final String BAIDU_SUGGESTION = "/place/v3/suggestion";
     private enum ResponseKind { SEARCH, NEARBY, SUGGESTION }
+    private enum SearchScope { FIXED_CITY, RELEVANCE, NEARBY }
     // Prefixes of mainland province-level administrative division codes.
     private static final Pattern MAINLAND_ADCODE = Pattern.compile(
             "(?:1[1-5]|2[1-3]|3[1-7]|4[1-6]|5[0-4]|6[1-5])[0-9]{4}");
@@ -75,7 +76,7 @@ public final class PlaceSearch {
                               SearchPermission permission) throws IOException {
         if (city == null || city.trim().isEmpty()) throw new IllegalArgumentException("请输入大陆城市名。");
         city = city.trim();
-        List<Place> matches = searchWithScope(provider, city, true, null, query, key, signingKey);
+        List<Place> matches = searchWithScope(provider, city, SearchScope.FIXED_CITY, null, query, key, signingKey);
         if (provider != Provider.BAIDU || "全国".equals(city)) return matches;
         String wanted = normalizedName(query);
         if (wanted.isEmpty()) return matches;
@@ -122,17 +123,14 @@ public final class PlaceSearch {
                 url += "&city=" + encode(region) + "&citylimit=" + cityLimit;
                 // AMap only uses the location hint when city is specified.
                 if (authorizedCenter != null) {
-                    Coordinates point = authorizedCenter.toGcj02();
-                    url += "&location=" + encode(String.format(Locale.ROOT, "%.6f,%.6f", point.longitude, point.latitude));
+                    url += "&location=" + encodedAmapLocation(authorizedCenter);
                 }
             }
         } else {
             String target = BAIDU_SUGGESTION + "?region_limit=" + cityLimit + "&ret_coordtype=gcj02ll"
                     + "&extensions_adcode=true&output=json&region=" + encode(region.isEmpty() ? "全国" : region);
             if (authorizedCenter != null) {
-                Coordinates point = authorizedCenter.toGcj02();
-                target += "&coord_type=2&location="
-                        + encode(String.format(Locale.ROOT, "%.6f,%.6f", point.latitude, point.longitude));
+                target += "&coord_type=2&location=" + encodedBaiduLocation(authorizedCenter);
             }
             target += "&query=" + encode(query) + "&ak=" + encode(key.trim());
             url = baiduSignedUrl(target, signingKey);
@@ -168,14 +166,23 @@ public final class PlaceSearch {
     /** Searches across cities, retaining only results with a mainland administrative code. */
     public List<Place> searchMainland(Provider provider, String query, String key, String signingKey)
             throws IOException {
-        return searchWithCityBias(provider, null, query, key, signingKey);
+        return searchWithScope(provider, null, SearchScope.RELEVANCE, null, query, key, signingKey);
     }
 
     /** Rank the complete query across mainland cities, optionally favoring the handset's city. */
     public List<Place> searchWithCityBias(Provider provider, String cityHint, String query, String key,
                                           String signingKey) throws IOException {
+        return searchWithCityBias(provider, cityHint, null, query, key, signingKey);
+    }
+
+    /** With a resolved city, also let the provider rank by the authorized handset position. */
+    public List<Place> searchWithCityBias(Provider provider, String cityHint, Coordinates authorizedCenter,
+                                          String query, String key, String signingKey) throws IOException {
         String region = cityHint == null ? "" : cityHint.trim();
-        return searchWithScope(provider, region.isEmpty() ? null : region, false, null, query, key, signingKey);
+        if (region.isEmpty() || "全国".equals(region)) {
+            return searchMainland(provider, query, key, signingKey);
+        }
+        return searchWithScope(provider, region, SearchScope.RELEVANCE, authorizedCenter, query, key, signingKey);
     }
 
     /** Opens one saved provider POI by its exact ID, without a keyword or device location. */
@@ -229,7 +236,7 @@ public final class PlaceSearch {
     public List<Place> searchNear(Provider provider, Coordinates center, String query, String key, String signingKey)
             throws IOException {
         if (center == null) throw new IllegalArgumentException("无法确定附近搜索的位置。");
-        return searchWithScope(provider, null, false, center.toGcj02(), query, key, signingKey);
+        return searchWithScope(provider, null, SearchScope.NEARBY, center.toGcj02(), query, key, signingKey);
     }
 
     /** Asks the selected provider for the city of an authorized location to use as a ranking hint. */
@@ -268,17 +275,14 @@ public final class PlaceSearch {
 
     private JSONObject resolveAddress(Provider provider, Coordinates center, String key,
                                       String signingKey) throws IOException {
-        Coordinates point = center.toGcj02();
         boolean amap = provider == Provider.AMAP;
         String url;
         if (amap) {
-            String location = String.format(Locale.ROOT, "%.6f,%.6f", point.longitude, point.latitude);
             url = "https://restapi.amap.com/v3/geocode/regeo?extensions=base&output=json&location="
-                    + encode(location) + "&key=" + encode(key.trim());
+                    + encodedAmapLocation(center) + "&key=" + encode(key.trim());
         } else {
-            String location = String.format(Locale.ROOT, "%.6f,%.6f", point.latitude, point.longitude);
             String target = "/reverse_geocoding/v3/?output=json&coordtype=gcj02ll&location="
-                    + encode(location) + "&ak=" + encode(key.trim());
+                    + encodedBaiduLocation(center) + "&ak=" + encode(key.trim());
             url = baiduSignedUrl(target, signingKey);
         }
 
@@ -298,51 +302,64 @@ public final class PlaceSearch {
         }
     }
 
-    private List<Place> searchWithScope(Provider provider, String city, boolean cityLimit, Coordinates center,
+    private List<Place> searchWithScope(Provider provider, String city, SearchScope scope, Coordinates center,
                                         String query, String key, String signingKey) throws IOException {
         if (provider == null) throw new IllegalArgumentException("请选择地点来源。");
         if (query == null || query.trim().isEmpty()) throw new IllegalArgumentException("请输入地点名称。");
         query = query.trim();
+        boolean cityLimit = scope == SearchScope.FIXED_CITY;
+        boolean nearby = scope == SearchScope.NEARBY;
         List<Place> matches;
         if (provider == Provider.SAMPLE) {
             matches = sample(cityLimit ? city : null, query);
         } else {
             if (key == null || key.trim().isEmpty()) throw new IllegalArgumentException("请输入所选服务的测试密钥。");
             String url = provider == Provider.AMAP
-                    ? amapUrl(city, cityLimit, center, query, key.trim())
-                    : baiduUrl(city, cityLimit, center, query, key.trim(), signingKey);
-            matches = parse(provider, fetch(url), center == null ? ResponseKind.SEARCH : ResponseKind.NEARBY,
+                    ? amapUrl(city, scope, center, query, key.trim())
+                    : baiduUrl(city, scope, center, query, key.trim(), signingKey);
+            matches = parse(provider, fetch(url), nearby ? ResponseKind.NEARBY : ResponseKind.SEARCH,
                     cityLimit ? city : null);
         }
-        return center == null ? matches : closestMatches(center, matches);
+        return nearby ? closestMatches(center, matches) : matches;
     }
 
-    private static String amapUrl(String city, boolean cityLimit, Coordinates center, String query, String key)
+    private static String encodedAmapLocation(Coordinates center) throws IOException {
+        Coordinates point = center.toGcj02();
+        return encode(String.format(Locale.ROOT, "%.6f,%.6f", point.longitude, point.latitude));
+    }
+
+    private static String encodedBaiduLocation(Coordinates center) throws IOException {
+        Coordinates point = center.toGcj02();
+        return encode(String.format(Locale.ROOT, "%.6f,%.6f", point.latitude, point.longitude));
+    }
+
+    private static String amapUrl(String city, SearchScope scope, Coordinates center, String query, String key)
             throws IOException {
         String url;
-        if (center == null) {
-            url = "https://restapi.amap.com/v5/place/text?page_size=10&page_num=1";
-            if (city != null) url += "&city_limit=" + cityLimit + "&region=" + encode(city);
-        } else {
-            String location = String.format(Locale.ROOT, "%.6f,%.6f", center.longitude, center.latitude);
-            url = "https://restapi.amap.com/v5/place/around?location=" + encode(location)
+        if (scope == SearchScope.NEARBY) {
+            url = "https://restapi.amap.com/v5/place/around?location=" + encodedAmapLocation(center)
                     + "&radius=" + NEARBY_RADIUS_METERS + "&sortrule=distance&page_size=25&page_num=1";
+        } else {
+            url = "https://restapi.amap.com/v5/place/text?page_size=10&page_num=1";
+            if (city != null) url += "&city_limit=" + (scope == SearchScope.FIXED_CITY) + "&region=" + encode(city);
+            // The text endpoint honors this optional ranking hint in live tests (docs/amap-search.md).
+            if (center != null) url += "&location=" + encodedAmapLocation(center);
         }
         return url + "&keywords=" + encode(query) + "&key=" + encode(key);
     }
 
-    private static String baiduUrl(String city, boolean cityLimit, Coordinates center, String query, String key,
+    private static String baiduUrl(String city, SearchScope scope, Coordinates center, String query, String key,
                                    String signingKey) throws IOException {
         String target;
-        if (center == null) {
-            target = "/place/v3/region?region_limit=" + cityLimit + "&ret_coordtype=gcj02ll"
-                    + "&address_result=false&extensions_adcode=true&page_size=10&page_num=0&output=json&region="
-                    + encode(city == null ? "全国" : city);
-        } else {
-            String location = String.format(Locale.ROOT, "%.6f,%.6f", center.latitude, center.longitude);
-            target = "/place/v3/around?location=" + encode(location) + "&coord_type=2&ret_coordtype=gcj02ll"
+        if (scope == SearchScope.NEARBY) {
+            target = "/place/v3/around?location=" + encodedBaiduLocation(center) + "&coord_type=2&ret_coordtype=gcj02ll"
                     + "&radius=" + NEARBY_RADIUS_METERS + "&radius_limit=true&filter=" + encode("sort_name:distance|sort_rule:1")
                     + "&extensions_adcode=true&page_size=20&page_num=0&output=json";
+        } else {
+            target = "/place/v3/region?region_limit=" + (scope == SearchScope.FIXED_CITY) + "&ret_coordtype=gcj02ll"
+                    + "&address_result=false&extensions_adcode=true&page_size=10&page_num=0&output=json&region="
+                    + encode(city == null ? "全国" : city);
+            if (center != null) target += "&coord_type=2&center=" + encodedBaiduLocation(center);
         }
         target += "&query=" + encode(query) + "&ak=" + encode(key);
         return baiduSignedUrl(target, signingKey);
