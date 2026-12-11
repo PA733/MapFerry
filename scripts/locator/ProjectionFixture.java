@@ -43,7 +43,8 @@ public final class ProjectionFixture {
         List<String> digests = new ArrayList<>();
         boolean payloadOnly = "--payload-only".equals(args[1]);
         boolean selectedPinOnly = "--selected-pin-only".equals(args[1]);
-        for (int i = payloadOnly || selectedPinOnly ? 2 : 1; i < args.length; i++) {
+        boolean routeSuggestionsOnly = "--route-suggestions-only".equals(args[1]);
+        for (int i = payloadOnly || selectedPinOnly || routeSuggestionsOnly ? 2 : 1; i < args.length; i++) {
             archives.add(args[i]);
             MessageDigest sha = MessageDigest.getInstance("SHA-256");
             try (FileInputStream in = new FileInputStream(args[i])) {
@@ -63,6 +64,10 @@ public final class ProjectionFixture {
         System.out.println("SDK " + Build.VERSION.SDK_INT + ", APK SHA-256 " + digests);
         ClassLoader host = new PathClassLoader(String.join(":", archives), ProjectionFixture.class.getClassLoader());
         HostSymbols symbols = new HostSymbols(host, profile);
+        if (routeSuggestionsOnly) {
+            verifyRouteSuggestions(symbols);
+            return;
+        }
         if (selectedPinOnly) {
             bindSelectedPin(symbols);
             System.out.println("PASS selected placemark adapter bound to the supplied APK");
@@ -103,6 +108,47 @@ public final class ProjectionFixture {
             return true;
         } catch (NoSuchMethodException missing) {
             return false;
+        }
+    }
+
+    /** Decode each rendered row with the same waypoint factory used by the native picker. */
+    private static void verifyRouteSuggestions(HostSymbols symbols) throws ReflectiveOperationException {
+        Class<?> payloadType = symbols.type("crbw");
+        String waypointClass = switch (payloadType.getName()) {
+            case "crbw" -> "yjm"; // 26.49
+            case "cqzh" -> "yia"; // 26.48
+            default -> throw new AssertionError("Unverified waypoint factory for " + payloadType.getName());
+        };
+        Class<?> waypoint = payloadType.getClassLoader().loadClass(waypointClass);
+        Method decode = waypoint.getMethod("Z", payloadType, android.content.Context.class);
+        Method title = waypoint.getMethod("C");
+        Method point = waypoint.getMethod("m");
+        Field latitude = point.getReturnType().getField("a"), longitude = point.getReturnType().getField("b");
+        List<SearchClient.Result> samples = Arrays.asList(
+                new SearchClient.Result("fixture-a", "广州塔（甲入口）", "阅江西路", 23.106, 113.325, Double.NaN),
+                new SearchClient.Result("fixture-b", "广州塔（乙入口）", "阅江西路", 23.108, 113.328, Double.NaN));
+        NativeSuggestionsModel suggestions = new NativeSuggestionsModel(symbols);
+        Field rowPayload = symbols.field(symbols.type("ayqj"), "c");
+        for (String mode : Arrays.asList("START_LOCATION", "END_LOCATION")) {
+            Object source = symbols.enumValue("aypz", mode);
+            NativeSuggestionsModel.Page page = suggestions.build(source, "广州塔", samples);
+            Object response = page.response;
+            List<?> rows = (List<?>) response.getClass().getField("c").get(response);
+            if (response.getClass().getField("a").get(response) != source || rows.size() != samples.size()) {
+                throw new AssertionError(mode + " returned the wrong suggestion page");
+            }
+            for (int i = 0; i < rows.size(); i++) {
+                // A WGS84 place waypoint needs no Context. Maps uses it for "My location".
+                Object parsed = decode.invoke(null, rowPayload.get(rows.get(i)), null);
+                Object coordinates = point.invoke(parsed);
+                SearchClient.Result sample = samples.get(i);
+                if (!sample.name.equals(title.invoke(parsed)) || coordinates == null
+                        || sample.latitude != latitude.getDouble(coordinates)
+                        || sample.longitude != longitude.getDouble(coordinates)) {
+                    throw new AssertionError(mode + " native waypoint has the wrong label or position for row " + i);
+                }
+            }
+            System.out.println("PASS " + mode + " native waypoint factory retained both names and WGS84 points");
         }
     }
 

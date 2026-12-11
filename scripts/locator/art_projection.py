@@ -41,6 +41,8 @@ def main():
                        help="read two unmodified host place models and marker keys")
     scope.add_argument("--selected-pin-only", action="store_const", const="--selected-pin-only", dest="scope",
                        help="bind the selected placemark adapter to the supplied archive")
+    scope.add_argument("--route-suggestions-only", action="store_const", const="--route-suggestions-only", dest="scope",
+                       help="decode origin and destination suggestions with the native waypoint factory")
     parser.add_argument("device_apks", nargs="+", help="existing read-only Maps APK paths on the device")
     args = parser.parse_args()
     adb = ["adb", "-s", args.serial]

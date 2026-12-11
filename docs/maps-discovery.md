@@ -55,7 +55,9 @@ python3 scripts/locator/relations.py target/ --output relations.json
 python3 scripts/locator/art_projection.py --serial SERIAL --profile static.json /data/local/tmp/target.apk
 ```
 
-在开着待测 Maps 的设备上运行以下对照。设备须能提供正常的 Google 搜索结果与联想。每轮五项操作使用同一个公开词。默认使用「广州塔」；传入 `--trial coffee` 则使用「星巴克」。地标有时会写成具体地点历史，最近文字查询应选确实产生多结果列表的词。Frida 客户端与设备端服务需版本匹配，Python 环境还需安装 `frida-tools`。将 `SERIAL` 替换为目标设备的 ADB 序列号。观察工具先核对安装包集合，并按操作窗口收集汇总计数。
+验证路线起终点候选时，可在上述命令中加入 `--route-suggestions-only`。这个检查在 26.49 基准和受支持的 26.48 单 APK 上分别通过了起点、终点两种模式，逐条核对 Maps 读出的候选名称、顺序和 WGS84 经纬度。路线页点选回填另在 26.49 真机核对。[路线起终点验收](roadmap.md#地点搜索)
+
+在开着待测 Maps 的设备上运行以下首页搜索对照。设备须能提供正常的 Google 搜索结果与联想。每轮五项操作使用同一个公开词。默认使用「广州塔」；传入 `--trial coffee` 则使用「星巴克」。地标有时会写成具体地点历史，最近文字查询应选确实产生多结果列表的词。Frida 客户端与设备端服务需版本匹配，Python 环境还需安装 `frida-tools`。将 `SERIAL` 替换为目标设备的 ADB 序列号。观察工具先核对安装包集合，并按操作窗口收集汇总计数。
 
 ```sh
 .venv/bin/python scripts/locator/observe.py --serial SERIAL --profile static.json --output observation.json
@@ -87,7 +89,7 @@ python3 scripts/locator/observe.py --lsposed --trial coffee --serial SERIAL --sc
 | 键盘提交 | 出现键盘提交事件，执行请求与成功交付结果的回调属于同一个管理器和请求，界面显示结果 |
 | 最近搜索 | 点击文字历史行，点击来源沿请求对象传递，在该请求的回调和结果界面核对 |
 | 填词箭头 | 编辑框变成所点补全文字并保持焦点，未执行正式搜索 |
-| 具体地点联想 | 进入地点卡后在卡内独立核对主标题；同名门店可比较联想与卡片实际使用的地点标识。另记搜索框状态 |
+| 首页具体地点联想 | 进入地点卡后在卡内独立核对主标题；同名门店可比较联想与卡片实际使用的地点标识。另记搜索框状态 |
 
 三个报告对同一安装包和映射给出完整证据后，可生成该次安装的配置并构建模块。完整配置放在 `app/src/main/assets/locator/verified/` 下。随后仍须在大陆定位、配置好来源的设备上验收高德或百度结果的列表、图钉及地点卡。五组原生操作单独记录。
 

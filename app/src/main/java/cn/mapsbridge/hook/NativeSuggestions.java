@@ -113,7 +113,7 @@ final class NativeSuggestions {
             return chain.proceed();
         });
         hooks.add(click, "place-suggest-select", chain -> {
-            if (onMain() && displayed != null) {
+            if (onMain() && displayed != null && !displayed.routeEndpoint) {
                 Object presenter = chain.getThisObject();
                 SearchClient.Result place = displayed.places.get(presenterRow.get(presenter));
                 if (place != null) {
@@ -168,9 +168,8 @@ final class NativeSuggestions {
         if (editor == null || !editor.isShown()) return null;
         Object model = controllerModel.get(controller);
         Object mode = source.invoke(model);
-        // Only the normal search editor (not route waypoints, Home, Work or a place picker).
-        if (!(mode instanceof Enum<?>) || !"SEARCH".equals(((Enum<?>) mode).name())
-                || !text.equals(modelText.invoke(model))) return null;
+        if (!(mode instanceof Enum<?> editorMode) || !text.equals(modelText.invoke(model))) return null;
+        if (!"SEARCH".equals(editorMode.name()) && !NativeSuggestionsModel.isRouteEndpoint(editorMode)) return null;
         Coordinates center = delegate.mainlandCenter(editor);
         if (center == null || center.crs != Coordinates.Crs.WGS84) return null;
         if (active != null && active.controller == controller && active.editor == editor

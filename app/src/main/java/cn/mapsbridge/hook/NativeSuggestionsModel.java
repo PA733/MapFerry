@@ -16,10 +16,12 @@ final class NativeSuggestionsModel {
     static final class Page {
         final Object response;
         final IdentityHashMap<Object, SearchClient.Result> places;
+        final boolean routeEndpoint;
 
-        Page(Object response, IdentityHashMap<Object, SearchClient.Result> places) {
+        Page(Object response, IdentityHashMap<Object, SearchClient.Result> places, boolean routeEndpoint) {
             this.response = response;
             this.places = places;
+            this.routeEndpoint = routeEndpoint;
         }
     }
 
@@ -42,10 +44,15 @@ final class NativeSuggestionsModel {
                 list, symbols.type("aypx"), boolean.class, symbols.type("clbv"));
     }
 
+    static boolean isRouteEndpoint(Enum<?> source) {
+        return "START_LOCATION".equals(source.name()) || "END_LOCATION".equals(source.name());
+    }
+
     Page build(Object source, String query, List<SearchClient.Result> suggestions)
             throws ReflectiveOperationException {
         List<Object> rows = new ArrayList<>(suggestions.size());
         IdentityHashMap<Object, SearchClient.Result> places = new IdentityHashMap<>();
+        boolean routeEndpoint = isRouteEndpoint((Enum<?>) source);
         for (SearchClient.Result item : suggestions) {
             if (item.name == null || item.name.trim().isEmpty()) continue;
             NativePlaceResponse.Wire text = new NativePlaceResponse.Wire();
@@ -55,6 +62,7 @@ final class NativeSuggestionsModel {
             text.integer(19, placePin);
             NativePlaceResponse.Wire suggestion = new NativePlaceResponse.Wire();
             suggestion.message(1, text); // crbw.c
+            if (routeEndpoint) suggestion.message(7, waypoint(item)); // crbw.i
             NativePlaceResponse.Wire row = new NativePlaceResponse.Wire();
             row.message(1, suggestion); // ayqj.c
             Object nativeRow = parseRow.invoke(null, emptyRow, row.toByteArray());
@@ -63,6 +71,18 @@ final class NativeSuggestionsModel {
         }
         // Like Maps' own local updates, this is a completed page with no remote logging tokens.
         Object response = update.newInstance(source, query, immutableCopy.invoke(null, rows), null, false, null);
-        return new Page(response, places);
+        return new Page(response, places, routeEndpoint);
+    }
+
+    // The native route picker reads the WGS84 waypoint and owns the index being edited.
+    private static NativePlaceResponse.Wire waypoint(SearchClient.Result item) {
+        NativePlaceResponse.Wire point = new NativePlaceResponse.Wire();
+        point.number(3, item.latitude);
+        point.number(4, item.longitude);
+        NativePlaceResponse.Wire waypoint = new NativePlaceResponse.Wire();
+        waypoint.text(1, item.name);
+        waypoint.message(3, point);
+        waypoint.text(4, item.name);
+        return waypoint;
     }
 }
