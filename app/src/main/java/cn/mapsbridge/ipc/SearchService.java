@@ -281,12 +281,13 @@ public final class SearchService extends Service {
             PlaceSearch search = new PlaceSearch();
             List<Place> places;
             if (suggesting) {
-                if (center != null) {
-                    if (!maySuggest(job, settings, provider, profile, true)) return;
-                    city = suggestionCity(search, provider, center, profile, job);
-                }
                 if (!maySuggest(job, settings, provider, profile, center != null)) return;
-                places = search.suggest(provider, city, center, query, profile.key, profile.signingKey);
+                String suggestionRegion = city;
+                if (center != null) {
+                    suggestionRegion = cityAtCenter(search, provider, center, profile, job);
+                    if (!maySuggest(job, settings, provider, profile, true)) return;
+                }
+                places = search.suggest(provider, suggestionRegion, center, query, profile.key, profile.signingKey);
                 if (!maySuggest(job, settings, provider, profile, center != null)) return;
                 scope = SearchClient.Scope.SUGGESTIONS;
             } else if (query.isEmpty()) {
@@ -294,32 +295,15 @@ public final class SearchService extends Service {
                 scope = SearchClient.Scope.CONFIGURATION;
             } else if (!city.isEmpty()) {
                 places = search.search(provider, city, query, profile.key, profile.signingKey,
-                        () -> maySupplement(job, settings, provider, profile, false));
+                        () -> maySupplement(job, settings, provider, profile));
                 scope = SearchClient.Scope.CITY;
             } else if (center != null) {
-                places = search.searchNear(provider, center, query, profile.key, profile.signingKey);
-                scope = SearchClient.Scope.NEARBY;
-                if (places.isEmpty()) {
-                    if (!mayContinueLocalSearch(job, settings, provider, profile)) return;
-                    String currentCity;
-                    try {
-                        currentCity = search.resolveSearchCity(provider, center, profile.key, profile.signingKey);
-                    } catch (IOException unavailable) {
-                        // The configured key may allow POI searches but not reverse geocoding.
-                        currentCity = "";
-                    }
-                    if (!currentCity.isEmpty()) {
-                        if (!mayContinueLocalSearch(job, settings, provider, profile)) return;
-                        places = search.search(provider, currentCity, query, profile.key, profile.signingKey,
-                                () -> maySupplement(job, settings, provider, profile, true));
-                        scope = SearchClient.Scope.CITY_AFTER_EMPTY_NEARBY;
-                    }
-                    if (places.isEmpty()) {
-                        if (!mayContinueLocalSearch(job, settings, provider, profile)) return;
-                        places = search.searchMainland(provider, query, profile.key, profile.signingKey);
-                        scope = SearchClient.Scope.MAINLAND_AFTER_EMPTY_NEARBY;
-                    }
-                }
+                if (!mayContinueLocalSearch(job, settings, provider, profile)) return;
+                String hint = cityAtCenter(search, provider, center, profile, job);
+                if (!mayContinueLocalSearch(job, settings, provider, profile)) return;
+                places = search.searchWithCityBias(provider, hint, query, profile.key, profile.signingKey);
+                if (!mayContinueLocalSearch(job, settings, provider, profile)) return;
+                scope = hint.isEmpty() ? SearchClient.Scope.MAINLAND : SearchClient.Scope.MAINLAND_WITH_CITY_BIAS;
             } else {
                 places = search.searchMainland(provider, query, profile.key, profile.signingKey);
                 scope = SearchClient.Scope.MAINLAND;
@@ -335,7 +319,6 @@ public final class SearchService extends Service {
                 for (Place place : page) {
                     if (job.stopped()) return;
                     Bundle row = placeRow(place);
-                    if (scope == SearchClient.Scope.NEARBY) row.putDouble(SearchWire.DISTANCE, place.distanceMeters);
                     SearchWire.putPlaceId(row, place.provider, wantAliases && !needStore ? "" : place.id,
                             place.name, store);
                     rows.add(row);
@@ -344,8 +327,6 @@ public final class SearchService extends Service {
             if (job.stopped()) return;
             Bundle result = new Bundle();
             String region = city.isEmpty() ? "中国大陆" : city;
-            if (scope == SearchClient.Scope.NEARBY) region = "附近";
-            if (scope == SearchClient.Scope.CITY_AFTER_EMPTY_NEARBY) region = "所在城市";
             result.putString(SearchWire.SOURCE, (provider == Provider.AMAP ? "高德地图" : "百度地图") + " · " + region);
             result.putString(SearchWire.SCOPE, scope.name());
             result.putParcelableArrayList(SearchWire.ROWS, rows);
@@ -522,8 +503,8 @@ public final class SearchService extends Service {
         return row;
     }
 
-    private static String suggestionCity(PlaceSearch search, Provider provider, Coordinates center,
-                                         SearchSettings.Profile profile, Request job) {
+    private static String cityAtCenter(PlaceSearch search, Provider provider, Coordinates center,
+                                       SearchSettings.Profile profile, Request job) {
         int lat = (int) Math.floor(center.latitude * 1000);
         int lon = (int) Math.floor(center.longitude * 1000);
         CityHint cached = lastCity;
@@ -537,7 +518,9 @@ public final class SearchService extends Service {
         } catch (IOException unavailable) {
             city = "";
         }
-        if (!job.stopped()) lastCity = new CityHint(provider, lat, lon, city);
+        if (!job.stopped() && settingsVersion.get() == job.settingsAtSubmit) {
+            lastCity = new CityHint(provider, lat, lon, city);
+        }
         return city;
     }
 
@@ -557,17 +540,18 @@ public final class SearchService extends Service {
     }
 
     private static boolean maySupplement(Request job, SearchSettings settings, Provider provider,
-                                         SearchSettings.Profile original, boolean requiresNearby) throws IOException {
+                                         SearchSettings.Profile original) throws IOException {
         // The native request has a 16 s deadline. When earlier stages ran slowly, deliver
         // the regional matches we already have instead of spending the rest on enrichment.
         return SystemClock.elapsedRealtime() - job.createdAt < 8000
-                && stillConfigured(job, settings, provider, original, requiresNearby);
+                && stillConfigured(job, settings, provider, original, false);
     }
 
     private static boolean stillConfigured(Request job, SearchSettings settings, Provider provider,
                                           SearchSettings.Profile original, boolean requiresNearby) throws IOException {
         if (job.stopped()) return false;
-        if ((!requiresNearby || settings.nearbyEnabled()) && settings.defaultProvider() == provider) {
+        if (settingsVersion.get() == job.settingsAtSubmit && (!requiresNearby || settings.nearbyEnabled())
+                && settings.defaultProvider() == provider) {
             SearchSettings.Profile current = settings.load(provider);
             if (current != null && current.city.equals(original.city) && current.key.equals(original.key)
                     && current.signingKey.equals(original.signingKey)) return !job.stopped();

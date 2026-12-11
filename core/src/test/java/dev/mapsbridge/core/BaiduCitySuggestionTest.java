@@ -21,6 +21,57 @@ public final class BaiduCitySuggestionTest {
         duplicateUsesRegionRow();
         limitAndExactMatch();
         optionalFailureAndCancellation();
+        cityMembership();
+        crossCitySupplement();
+    }
+
+    private static void cityMembership() throws Exception {
+        String guangzhou = """
+                {"uid":"gz","name":"广州白云站","city":"广州市","province":"广东省",
+                 "adcode":440111,"location":{"lat":23.19,"lng":113.24}}
+                """;
+        String beijing = """
+                {"uid":"bj","name":"北京北站","city":"北京市","province":"北京市","area":"海淀区",
+                 "adcode":110108,"location":{"lat":39.94,"lng":116.35}}
+                """;
+        String municipality = """
+                {"uid":"municipality","name":"上海站","province":"上海市",
+                 "adcode":310106,"location":{"lat":31.25,"lng":121.45}}
+                """;
+        String legacy = row("legacy", "旧记录", "");
+        PlaceSearch mixed = new PlaceSearch(url -> ok(guangzhou, beijing, municipality, legacy));
+        for (String city : List.of("北京", "北京市")) {
+            require(ids(mixed.search(Provider.BAIDU, city, "车站", AK, null, () -> false))
+                    .equals(List.of("bj", "legacy")), "Drop known out-of-city rows and keep older results");
+            require(ids(mixed.suggest(Provider.BAIDU, city, null, "车站", AK, null))
+                    .equals(List.of("bj", "legacy")), "Strict suggestions also respect returned cities");
+        }
+        require(ids(mixed.searchWithCityBias(Provider.BAIDU, "北京", "车站", AK, null))
+                .equals(List.of("gz", "bj", "municipality", "legacy")), "City bias keeps cross-city rankings");
+        Coordinates center = Coordinates.wgs84(39.909230, 116.397428);
+        require(ids(mixed.suggest(Provider.BAIDU, "北京", center, "车站", AK, null))
+                .equals(List.of("gz", "bj", "municipality", "legacy")), "Biased suggestions keep cross-city rows");
+        PlaceSearch nonlocal = new PlaceSearch(url -> ok(guangzhou));
+        require(nonlocal.search(Provider.BAIDU, "北京市", "车站", AK, null).isEmpty(),
+                "An all-out-of-city response is a successful empty search");
+        PlaceSearch direct = new PlaceSearch(url -> ok(municipality));
+        require(direct.search(Provider.BAIDU, "上海", "上海站", AK, null).size() == 1,
+                "Direct-administered municipalities may appear only in the province field");
+        PlaceSearch local = new PlaceSearch(url -> ok(beijing));
+        for (String scope : List.of("海淀区", "131")) {
+            require(local.search(Provider.BAIDU, scope, "北京北站", AK, null).size() == 1,
+                    "Baidu accepts district names and provider city codes as scopes");
+        }
+    }
+
+    private static void crossCitySupplement() throws Exception {
+        String hotel = HOTEL.replace("\"adcode\"", "\"city\":\"广州市\",\"adcode\"");
+        String beijingMall = """
+                {"uid":"other-city","name":"北京万象城","city":"北京市","adcode":110101,
+                 "location":{"lat":39.9,"lng":116.4}}
+                """;
+        require(ids(run(ok(hotel), ok(beijingMall))).equals(List.of("hotel")),
+                "Do not promote a supplemental POI from another city");
     }
 
     private static void signedPromotion() throws Exception {

@@ -21,6 +21,7 @@ public final class PlaceSuggestionTest {
 
     public static void main(String[] args) throws IOException {
         for (Provider provider : List.of(Provider.AMAP, Provider.BAIDU)) {
+            explicitCity(provider);
             providerRequestAndRankedRows(provider);
             nationalWithoutLocation(provider);
             unresolvedCityWithAuthorizedLocation(provider);
@@ -38,13 +39,15 @@ public final class PlaceSuggestionTest {
                 require("restapi.amap.com".equals(url.getHost()) && "/v3/assistant/inputtips".equals(url.getPath()),
                         "AMap input tips endpoint");
                 require("poi".equals(params.get("datatype")), "POI type filter");
-                require(CITY.equals(params.get("city")) && "true".equals(params.get("citylimit")), "City scope");
+                require(CITY.equals(params.get("city")) && "false".equals(params.get("citylimit")),
+                        "An authorized location should prefer the handset city and allow cross-city suggestions");
                 require("116.403672,39.910634".equals(params.get("location")), "GCJ longitude,latitude for AMap");
                 require(!params.containsKey("sn"), "Do not send Baidu signature to AMap");
             } else {
                 require("api.map.baidu.com".equals(url.getHost()) && "/place/v3/suggestion".equals(url.getPath()),
                         "Baidu suggestion endpoint");
-                require(CITY.equals(params.get("region")) && "true".equals(params.get("region_limit")), "City scope");
+                require(CITY.equals(params.get("region")) && "false".equals(params.get("region_limit")),
+                        "An authorized location should prefer the handset city and allow cross-city suggestions");
                 require("true".equals(params.get("extensions_adcode")) && "gcj02ll".equals(params.get("ret_coordtype")),
                         "Administrative code and GCJ-02 output requested");
                 require("2".equals(params.get("coord_type")) && "39.910634,116.403672".equals(params.get("location")),
@@ -76,6 +79,20 @@ public final class PlaceSuggestionTest {
                     "POI coordinate order");
             require(place.name.equals("地点 " + place.id) && place.address.equals("示例地址"), "Displayed POI fields");
         }
+    }
+
+    private static void explicitCity(Provider provider) throws IOException {
+        boolean amap = provider == Provider.AMAP;
+        PlaceSearch search = new PlaceSearch(url -> {
+            Map<String, String> params = PlaceSearchTest.params(url);
+            require(CITY.equals(params.get(amap ? "city" : "region"))
+                            && "true".equals(params.get(amap ? "citylimit" : "region_limit")),
+                    "An explicitly configured city should constrain suggestions");
+            require(!params.containsKey("location"), "No handset position when a city is configured");
+            return response(amap, List.of(row(amap, "beijing", "110101", 116.43, 39.90)));
+        });
+        require(search.suggest(provider, CITY, null, QUERY, KEY, null).size() == 1,
+                "A configured city works without a handset position");
     }
 
     private static void checkSignature(URL url) {

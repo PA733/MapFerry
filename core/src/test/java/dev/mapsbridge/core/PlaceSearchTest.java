@@ -19,6 +19,8 @@ public final class PlaceSearchTest {
         checkMainlandSearch();
         NearbySearchTest.main(args);
         checkCityResolution();
+        checkCityBias(Provider.AMAP);
+        checkCityBias(Provider.BAIDU);
         BaiduCitySuggestionTest.main(args);
         PlaceSuggestionTest.main(args);
         RoutePlannerTest.run();
@@ -202,6 +204,8 @@ public final class PlaceSearchTest {
         });
         // The fixture includes a Hong Kong entry and a row without usable coordinates.
         check(amap.searchMainland(Provider.AMAP, query, "public fixture", null).size() == 2);
+        check(amap.searchWithCityBias(Provider.AMAP, null, query, "public fixture", null).size() == 2);
+        check(amap.searchWithCityBias(Provider.AMAP, "", query, "public fixture", null).size() == 2);
         PlaceSearch baidu = new PlaceSearch(url -> {
             Map<String, String> values = params(url);
             check("全国".equals(values.get("region")) && "false".equals(values.get("region_limit")));
@@ -211,12 +215,45 @@ public final class PlaceSearchTest {
             return fixture("baidu-search");
         });
         check(baidu.searchMainland(Provider.BAIDU, query, "public fixture", "dummy%/salt+").size() == 1);
+        check(baidu.searchWithCityBias(Provider.BAIDU, null, query, "public fixture", "dummy%/salt+").size() == 1);
+        check(baidu.searchWithCityBias(Provider.BAIDU, "", query, "public fixture", "dummy%/salt+").size() == 1);
         PlaceSearch cities = new PlaceSearch(url -> "{\"status\":0,\"result_type\":\"city_type\","
                 + "\"results\":[{\"name\":\"上海市\",\"num\":30}]}");
         safeError(() -> cities.searchMainland(Provider.BAIDU, "博物馆", "public fixture", null), "加上城市名");
         PlaceSearch offline = new PlaceSearch(url -> { throw new AssertionError("Unexpected network access"); });
         check(offline.searchMainland(Provider.SAMPLE, "天安门", null, null).size() == 1);
         invalid(() -> offline.searchMainland(Provider.AMAP, " ", "public fixture", null));
+    }
+
+    private static void checkCityBias(Provider provider) throws IOException {
+        boolean amap = provider == Provider.AMAP;
+        for (String query : List.of("广州 白云火车站", "广州白云火车站", "火车站")) {
+            PlaceSearch search = new PlaceSearch(url -> {
+                check((amap ? "/v5/place/text" : "/place/v3/region").equals(url.getPath()));
+                Map<String, String> values = params(url);
+                check("北京市".equals(values.get("region")));
+                check("false".equals(values.get(amap ? "city_limit" : "region_limit")));
+                check(query.equals(values.get(amap ? "keywords" : "query")) && !values.containsKey("location"));
+                if (!amap) {
+                    if ("广州 白云火车站".equals(query)) {
+                        // Fixed vector for the encoded soft-city request, computed independently with hashlib.
+                        check("961c7064ee359a405b481e568cf510f9".equals(values.get("sn")));
+                    }
+                    return """
+                            {"status":0,"results":[
+                              {"uid":"far","name":"广州白云站","adcode":440111,"location":{"lng":113.24,"lat":23.19}},
+                              {"uid":"local","name":"北京站","adcode":110101,"location":{"lng":116.43,"lat":39.90}}]}
+                            """;
+                }
+                return """
+                        {"status":"1","pois":[
+                          {"id":"far","name":"广州白云站","adcode":"440111","location":"113.24,23.19"},
+                          {"id":"local","name":"北京站","adcode":"110101","location":"116.43,39.90"}]}
+                        """;
+            });
+            List<Place> rows = search.searchWithCityBias(provider, "北京市", query, "public fixture", "dummy%/salt+");
+            check(rows.size() == 2 && "far".equals(rows.get(0).id) && "local".equals(rows.get(1).id));
+        }
     }
 
     private static String fixture(String name) throws IOException {

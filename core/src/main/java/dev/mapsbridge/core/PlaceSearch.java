@@ -36,6 +36,9 @@ public final class PlaceSearch {
     // Prefixes of mainland province-level administrative division codes.
     private static final Pattern MAINLAND_ADCODE = Pattern.compile(
             "(?:1[1-5]|2[1-3]|3[1-7]|4[1-6]|5[0-4]|6[1-5])[0-9]{4}");
+    // The settings field asks for a city name. Other accepted region forms, e.g. provider city
+    // codes or compound administrative names, are interpreted by Baidu itself.
+    private static final Pattern SIMPLE_CITY_NAME = Pattern.compile("[\\p{sc=Han}&&[^市省区县旗]]{2,}市?");
 
     interface Transport {
         String get(URL url) throws IOException;
@@ -72,7 +75,7 @@ public final class PlaceSearch {
                               SearchPermission permission) throws IOException {
         if (city == null || city.trim().isEmpty()) throw new IllegalArgumentException("请输入大陆城市名。");
         city = city.trim();
-        List<Place> matches = searchWithScope(provider, city, null, query, key, signingKey);
+        List<Place> matches = searchWithScope(provider, city, true, null, query, key, signingKey);
         if (provider != Provider.BAIDU || "全国".equals(city)) return matches;
         String wanted = normalizedName(query);
         if (wanted.isEmpty()) return matches;
@@ -98,6 +101,7 @@ public final class PlaceSearch {
     /**
      * Ranked, selectable mainland POI suggestions. A null center sends no location. The caller
      * supplies a center only with permission to use it for this provider's type-ahead request.
+     * A city derived from that center biases the ranking; a configured city limits it.
      */
     public List<Place> suggest(Provider provider, String city, Coordinates authorizedCenter,
                                String typedQuery, String key, String signingKey) throws IOException {
@@ -108,13 +112,14 @@ public final class PlaceSearch {
         if ("全国".equals(region)) region = "";
         if (provider == Provider.SAMPLE) return sample(region.isEmpty() ? null : region, query);
         if (key == null || key.trim().isEmpty()) throw new IllegalArgumentException("请输入所选服务的测试密钥。");
+        boolean cityLimit = !region.isEmpty() && authorizedCenter == null;
 
         String url;
         if (provider == Provider.AMAP) {
             url = "https://restapi.amap.com" + AMAP_SUGGESTION
                     + "?output=json&datatype=poi&keywords=" + encode(query) + "&key=" + encode(key.trim());
             if (!region.isEmpty()) {
-                url += "&city=" + encode(region) + "&citylimit=true";
+                url += "&city=" + encode(region) + "&citylimit=" + cityLimit;
                 // AMap only uses the location hint when city is specified.
                 if (authorizedCenter != null) {
                     Coordinates point = authorizedCenter.toGcj02();
@@ -122,7 +127,7 @@ public final class PlaceSearch {
                 }
             }
         } else {
-            String target = BAIDU_SUGGESTION + "?region_limit=" + !region.isEmpty() + "&ret_coordtype=gcj02ll"
+            String target = BAIDU_SUGGESTION + "?region_limit=" + cityLimit + "&ret_coordtype=gcj02ll"
                     + "&extensions_adcode=true&output=json&region=" + encode(region.isEmpty() ? "全国" : region);
             if (authorizedCenter != null) {
                 Coordinates point = authorizedCenter.toGcj02();
@@ -132,7 +137,7 @@ public final class PlaceSearch {
             target += "&query=" + encode(query) + "&ak=" + encode(key.trim());
             url = baiduSignedUrl(target, signingKey);
         }
-        return parse(provider, fetch(url), ResponseKind.SUGGESTION);
+        return parse(provider, fetch(url), ResponseKind.SUGGESTION, cityLimit ? region : null);
     }
 
     private static String normalizedName(String name) {
@@ -163,7 +168,14 @@ public final class PlaceSearch {
     /** Searches across cities, retaining only results with a mainland administrative code. */
     public List<Place> searchMainland(Provider provider, String query, String key, String signingKey)
             throws IOException {
-        return searchWithScope(provider, null, null, query, key, signingKey);
+        return searchWithCityBias(provider, null, query, key, signingKey);
+    }
+
+    /** Rank the complete query across mainland cities, optionally favoring the handset's city. */
+    public List<Place> searchWithCityBias(Provider provider, String cityHint, String query, String key,
+                                          String signingKey) throws IOException {
+        String region = cityHint == null ? "" : cityHint.trim();
+        return searchWithScope(provider, region.isEmpty() ? null : region, false, null, query, key, signingKey);
     }
 
     /** Opens one saved provider POI by its exact ID, without a keyword or device location. */
@@ -217,10 +229,10 @@ public final class PlaceSearch {
     public List<Place> searchNear(Provider provider, Coordinates center, String query, String key, String signingKey)
             throws IOException {
         if (center == null) throw new IllegalArgumentException("无法确定附近搜索的位置。");
-        return searchWithScope(provider, null, center.toGcj02(), query, key, signingKey);
+        return searchWithScope(provider, null, false, center.toGcj02(), query, key, signingKey);
     }
 
-    /** Resolves the city for an authorized nearby search using the same provider and center. */
+    /** Asks the selected provider for the city of an authorized location to use as a ranking hint. */
     public String resolveSearchCity(Provider provider, Coordinates center, String key, String signingKey)
             throws IOException {
         if (provider == Provider.SAMPLE) return "";
@@ -285,29 +297,31 @@ public final class PlaceSearch {
         }
     }
 
-    private List<Place> searchWithScope(Provider provider, String city, Coordinates center, String query,
-                                        String key, String signingKey) throws IOException {
+    private List<Place> searchWithScope(Provider provider, String city, boolean cityLimit, Coordinates center,
+                                        String query, String key, String signingKey) throws IOException {
         if (provider == null) throw new IllegalArgumentException("请选择地点来源。");
         if (query == null || query.trim().isEmpty()) throw new IllegalArgumentException("请输入地点名称。");
         query = query.trim();
         List<Place> matches;
         if (provider == Provider.SAMPLE) {
-            matches = sample(city, query);
+            matches = sample(cityLimit ? city : null, query);
         } else {
             if (key == null || key.trim().isEmpty()) throw new IllegalArgumentException("请输入所选服务的测试密钥。");
             String url = provider == Provider.AMAP
-                    ? amapUrl(city, center, query, key.trim())
-                    : baiduUrl(city, center, query, key.trim(), signingKey);
-            matches = parse(provider, fetch(url), center == null ? ResponseKind.SEARCH : ResponseKind.NEARBY);
+                    ? amapUrl(city, cityLimit, center, query, key.trim())
+                    : baiduUrl(city, cityLimit, center, query, key.trim(), signingKey);
+            matches = parse(provider, fetch(url), center == null ? ResponseKind.SEARCH : ResponseKind.NEARBY,
+                    cityLimit ? city : null);
         }
         return center == null ? matches : closestMatches(center, matches);
     }
 
-    private static String amapUrl(String city, Coordinates center, String query, String key) throws IOException {
+    private static String amapUrl(String city, boolean cityLimit, Coordinates center, String query, String key)
+            throws IOException {
         String url;
         if (center == null) {
             url = "https://restapi.amap.com/v5/place/text?page_size=10&page_num=1";
-            if (city != null) url += "&city_limit=true&region=" + encode(city);
+            if (city != null) url += "&city_limit=" + cityLimit + "&region=" + encode(city);
         } else {
             String location = String.format(Locale.ROOT, "%.6f,%.6f", center.longitude, center.latitude);
             url = "https://restapi.amap.com/v5/place/around?location=" + encode(location)
@@ -316,11 +330,11 @@ public final class PlaceSearch {
         return url + "&keywords=" + encode(query) + "&key=" + encode(key);
     }
 
-    private static String baiduUrl(String city, Coordinates center, String query, String key, String signingKey)
-            throws IOException {
+    private static String baiduUrl(String city, boolean cityLimit, Coordinates center, String query, String key,
+                                   String signingKey) throws IOException {
         String target;
         if (center == null) {
-            target = "/place/v3/region?region_limit=" + (city != null) + "&ret_coordtype=gcj02ll"
+            target = "/place/v3/region?region_limit=" + cityLimit + "&ret_coordtype=gcj02ll"
                     + "&address_result=false&extensions_adcode=true&page_size=10&page_num=0&output=json&region="
                     + encode(city == null ? "全国" : city);
         } else {
@@ -409,7 +423,8 @@ public final class PlaceSearch {
         }
     }
 
-    private static List<Place> parse(Provider provider, String json, ResponseKind kind) throws SearchException {
+    private static List<Place> parse(Provider provider, String json, ResponseKind kind, String restrictedCity)
+            throws SearchException {
         try {
             JSONObject response = new JSONObject(json);
             boolean amap = provider == Provider.AMAP;
@@ -423,6 +438,9 @@ public final class PlaceSearch {
             JSONArray rows = response.getJSONArray(rowsKey);
             List<Place> results = new ArrayList<>();
             Set<String> suggestedIds = suggestion ? new HashSet<>() : null;
+            boolean checkCity = !amap && restrictedCity != null && !"全国".equals(restrictedCity)
+                    && SIMPLE_CITY_NAME.matcher(restrictedCity).matches();
+            boolean filteredByCity = false;
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject row = rows.optJSONObject(i);
                 if (row == null || !MAINLAND_ADCODE.matcher(row.optString("adcode")).matches()) continue;
@@ -431,6 +449,10 @@ public final class PlaceSearch {
                 if (id.isEmpty() || name.isEmpty()) continue;
                 try {
                     Coordinates point = amap ? amapPoint(row) : baiduPoint(row);
+                    if (checkCity && outsideBaiduCity(row, restrictedCity)) {
+                        filteredByCity = true;
+                        continue;
+                    }
                     String address = string(row, "address");
                     if (suggestion) {
                         if (point.latitude == 0 || point.longitude == 0 || !suggestedIds.add(id)) continue;
@@ -442,13 +464,26 @@ public final class PlaceSearch {
                     // A single unusable POI should not hide other results.
                 }
             }
-            if (kind == ResponseKind.SEARCH && rows.length() > 0 && results.isEmpty()) {
+            if (kind == ResponseKind.SEARCH && rows.length() > 0 && results.isEmpty() && !filteredByCity) {
                 throw new SearchException("这些结果中没有可在地图上显示的大陆地点。");
             }
             return results;
         } catch (JSONException malformed) {
             throw new SearchException("无法读取地图服务返回的搜索结果。");
         }
+    }
+
+    private static boolean outsideBaiduCity(JSONObject row, String region) {
+        String city = string(row, "city");
+        String province = string(row, "province");
+        if (city.isEmpty() || city.equals("市辖区")) {
+            if (!province.endsWith("市")) return false;
+            city = province;
+        }
+        // The district may itself be the configured county-level city. In older responses the
+        // field for the district is named "area". Keep matching administrative names/short forms.
+        return !city.startsWith(region) && !region.equals(city + "市") && !province.startsWith(region)
+                && !string(row, "district").startsWith(region) && !string(row, "area").startsWith(region);
     }
 
     private static void checkStatus(JSONObject response, boolean amap) throws JSONException, SearchException {

@@ -28,7 +28,7 @@ import dev.mapsbridge.core.RoutePlan;
 
 /** One connection per active Maps search request. Call on the main thread. */
 public final class SearchClient implements AutoCloseable {
-    public enum Scope { UNKNOWN, CONFIGURATION, CITY, MAINLAND, NEARBY, CITY_AFTER_EMPTY_NEARBY, MAINLAND_AFTER_EMPTY_NEARBY, SUGGESTIONS }
+    public enum Scope { UNKNOWN, CONFIGURATION, CITY, MAINLAND, NEARBY, CITY_AFTER_EMPTY_NEARBY, MAINLAND_AFTER_EMPTY_NEARBY, SUGGESTIONS, MAINLAND_WITH_CITY_BIAS }
 
     public interface Listener {
         void onResults(String query, String providerLabel, List<Result> places);
