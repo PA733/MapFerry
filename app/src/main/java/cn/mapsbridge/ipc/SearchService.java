@@ -106,7 +106,7 @@ public final class SearchService extends Service {
     }
 
     private boolean receive(Message msg) {
-        if (msg.replyTo == null || !isMapsUid(msg.sendingUid)) return true;
+        if (msg.replyTo == null || !isMapsUid(getPackageManager(), msg.sendingUid)) return true;
         Messenger reply = msg.replyTo;
         int request = msg.arg1;
         IBinder client = reply.getBinder();
@@ -139,9 +139,9 @@ public final class SearchService extends Service {
         return true;
     }
 
-    private boolean isMapsUid(int uid) {
+    static boolean isMapsUid(PackageManager packages, int uid) {
         try {
-            return uid == getPackageManager().getPackageUid(SearchWire.MAPS, 0);
+            return uid == packages.getPackageUid(SearchWire.MAPS, 0);
         } catch (PackageManager.NameNotFoundException missing) {
             return false;
         }

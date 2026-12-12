@@ -17,7 +17,7 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         compile_java = ["javac", "--release", "17", "-encoding", "UTF-8", "-d", directory]
         subprocess.run([*compile_java, "-cp", cp, "-sourcepath", src, mocks / "RouteTransportFixture.java",
-                        mocks / "TransitStopPositionsFixture.java",
+                        mocks / "TransitStopPositionsFixture.java", HERE.parent / "tiles/BasemapTripTest.java",
                         mocks / "DriveArrivalGuardFixture.java",
                         mocks / "RerouteOwnerFixture.java", HERE / "RerouteObservation.java",
                         HERE / "NavigationTrialArea.java",
@@ -25,9 +25,9 @@ def main():
         # android.jar supplies signatures only. Give the host JVM runnable Android doubles.
         subprocess.run([*compile_java, "-cp", platform, mocks / "Log.java", mocks / "Looper.java",
                         mocks / "Measure.java", mocks / "MeasureFormat.java",
-                        HERE.parent / "history/transport/Handler.java"], check=True)
+                        HERE.parent / "history/transport/Handler.java", HERE.parent / "tiles/Activity.java"], check=True)
         for fixture in ("RouteRequestFixture", "TransitStopPositionsFixture", "RouteTransportFixture",
-                        "RerouteOwnerFixture", "DriveArrivalGuardFixture"):
+                        "RerouteOwnerFixture", "DriveArrivalGuardFixture", "BasemapTripTest"):
             subprocess.run(["java", "-cp", os.pathsep.join((directory, cp)),
                             "cn.mapsbridge.hook." + fixture], check=True, timeout=30)
 

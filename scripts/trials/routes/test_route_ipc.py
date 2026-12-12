@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the route IPC or Maps 26.49 projection fixture on ART with fixed inputs."""
+"""Run IPC and Maps 26.49 projection fixtures on ART with fixed inputs."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import importlib.util
@@ -104,6 +104,7 @@ def main():
     parser.add_argument("--walking-samples", nargs="+", type=Path, metavar="PUBLIC_JSON",
                         help="replay public Guangzhou AMap, Baidu walking responses; optionally add a reroute pair and a short-walk pair")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--road-tiles", action="store_true", help="exercise both map projections, memory transport and cancellation")
     mode.add_argument("--projection", action="store_true", help="decode three travel modes with Maps 26.49")
     mode.add_argument("--transit-navigation", action="store_true", help="replay a transit trip through Maps Live Trips")
     mode.add_argument("--walking-navigation", action="store_true", help="replay walking guidance on Maps 26.49")
@@ -135,7 +136,11 @@ def main():
         main_class = "cn.mapsbridge.ipc.RouteClientFixture"
         arguments = []
         expected = "OK route-ipc"
-        if args.color_store:
+        if args.road_tiles:
+            fixtures = [HERE.parent / "tiles/TileFixture.java"]
+            main_class = "cn.mapsbridge.ipc.TileFixture"
+            expected = "OK road-tiles"
+        elif args.color_store:
             fixtures = [HERE / "TransitColorStoreFixture.java", HERE / "LineColorAliasFixture.java"]
         elif args.transit_navigation or args.walking_navigation or args.projection or args.navigation_contract or args.navigation_translate or args.navigation_replay or args.navigation_reroute or args.baidu_navigation:
             paths = shell("pm", "path", "com.google.android.apps.maps").splitlines()
@@ -203,6 +208,8 @@ def main():
             if args.color_store:
                 verify_color_store(shell, target, directory)
                 return
+            if args.road_tiles:
+                arguments.append(directory)
             words = ["env", "CLASSPATH=" + target, "app_process", "/system/bin", main_class, *arguments]
             if args.baidu_navigation or args.walking_samples or args.transit_samples:
                 samples = ([baidu_driving_sample(path) for path in args.baidu_navigation] if args.baidu_navigation

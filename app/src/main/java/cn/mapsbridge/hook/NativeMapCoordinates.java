@@ -3,6 +3,7 @@ package cn.mapsbridge.hook;
 import android.app.Activity;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.View;
 
@@ -31,7 +32,9 @@ final class NativeMapCoordinates {
     private final Field registry, controllers, source, latitude, longitude;
     private final Class<?> observer;
     private final Map<Activity, Subscription> subscriptions = new WeakHashMap<>();
-    private record Subscription(Object state, Object listener) {}
+    private record Subscription(Object state, Object listener, WeakReference<Object> controller) {}
+    private record MapType(int task, Object layer, long expires) {}
+    private MapType restore;
     private final Constructor<?> point;
     private final Object satellite, terrain, unknown;
 
@@ -83,7 +86,7 @@ final class NativeMapCoordinates {
                 if (layers != null) {
                     Object state = activeLayers.invoke(source.get(layers));
                     if (state != null) {
-                        observe(owner, state);
+                        observe(owner, state, layers);
                         return;
                     }
                 }
@@ -99,7 +102,7 @@ final class NativeMapCoordinates {
 
     // Subscribe to the existing observable set instead of intercepting each controller
     // change and pause. The layer owner and callbacks run on the main looper.
-    private void observe(Activity owner, Object state) throws ReflectiveOperationException {
+    private void observe(Activity owner, Object state, Object layers) throws ReflectiveOperationException {
         if (owner == null || state == null) return;
         Subscription previous = subscriptions.get(owner);
         if (previous != null && previous.state == state) {
@@ -128,7 +131,52 @@ final class NativeMapCoordinates {
                 });
         read(owner, state);
         subscribe.invoke(state, listener, (Executor) main::post);
-        subscriptions.put(owner, new Subscription(state, listener));
+        Subscription attached = new Subscription(state, listener, new WeakReference<>(layers));
+        subscriptions.put(owner, attached);
+        MapType saved = restore;
+        restore = null;
+        if (saved != null && saved.task == owner.getTaskId()) {
+            main.postDelayed(() -> restoreType(owner, attached, saved), 480);
+        }
+    }
+
+    // Only the verified GeoXP integration calls this immediately before a map
+    // refresh. A fresh MapsActivity can drop the user's satellite selection.
+    void rememberType(Activity owner) {
+        restore = null;
+        Subscription active = subscriptions.get(owner);
+        if (active == null) return;
+        try {
+            Set<?> layers = (Set<?>) current.invoke(active.state);
+            if (layers.contains(unknown)) return;
+            Object layer = layers.contains(satellite) ? satellite : layers.contains(terrain) ? terrain : null;
+            restore = new MapType(owner.getTaskId(), layer, SystemClock.uptimeMillis() + 5000);
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            // Maps can still restore its own view state.
+        }
+    }
+
+    Object layerController(Activity owner) {
+        Subscription active = subscriptions.get(owner);
+        return active == null ? null : active.controller.get();
+    }
+
+    private void restoreType(Activity owner, Subscription active, MapType saved) {
+        if (subscriptions.get(owner) != active || SystemClock.uptimeMillis() > saved.expires) return;
+        try {
+            Object controller = active.controller.get();
+            if (controller == null) return;
+            Set<?> layers = (Set<?>) current.invoke(active.state);
+            if (layers.contains(unknown)) return;
+            Object actual = layers.contains(satellite) ? satellite : layers.contains(terrain) ? terrain : null;
+            if (actual == saved.layer || actual != null && saved.layer != null) return;
+            // ajnt.e applies just this layer to both of the current map's models.
+            // Leave traffic and other independently selected overlays untouched.
+            source.getDeclaringClass().getMethod("e", satellite.getClass(), boolean.class)
+                    .invoke(controller, saved.layer == null ? actual : saved.layer, saved.layer != null);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            Log.w(TAG, "Map type restoration unavailable");
+        }
     }
 
     void pause(Activity owner) {

@@ -31,6 +31,13 @@
                 <action android:name="cn.mapsbridge.action.QUERY_PLACES" />
             </intent-filter>
         </service>
+        <!-- The verified Maps build declares and holds this signature permission.
+             TileService also checks the UID of each Messenger request. -->
+        <service
+            android:name="cn.mapsbridge.ipc.TileService"
+            android:enabled="false"
+            android:permission="com.google.android.apps.maps.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+            android:exported="true" />
         <activity
             android:name="cn.mapsbridge.ui.SearchActivity"
             android:exported="true"

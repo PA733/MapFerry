@@ -1,0 +1,142 @@
+{
+  "module": "0.14.0",
+  "versionCode": 29,
+  "maps": "26.49.00.1032234246",
+  "mapsVersionCode": 1068916962,
+  "device": "Pixel 11 Pro XL, Android 17, API 37, ARM64",
+  "date": "2026-12-12",
+  "scope": "Fixed public scenes on the reference install. Counts are from separate observations. Diagnostic builds supplied public tracks inside the Maps process. No system location setting changed.",
+  "coldObservation": {
+    "nativeNetworkTileFetchHandler": 73,
+    "paintDispatch": 73,
+    "javaLoader": 0,
+    "javaLoaderDelivery": 0,
+    "warmReopen": "No corresponding new Paint send",
+    "guidance": "The Java loader also requested GMM_ROAD_GRAPH, deliberately left with Maps."
+  },
+  "registration": {
+    "allOriginalFeaturesEnabled": true,
+    "basemapOffAfterResults": 6,
+    "basemapOnBeforeResults": 6,
+    "basemapOnAfterResults": 8,
+    "excludes": "Test-only observers and track playback",
+    "new": [
+      "bklc.apply",
+      "NativeNetworkTileFetchHandler.requestTile"
+    ]
+  },
+  "staticFrames": {
+    "AMAP": {
+      "ordinary": "512 source pixels per same-zoom XYZ cell at scale 1",
+      "providerZoomLimit": 17,
+      "sameView": {
+        "calls": 4,
+        "roadReplies": 12,
+        "labelReplies": 12
+      }
+    },
+    "BAIDU": {
+      "signedV2Status": 211,
+      "signedCompatibilityEndpoint": "Returned valid ordinary static maps, no assertion about enforcement by the legacy server",
+      "unsignedV2": "Not exercised with an IP-allowlisted account",
+      "calibration": "Five public markers per frame, Beijing and Guangzhou. Greatest measured single-axis residual from the centre was about 1.08 source pixels.",
+      "providerZoomLimit": 19,
+      "sameView": {
+        "calls": 12,
+        "roadReplies": 12,
+        "labelReplies": 12
+      }
+    },
+    "switch": "Baidu to AMap to Baidu without restarting the Maps process. Disabling restored the Google road map. The map activity was recreated.",
+    "boundaries": "Hong Kong Central used the Google road and traffic map. Additional boundary, offshore and invalid cells tested on the JVM.",
+    "mapTypes": "Default, satellite, terrain and return to default checked in the same public viewport.",
+    "highZoom": "GeoXP requested z19 through z21 roads with z18 static labels. At z19, 21 AMap road replies and 9 label replies. A further 15 z20 roads reused the covering labels. After the fix both sources displayed the requested street view through z21, with visible magnification of the static text.",
+    "finalHotSwitch": {
+      "from": "AMAP",
+      "via": "BAIDU",
+      "back": "AMAP",
+      "processChanged": false,
+      "labelRepliesPerSwitch": 6,
+      "roadRepliesPerSwitch": 15
+    }
+  },
+  "search": {
+    "AMAP": "10 native pin handles with the map switch both on and off. Selecting 广州塔(地铁站) gave that card heading and kept 广州塔 in the search box. Same result with one row selected from the real response in a control build.",
+    "BAIDU": "10 native pin handles, 8 public result titles in view, selected heading and search box checked independently.",
+    "both": "Home suggestion opened the expected card. Visible pins followed pan. Back restored the list and another Back removed it. No claim of counting every on-screen pin by pixel colour."
+  },
+  "journeys": {
+    "preview": "Provider responses after swapping the two public endpoints. Driving, walking and transit tabs displayed native routes. The initial external directions link alone can show a Google plan.",
+    "AMAP": {
+      "driving": "Tianhe sample rerouted repeatedly near the end. A second drive near Canton Tower showed the provider map across turns, inclined follow and reroute, then Arriving at and Restart.",
+      "walking": "Tianhe, step cue changes, moving map, Arriving at, Restart, return to browsing.",
+      "transit": "Metro 3, access walk, ride, alighting and arrival. Live Trips ended. A distant overview used Google."
+    },
+    "BAIDU": {
+      "driving": "Tianhe, turn and orientation changes, same-provider reroute, Arriving at and Restart with a visible map after the handoff fix.",
+      "walking": "Tianhe, walking dots and final turn, Arriving at and Restart with the map, then layer removal.",
+      "transit": "APM, access walk, ride, final walk and automatic service stop. After the default changed to AMap, new transit map requests still used Baidu. A subsequent new viewport used AMap. The last cross-zoom run retained the Baidu image on the arrival sheet. On closing it the same view had 12 AMap base replies, 6 AMap label replies and the temporary guidance layer was removed."
+    }
+  },
+  "limitations": [
+    "Screenshots were sampled during replay. These were not field drives or continuous frame comparisons.",
+    "Early upper-edge gaps, mixed Google and provider cells, occasional static service failures and Google overview maps were observed.",
+    "Ordinary static colours do not follow the Maps night palette. Baked-in text rotates and individual image POIs are not interactive.",
+    "The original online disk cache resumes on a fresh Maps process with the option off. No offline maps were deleted.",
+    "No physical GPS relocation, unknown Maps installation or LSPosed-wide disable was performed in this run."
+  ],
+  "artifacts": {
+    "sdkDebug": {
+      "sha256": "ee03420b5c9b06f243df8298735ca95666aad6777d9f18e59e8e179d1d0ba1c8",
+      "sizeBytes": 726109,
+      "xposedApi": 102,
+      "scope": "com.google.android.apps.maps"
+    },
+    "debug": {
+      "sha256": "61bf5601bc26da3b8debc599ac7484bcc4b19637f15679d8de6a87a1a05ea10e",
+      "sizeBytes": 741418,
+      "xposedApi": 102,
+      "scope": "com.google.android.apps.maps"
+    }
+  },
+  "installation": "The normal sdkDebug APK matched the installed SHA-256. Both providers delivered road images. An ordinary ADB shell start of the tile service was denied by the Maps signature permission.",
+  "verifiedBuild": {
+    "sdkDebugInstalled": true,
+    "entry": "cn.mapsbridge.hook.MapsSearchEntry",
+    "minApiVersion": 102,
+    "targetApiVersion": 102,
+    "staticScope": true,
+    "lint": {
+      "errors": 0,
+      "warnings": 12
+    },
+    "gradle": [
+      "core:check",
+      "app:assembleDebug",
+      "app:lintDebug"
+    ],
+    "finalRoutePreview": true,
+    "art": [
+      "selected pin",
+      "ordinary place details",
+      "history boundaries",
+      "tile IPC and projection",
+      "route projection",
+      "navigation eligibility",
+      "native guidance translation",
+      "native driving replay",
+      "reroute",
+      "walking navigation",
+      "transit navigation"
+    ],
+    "finalState": {
+      "default": "AMAP",
+      "basemap": false,
+      "mapType": "Default",
+      "traffic": true,
+      "originalSuggestionAndNavigationFlagsRetained": true,
+      "coldOffNoTileEvents": true,
+      "temporaryDebugTagsRestored": true
+    }
+  }
+}

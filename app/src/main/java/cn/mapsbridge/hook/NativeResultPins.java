@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.Consumer;
 
 /** Keep WGS84 in search, details and route models. Project only the result layer on the road map. */
 final class NativeResultPins {
@@ -28,6 +29,7 @@ final class NativeResultPins {
     private final Set<Object> waitingLayers = Collections.synchronizedSet(
             Collections.newSetFromMap(new WeakHashMap<>()));
     private NativeMapCoordinates geometry;
+    private Consumer<Activity> modeObserver;
     private NativeSelectedPin selectedPin;
 
     private final Field responseRows, pointProto, model, controller, layerRows, handles, map;
@@ -113,6 +115,18 @@ final class NativeResultPins {
         return geometry != null && geometry.usesRoadCoordinates(owner);
     }
 
+    void onMapMode(Consumer<Activity> observer) {
+        modeObserver = observer;
+    }
+
+    void rememberMapType(Activity owner) {
+        if (geometry != null) geometry.rememberType(owner);
+    }
+
+    Object layerController(Activity owner) {
+        return geometry == null ? null : geometry.layerController(owner);
+    }
+
     private void mapModeChanged(Activity owner) {
         if (geometry == null) return;
         if (selectedPin != null) selectedPin.mapModeChanged(owner);
@@ -147,6 +161,7 @@ final class NativeResultPins {
                 }
             }
         }
+        if (modeObserver != null) modeObserver.accept(owner);
     }
 
     void remember(Object response) {

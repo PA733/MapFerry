@@ -173,7 +173,7 @@ final class NativePlaceResponse {
             bytes(tag, value.getBytes(StandardCharsets.UTF_8));
         }
 
-        private void bytes(int tag, byte[] value) {
+        void bytes(int tag, byte[] value) {
             varint(tag << 3 | 2);
             varint(value.length);
             write(value, 0, value.length);

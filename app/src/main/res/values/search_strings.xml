@@ -20,6 +20,8 @@
     <string name="search_nearby_help">开启后，在大陆用 Google 地图搜索且城市留空时，会将当前位置发送给所选来源。识别出你所在的城市后，高德或百度会在你提交搜索时参考当前位置推荐附近地点，也可返回相关的外地地点。</string>
     <string name="search_provider_suggestions">使用高德或百度的搜索联想</string>
     <string name="search_provider_suggestions_help">在大陆输入地点时，停顿后会将关键词发送给默认地点来源。同时开启「搜索时参考当前位置」且搜索城市留空时，也可向该来源发送当前位置。</string>
+    <string name="provider_basemap">使用默认来源显示大陆地图</string>
+    <string name="provider_basemap_help">开启后请重启 Google 地图。浏览大陆街区时，会将地图范围和缩放级别发送给默认来源，消耗静态图额度，无需定位。导航时沿用本次行程的来源。卫星图和地形图仍由 Google 提供。</string>
     <string name="provider_routes">使用高德或百度规划大陆路线</string>
     <string name="provider_routes_help">在 Google 地图查询驾车、公交或步行路线时，如果起终点都在中国大陆，会将两地坐标发送给已保存的默认来源。</string>
     <string name="driving_navigation">使用默认来源进行大陆驾车导航</string>

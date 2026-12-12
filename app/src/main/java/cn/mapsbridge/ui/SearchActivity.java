@@ -55,6 +55,7 @@ public final class SearchActivity extends Activity {
     private Button submit;
     private Switch preferNearby;
     private Switch providerSuggestions;
+    private Switch providerBasemap;
     private Switch providerRoutes;
     private Switch drivingNavigation;
     private Switch walkingNavigation;
@@ -97,6 +98,7 @@ public final class SearchActivity extends Activity {
         submit = findViewById(R.id.submit_search);
         preferNearby = findViewById(R.id.prefer_nearby);
         providerSuggestions = findViewById(R.id.provider_suggestions);
+        providerBasemap = findViewById(R.id.provider_basemap);
         providerRoutes = findViewById(R.id.provider_routes);
         drivingNavigation = findViewById(R.id.driving_navigation);
         walkingNavigation = findViewById(R.id.walking_navigation);
@@ -170,6 +172,7 @@ public final class SearchActivity extends Activity {
     private void showPreferences() {
         showPreference(preferNearby, SearchSettings.Preference.NEARBY);
         showPreference(providerSuggestions, SearchSettings.Preference.SUGGESTIONS);
+        showPreference(providerBasemap, SearchSettings.Preference.BASEMAP);
         showPreference(providerRoutes, SearchSettings.Preference.ROUTES);
         showPreference(drivingNavigation, SearchSettings.Preference.NAVIGATION);
         showPreference(walkingNavigation, SearchSettings.Preference.WALKING_NAVIGATION);
@@ -180,7 +183,9 @@ public final class SearchActivity extends Activity {
         toggle.setOnCheckedChangeListener(null);
         toggle.setChecked(session.savingPreference == preference
                 ? session.requestedValue : session.settings.isEnabled(preference));
-        boolean available = preference.mode == null || providerRoutes.isChecked() && session.defaultProvider != null;
+        boolean available = preference == SearchSettings.Preference.BASEMAP
+                ? session.defaultProvider != null || toggle.isChecked()
+                : preference.mode == null || providerRoutes.isChecked() && session.defaultProvider != null;
         toggle.setEnabled(available && session.savingPreference == null);
         toggle.setOnCheckedChangeListener((button, enabled) -> session.savePreference(preference, enabled));
     }

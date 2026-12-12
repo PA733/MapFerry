@@ -12,6 +12,7 @@ public final class SourceUpgrade extends BroadcastReceiver {
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())
                 && new SearchSettings(context).defaultProvider() != null) {
             SourceAccess.grantToMaps(context);
+            SourceAccess.publishBasemap(context);
         }
     }
 }

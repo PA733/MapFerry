@@ -21,6 +21,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
@@ -66,6 +67,10 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private NativeSuggestions suggestions;
     private HostHooks suggestionHooks, routeHooks;
     private NativeRouteTransport routes;
+    private NativeBasemap basemap;
+    private BasemapTrip dashboard;
+    private WeakReference<Activity> modeOwner = new WeakReference<>(null);
+    private Runnable checkMapMode;
     private volatile boolean routeAccess;
     private volatile Set<RoutePlan.Mode> navigationAccess = Collections.emptySet();
     private Set<RoutePlan.Mode> requestedNavigation = Collections.emptySet();
@@ -75,6 +80,12 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private final ContentObserver preferenceObserver = new ContentObserver(main) {
         @Override public void onChange(boolean selfChange) {
             ++preferenceGeneration;
+            observeTrip(resumedActivity);
+            // Android can deliver a background observer notification several seconds
+            // after resume already applied the new source. The service invalidates
+            // requests synchronously at write time. Only cancel the foreground
+            // renderer if the subsequent read actually changes its selection.
+            if (resumedActivity == null && basemap != null) basemap.suspend();
             disableRoutes();
             if (resumedActivity != null) refreshPreferences(resumedActivity);
             else disableSuggestions();
@@ -117,6 +128,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private final class MapsLifecycle implements Application.ActivityLifecycleCallbacks {
         @Override public void onActivityPreResumed(Activity activity) {
             if (!MAPS_ACTIVITY.equals(activity.getClass().getName())) return;
+            if (basemap != null) basemap.resume();
             JSONObject profile = verifiedProfile.getAndSet(null);
             if (referencePending || profile != null) {
                 referencePending = false;
@@ -139,6 +151,9 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
 
         @Override public void onActivityPaused(Activity activity) {
             if (resumedActivity == activity) {
+                if (checkMapMode != null) main.removeCallbacks(checkMapMode);
+                checkMapMode = null;
+                observeTrip(activity);
                 resumedActivity = null;
                 if (routes != null) routes.clearPreviews();
             }
@@ -153,7 +168,14 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
         }
 
         @Override public void onActivityStarted(Activity activity) {}
-        @Override public void onActivityStopped(Activity activity) {}
+        @Override public void onActivityStopped(Activity activity) {
+            // Maps also pauses when the map view is recreated. In that case requests
+            // from its replacement have already begun and must share the same source.
+            if (basemap != null && MAPS_ACTIVITY.equals(activity.getClass().getName())
+                    && resumedActivity == null && !activity.isChangingConfigurations()) {
+                basemap.suspend();
+            }
+        }
         @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
         @Override public void onActivityDestroyed(Activity activity) {}
     }
@@ -168,6 +190,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
                 // Every adapter requires the reviewed code APK, including the search transport.
                 verifiedReferenceApk = reference;
                 referencePending = verifiedReferenceApk;
+                if (reference && Build.VERSION.SDK_INT >= 29) prepareBasemap(host);
                 // Warm permissions before the first deep link. No route methods are
                 // resolved or intercepted on an installation with planning disabled.
                 if (verifiedReferenceApk) readRoutePreference(host, preferenceGeneration);
@@ -206,6 +229,44 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
         } catch (PackageManager.NameNotFoundException | RuntimeException | LinkageError unavailable) {
             Log.w(TAG, "Maps build information unavailable");
         }
+    }
+
+    private void prepareBasemap(Context app) {
+        try {
+            // GeoXP initializes its sole factory before the first Activity is resumed.
+            if (!SourceAccess.hasBasemapService(app)) return;
+            basemap = new NativeBasemap(this, app, () -> {
+                Activity owner = resumedActivity;
+                return owner != null && pins != null && pins.usesRoadCoordinates(owner);
+            }, owner -> {
+                if (pins != null) pins.rememberMapType(owner);
+            }, () -> {
+                main.post(this::checkGuidanceMap);
+                // The guider may publish its first progress model after the camera
+                // has already submitted its initial tiles.
+                main.postDelayed(this::checkGuidanceMap, 300);
+            });
+            basemap.install();
+            dashboard = new BasemapTrip(new HostSymbols(app.getClassLoader()), () -> main.post(() -> {
+                Activity activity = resumedActivity;
+                if (activity != null && !activity.isDestroyed() && !activity.isFinishing()) {
+                    readRoutePreference(app, preferenceGeneration);
+                }
+            }));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            Log.w(TAG, "Road map integration unavailable");
+        }
+    }
+
+    private void observeTrip(Activity owner) {
+        if (dashboard != null) dashboard.observe(owner, routes == null ? null : routes::isIssuedNavigation);
+    }
+
+    private void checkGuidanceMap() {
+        Activity activity = resumedActivity;
+        if (activity == null || pins == null || dashboard == null || !basemap.enabled()) return;
+        observeTrip(activity);
+        dashboard.showRaster(activity, pins);
     }
 
     private void installRoutes(Context context, Set<RoutePlan.Mode> requested) {
@@ -336,10 +397,18 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
 
     private void readRoutePreference(Context context, int generation) {
         preferences.execute(() -> {
+            Provider source = basemap == null ? null : SourceAccess.basemapSource(context);
             boolean allowed = SourceAccess.routesEnabled(context);
             Set<RoutePlan.Mode> navigation = allowed ? SourceAccess.navigationModes(context) : Collections.emptySet();
             main.post(() -> {
                 if (preferenceGeneration != generation) return;
+                if (basemap != null) {
+                    observeTrip(resumedActivity);
+                    basemap.configure(source, resumedActivity, dashboard, navigation);
+                    if (dashboard != null && pins != null && resumedActivity != null && basemap.enabled()) {
+                        dashboard.showRaster(resumedActivity, pins);
+                    }
+                }
                 if (!allowed || !requestedNavigation.equals(navigation)) disableRoutes();
                 if (allowed && routes == null) installRoutes(context, navigation);
             });
@@ -356,6 +425,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
             NativeQueryExecution query = NativeQueryExecution.install(hooks, symbols, this);
             hooks.optional("Provider map markers", group ->
                     pins = NativeResultPins.install(group, symbols));
+            if (pins != null && basemap != null) pins.onMapMode(this::mapModeChanged);
             searchSymbols = symbols;
             execution = query;
             hooks.activate();
@@ -364,6 +434,23 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
             hooks.discard();
             Log.w(TAG, "Maps search integration unavailable: " + incompatible.getClass().getSimpleName());
         }
+    }
+
+    private void mapModeChanged(Activity owner) {
+        if (owner != resumedActivity) return;
+        // A freshly attached view reports the default layer before restoring its
+        // actual map type. Treat the first settled value as a baseline, never as
+        // another user change that might recursively recreate the new Activity.
+        if (checkMapMode != null) main.removeCallbacks(checkMapMode);
+        checkMapMode = () -> {
+            checkMapMode = null;
+            if (owner != resumedActivity || owner.isDestroyed() || owner.isFinishing()) return;
+            boolean changedHere = modeOwner.get() == owner;
+            modeOwner = new WeakReference<>(owner);
+            observeTrip(owner);
+            basemap.mapMode(owner, pins.usesRoadCoordinates(owner), changedHere, dashboard);
+        };
+        main.postDelayed(checkMapMode, 750);
     }
 
     private void installDetails(Activity activity, HostSymbols symbols) {

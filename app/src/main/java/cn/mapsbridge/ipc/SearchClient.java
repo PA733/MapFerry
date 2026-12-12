@@ -383,14 +383,7 @@ public final class SearchClient implements AutoCloseable {
             sendPending(false);
         } else if (connection == null) {
             connection = new Connection();
-            // A user-configured source grants Maps this URI. Taking it keeps the module visible
-            // for explicit service binding after reboot, without changing the Maps manifest.
-            try {
-                context.getContentResolver().takePersistableUriPermission(SourceAccess.CURRENT,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } catch (SecurityException noGrantYet) {
-                // Some hosts can bind directly. Otherwise the panel offers the settings entry.
-            }
+            SourceAccess.keepGrant(context);
             Intent target = new Intent("cn.mapsbridge.action.QUERY_PLACES")
                     .setClassName(SearchWire.MODULE, SearchWire.SERVICE);
             try {

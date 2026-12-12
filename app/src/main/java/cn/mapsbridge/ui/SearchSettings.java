@@ -79,6 +79,33 @@ public final class SearchSettings {
         return isEnabled(Preference.SUGGESTIONS);
     }
 
+    public boolean basemapEnabled() {
+        return isEnabled(Preference.BASEMAP);
+    }
+
+    /** A switch is independent of search. A live authorized trip may retain its original source. */
+    public boolean mayLoadTiles(Provider provider, RoutePlan.Mode navigation) {
+        if (provider != Provider.AMAP && provider != Provider.BAIDU) return false;
+        synchronized (LOCK) {
+            try {
+                Properties settings = read();
+                String selected = settings.getProperty("default");
+                if (!Boolean.parseBoolean(settings.getProperty(Preference.BASEMAP.key))
+                        || selected == null || !settings.containsKey(selected) || !settings.containsKey(provider.name())) return false;
+                if (provider.name().equals(selected)) return true;
+                if (navigation == null || !Boolean.parseBoolean(settings.getProperty(Preference.ROUTES.key))) return false;
+                for (Preference preference : Preference.values()) {
+                    if (preference.mode == navigation) {
+                        return Boolean.parseBoolean(settings.getProperty(preference.key));
+                    }
+                }
+            } catch (IOException unreadable) {
+                // No map requests without readable preferences.
+            }
+            return false;
+        }
+    }
+
     public boolean routesEnabled() {
         return isEnabled(Preference.ROUTES);
     }
@@ -112,7 +139,8 @@ public final class SearchSettings {
     }
 
     enum Preference {
-        NEARBY("nearby"), SUGGESTIONS("providerSuggestions"), ROUTES("providerRoutes"),
+        NEARBY("nearby"), SUGGESTIONS("providerSuggestions"), BASEMAP("providerBasemap"),
+        ROUTES("providerRoutes"),
         NAVIGATION("drivingNavigation", RoutePlan.Mode.DRIVING),
         WALKING_NAVIGATION("walkingNavigation", RoutePlan.Mode.WALKING),
         TRANSIT_NAVIGATION("transitNavigation", RoutePlan.Mode.TRANSIT);

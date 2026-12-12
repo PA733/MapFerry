@@ -48,6 +48,18 @@
             android:layout_height="wrap_content"
             android:text="@string/search_provider_suggestions_help" />
         <Switch
+            android:id="@+id/provider_basemap"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:saveEnabled="false"
+            android:text="@string/provider_basemap" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/provider_basemap_help" />
+        <Switch
             android:id="@+id/provider_routes"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
