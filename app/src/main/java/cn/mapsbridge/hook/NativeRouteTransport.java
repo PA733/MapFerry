@@ -10,7 +10,7 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -23,6 +23,7 @@ import java.util.function.Consumer;
 import cn.mapsbridge.ipc.PlaceAliasStore;
 import cn.mapsbridge.ipc.SearchClient;
 import dev.mapsbridge.core.Coordinates;
+import dev.mapsbridge.core.Coordinates.Crs;
 import dev.mapsbridge.core.Provider;
 import dev.mapsbridge.core.RoutePlan;
 
@@ -30,6 +31,7 @@ import dev.mapsbridge.core.RoutePlan;
 final class NativeRouteTransport {
     interface Delegate {
         boolean enabled();
+        default boolean usesRoadCoordinates() { return false; }
         default void showRouteIssues(String message) {}
         default Set<RoutePlan.Mode> navigationModes() { return Collections.emptySet(); }
         default boolean navigationSessionAllowed() { return !navigationModes().isEmpty(); }
@@ -60,6 +62,7 @@ final class NativeRouteTransport {
     }
 
     interface RerouteTicket {
+        String tripId();
         Provider provider();
         RoutePlan.Mode mode();
         Coordinates origin();
@@ -78,8 +81,9 @@ final class NativeRouteTransport {
     private volatile int previewGeneration;
     private final List<Reroutes> reroutes = new CopyOnWriteArrayList<>();
     private final RouteWaypointNames waypointNames;
-    // A settings change invalidates old trips. Keep only opaque IDs of delivered trips.
-    private final LinkedHashSet<String> issuedTrips = new LinkedHashSet<>();
+    // An active trip keeps its coordinate system across layer changes and background reroutes.
+    private final Map<String, Crs> issuedTrips = new LinkedHashMap<>();
+    private final RouteCoordinates coordinates = new RouteCoordinates(); // Main looper only.
     private Runnable enableNavigation;
 
     private final RouteEnvelope envelope;
@@ -189,7 +193,7 @@ final class NativeRouteTransport {
     }
 
     synchronized boolean isIssuedNavigation(String tripId) {
-        if (!issuedTrips.contains(tripId)) return false;
+        if (!issuedTrips.containsKey(tripId)) return false;
         RoutePlan.Mode mode = NativeRouteResponse.navigationTripMode(tripId);
         return mode != null && delegate.navigationModes().contains(mode);
     }
@@ -204,15 +208,16 @@ final class NativeRouteTransport {
 
     void onFirstPlan(Runnable enable) { enableNavigation = enable; }
 
-    private synchronized void rememberIssued(List<String> ids) {
-        issuedTrips.addAll(ids);
-        while (issuedTrips.size() > 128) issuedTrips.remove(issuedTrips.iterator().next());
+    private synchronized void rememberIssued(List<String> ids, Crs crs) {
+        for (String id : ids) issuedTrips.put(id, crs);
+        while (issuedTrips.size() > 128) issuedTrips.remove(issuedTrips.keySet().iterator().next());
     }
 
     void clear() {
         synchronized (this) {
             generation++;
             issuedTrips.clear();
+            coordinates.clear();
         }
         for (Reroutes source : reroutes) source.clear();
         for (Attempt job : pending.toArray(new Attempt[0])) job.restore();
@@ -238,6 +243,7 @@ final class NativeRouteTransport {
         String issuedId;
         final List<String> deliveredIds = new ArrayList<>();
         Set<RoutePlan.Mode> navigationModes = Collections.emptySet();
+        Crs crs = Crs.WGS84;
         RoutePlan replacement;
         boolean closed;
 
@@ -264,8 +270,9 @@ final class NativeRouteTransport {
                 if (ticket == null) trace("route-preview selected=" + request.selectedMode() + " modes=" + request.modes
                         + " currentLocation=" + request.needsCurrentLocation());
                 else trace("route-reroute-request");
+                Coordinates fix = null;
                 if (request.needsCurrentLocation()) {
-                    Coordinates fix = delegate.currentMainlandFix();
+                    fix = delegate.currentMainlandFix();
                     request = request.withCurrentLocation(fix);
                     if (request == null) {
                         trace(fix == null ? "current-location-unavailable" : "current-location-mismatch");
@@ -273,6 +280,13 @@ final class NativeRouteTransport {
                         return;
                     }
                 }
+                if (ticket == null) {
+                    request = coordinates.preview(request);
+                } else {
+                    crs = issuedTrips.getOrDefault(ticket.tripId(), Crs.WGS84);
+                    request = RouteCoordinates.reroute(request, crs);
+                }
+                if (request == null) { restore(); return; }
                 if (ticket == null && enableNavigation != null) {
                     Runnable enable = enableNavigation;
                     enableNavigation = null;
@@ -281,6 +295,14 @@ final class NativeRouteTransport {
                 EnumSet<RoutePlan.Mode> allowed = EnumSet.copyOf(request.modes);
                 allowed.retainAll(delegate.navigationModes());
                 navigationModes = allowed;
+                if (ticket == null) {
+                    // Maps uses the same geometry for route drawing and navigation matching.
+                    // A live guider must follow the coordinates actually supplied by Location.
+                    boolean liveGuide = fix != null && !NativeRouteRequest.fixedWaypoint(request.originWaypoint)
+                            && !navigationModes.isEmpty();
+                    if (liveGuide) crs = fix.crs;
+                    else if (delegate.usesRoadCoordinates()) crs = Crs.GCJ02;
+                }
                 if (!current()) { restore(); return; }
                 pending.add(this);
                 String feature = NativeRouteRequest.waypointFeature(request.destinationWaypoint);
@@ -363,15 +385,15 @@ final class NativeRouteTransport {
                     try {
                         byte[] bytes;
                         if (plans.isEmpty()) {
-                            bytes = NativeRouteResponse.noRoutes(request);
+                            bytes = NativeRouteResponse.noRoutes(request, crs);
                         } else if (ticket == null) {
-                            bytes = NativeRouteResponse.buildPreview(plans, request, navigationModes, deliveredIds::add);
+                            bytes = NativeRouteResponse.buildPreview(plans, request, navigationModes, deliveredIds::add, crs);
                         } else {
                             bytes = NativeRouteResponse.buildReroute(plans, request, (id, plan) -> {
                                 issuedId = id;
                                 deliveredIds.add(id);
                                 replacement = plan;
-                            });
+                            }, crs);
                         }
                         Object response = parse.invoke(null, defaultResponse, bytes);
                         main.post(() -> complete(response, notice));
@@ -396,7 +418,10 @@ final class NativeRouteTransport {
                 if (ticket != null) ticket.issued(issuedId, replacement);
                 if (call.success(response)) {
                     if (epoch == generation && !deliveredIds.isEmpty()) {
-                        rememberIssued(deliveredIds);
+                        rememberIssued(deliveredIds, crs);
+                    }
+                    if (ticket == null && epoch == generation && previewEpoch == previewGeneration) {
+                        coordinates.delivered(request, crs);
                     }
                     trace(ticket == null ? "provider-response-" + request.modes : "route-reroute-response");
                     if (notice != null && epoch == generation && previewEpoch == previewGeneration && delegate.enabled()) {

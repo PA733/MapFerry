@@ -28,7 +28,7 @@ public final class LongWalkFixture {
                     List.of(point(i), point(i + 1))));
         }
         RoutePlan plan = new RoutePlan(Provider.BAIDU, RoutePlan.Mode.WALKING, 1500, 1100, steps);
-        byte[] bytes = NativeRouteTrip.build(plan, starts, ends, 0, new NativeRouteColors(List.of(plan)), null, false).toByteArray();
+        byte[] bytes = NativeRouteTrip.build(plan, starts, ends, 0, new NativeRouteColors(List.of(plan)), null, false, Coordinates.Crs.WGS84).toByteArray();
         Class<?> message = host.loadClass("cnrh"), type = host.loadClass("cjty");
         Object proto = message.getMethod("parseFrom", message, byte[].class)
                 .invoke(null, type.getField("a").get(null), bytes);

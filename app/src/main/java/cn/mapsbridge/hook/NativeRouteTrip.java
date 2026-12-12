@@ -7,6 +7,7 @@ import android.icu.util.MeasureUnit;
 import java.util.Locale;
 
 import cn.mapsbridge.hook.NativePlaceResponse.Wire;
+import dev.mapsbridge.core.Coordinates.Crs;
 import dev.mapsbridge.core.RoutePlan;
 
 /** One origin-to-destination leg in the Maps 26.49 GetDirections preview. */
@@ -22,7 +23,7 @@ final class NativeRouteTrip {
     }
 
     static Wire build(RoutePlan plan, int[] starts, int[] ends, int shapeIndex, NativeRouteColors colors,
-                      Guidance guidance, boolean liveTransit) {
+                      Guidance guidance, boolean liveTransit, Crs crs) {
         Wire summary = summary(plan.mode);
         if (plan.mode == RoutePlan.Mode.TRANSIT) {
             NativeRouteTransit.writeSummary(summary, plan, colors);
@@ -75,7 +76,7 @@ final class NativeRouteTrip {
                     groupSummary.message(4, duration((int) groupSeconds, format));
                 }
                 group.message(1, groupSummary);
-                if (step.mode == RoutePlan.Mode.TRANSIT) NativeRouteTransit.write(group, step, colors.rgb(step), liveTransit);
+                if (step.mode == RoutePlan.Mode.TRANSIT) NativeRouteTransit.write(group, step, colors.rgb(step), liveTransit, crs);
                 leg.message(2, group);
                 first = end;
             }

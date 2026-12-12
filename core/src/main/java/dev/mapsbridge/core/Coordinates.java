@@ -27,6 +27,14 @@ public final class Coordinates {
         return new Coordinates(Crs.WGS84, latitude, longitude);
     }
 
+    /** Convert a known mainland point, preserving its source tag until conversion. */
+    public Coordinates to(Crs target) {
+        return switch (target) {
+            case WGS84 -> toWgs84();
+            case GCJ02 -> toGcj02();
+        };
+    }
+
     /**
      * Estimate the GCJ-02 coordinate of a known mainland location using the public offset model.
      * The caller must establish the geographic region separately. Applying the offset outside its

@@ -91,6 +91,12 @@ public final class RouteRequestFixture {
         return request(context, mode, BEIJING_STATION, TIANANMEN, EMPTY, EMPTY);
     }
 
+    static byte[] sampleWalk(Coordinates start, Coordinates end, boolean current) {
+        byte[] live = current ? concat(integer(5, 0), integer(6, 4)) : EMPTY;
+        return request(2, 2, concat(live, point(start.latitude, start.longitude)),
+                point(end.latitude, end.longitude), EMPTY, EMPTY);
+    }
+
     static byte[] sampleAliasDestination(String feature) {
         return request(2, 0, BEIJING_STATION, concat(TIANANMEN,
                 message(2, feature.getBytes(java.nio.charset.StandardCharsets.UTF_8))), EMPTY, EMPTY);
@@ -227,6 +233,15 @@ public final class RouteRequestFixture {
         check(current.withCurrentLocation(Coordinates.wgs84(39.901434, 116.421122)).destination.latitude == 39.901434);
         Coordinates start = Coordinates.wgs84(39.901434, 116.421122);
         Coordinates clicked = Coordinates.wgs84(39.907316, 116.391247);
+        Coordinates road = start.toGcj02();
+        NativeRouteRequest shifted = NativeRouteRequest.parse(sampleWalk(road, clicked, true));
+        check(shifted.withCurrentLocation(road).origin.distanceMetersTo(start) < .001);
+        check(shifted.withCurrentLocation(start) == null);
+        check(shifted.withCurrentLocation(clicked.toGcj02()) == null);
+        byte[] fixed = concat(myLocation, point(road.latitude, road.longitude));
+        NativeRouteRequest reversed = NativeRouteRequest.parse(request(2, 2, TIANANMEN, fixed, EMPTY, EMPTY));
+        check(reversed.withCurrentLocation(road).destination.distanceMetersTo(start) < .001);
+        check(reversed.withCurrentLocation(road).origin.distanceMetersTo(clicked) < .001);
         byte[] cached = samplePlacePrefetch();
         check(NativeRouteRequest.parse(cached) == null);
         check(matchesPlacePrefetch(cached, start, clicked));

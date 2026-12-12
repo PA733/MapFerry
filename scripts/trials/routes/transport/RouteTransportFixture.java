@@ -243,7 +243,13 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
     }
     private Coordinates cachedFix;
     @Override public Coordinates cachedMainlandFix() { return cachedFix; }
-    @Override public Coordinates currentMainlandFix() { throw new AssertionError("fixed-endpoint query requested GPS"); }
+    private boolean roadMap;
+    private Coordinates liveFix, sentStart, sentEnd;
+    @Override public boolean usesRoadCoordinates() { return roadMap; }
+    @Override public Coordinates currentMainlandFix() {
+        if (liveFix == null) throw new AssertionError("fixed-endpoint query requested GPS");
+        return liveFix;
+    }
     @Override public Runnable plan(List<RoutePlan.Mode> modes, Coordinates start, Coordinates end,
             SearchClient.RouteListener listener) {
         throw new AssertionError("Missing per-mode navigation consent");
@@ -251,6 +257,8 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
 
     @Override public Runnable plan(List<RoutePlan.Mode> modes, Coordinates start, Coordinates end,
             Set<RoutePlan.Mode> withNavigation, SearchClient.RouteListener listener) {
+        sentStart = start;
+        sentEnd = end;
         navigationRequested = Set.copyOf(withNavigation);
         starts++;
         callback = listener;
@@ -261,7 +269,9 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
 
     @Override public Runnable reroute(Provider expected, RoutePlan.Mode mode, Coordinates start, Coordinates end,
             SearchClient.RouteListener listener) {
-        check(start == RouteRequestFixture.REROUTE_FIX && end == RouteRequestFixture.REROUTE_DESTINATION,
+        sentStart = start;
+        sentEnd = end;
+        if (liveFix == null) check(start == RouteRequestFixture.REROUTE_FIX && end == RouteRequestFixture.REROUTE_DESTINATION,
                 "use the current navigation sample and original destination");
         starts++;
         callback = listener;
@@ -283,6 +293,7 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         boolean done;
         RoutePlan issuedPlan;
         String id;
+        public String tripId() { return id; }
         public Provider provider() { return source; }
         public Coordinates origin() { return RouteRequestFixture.REROUTE_FIX; }
         public Coordinates destination() { return RouteRequestFixture.REROUTE_DESTINATION; }
@@ -399,6 +410,81 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
 
     private static void check(boolean value, String what) {
         if (!value) throw new AssertionError(what);
+    }
+
+    private static Coordinates resolvedPoint(Response response, int index) {
+        var directions = new NativeProto.Message(java.nio.ByteBuffer.wrap(response.payload)).message(1).message(1);
+        var point = new NativeProto.Message(directions.all(1).get(index).bytes(2)).message(1).message(1).message(3);
+        return Coordinates.wgs84(point.coordinate(3), point.coordinate(4));
+    }
+
+    private Response walk(Coordinates from, Coordinates to, boolean live) throws Exception {
+        var result = new Call(new Request(RouteRequestFixture.sampleWalk(from, to, live))).send();
+        mainQueue();
+        callback.onRoutes(List.of(guidedPlan(Provider.AMAP, RoutePlan.Mode.WALKING, sentStart, sentEnd)));
+        network.drain();
+        mainQueue();
+        network.drain();
+        return (Response) result.get(1, TimeUnit.SECONDS);
+    }
+
+    private void projections() throws Exception {
+        Coordinates a = RouteRequestFixture.REROUTE_FIX, b = RouteRequestFixture.REROUTE_DESTINATION;
+        roadMap = true;
+        allowedModes = Set.of(RoutePlan.Mode.WALKING);
+        Response response = walk(a, b, false);
+        for (int i = 0; i < 3; i++) {
+            Coordinates start = resolvedPoint(response, 0), end = resolvedPoint(response, 1);
+            check(start.latitude == a.toGcj02().latitude && end.longitude == b.toGcj02().longitude,
+                    "road endpoints must match the provider pins");
+            response = walk(end, start, false);
+            check(sentStart.distanceMetersTo(b) < .001 && sentEnd.distanceMetersTo(a) < .001,
+                    "swap must not accumulate offsets");
+            Coordinates previous = a;
+            a = b;
+            b = previous;
+        }
+        roadMap = false;
+        response = walk(resolvedPoint(response, 0), resolvedPoint(response, 1), false);
+        check(resolvedPoint(response, 0).distanceMetersTo(a) < .001 && resolvedPoint(response, 1).distanceMetersTo(b) < .001,
+                "satellite refresh returns both endpoints to WGS84");
+
+        // Raw packet coordinates can be the already-shifted samples read by Maps.
+        // Use the same untagged numbers as the fixture's real reroute packet.
+        Coordinates fix = RouteRequestFixture.REROUTE_FIX, goal = RouteRequestFixture.REROUTE_DESTINATION;
+        liveFix = Coordinates.gcj02(fix.latitude, fix.longitude);
+        Coordinates geographic = Coordinates.gcj02(goal.latitude, goal.longitude).toWgs84();
+        roadMap = true;
+        response = walk(liveFix, geographic, true);
+        check(sentStart.distanceMetersTo(liveFix.toWgs84()) < .001 && sentEnd.distanceMetersTo(geographic) < .001,
+                "only the live endpoint needs inversion");
+        check(resolvedPoint(response, 0).distanceMetersTo(fix) < .001 && resolvedPoint(response, 1).distanceMetersTo(goal) < .001,
+                "live walk is aligned with the shifted blue dot and the destination pin");
+        var ids = Pattern.compile("mapsbridge-walk-[a-f0-9-]+/AMAP/guidance/[a-f0-9-]+")
+                .matcher(new String(response.payload, StandardCharsets.ISO_8859_1));
+        check(ids.find() && transport.isIssuedNavigation(ids.group()), "projected guided trip issued");
+        Ticket ticket = new Ticket(Provider.AMAP, RoutePlan.Mode.WALKING);
+        ticket.id = ids.group();
+        rerouting = new Request(RouteRequestFixture.sampleReroute(ticket.mode()));
+        transport.enableRerouting(new NativeRouteTransport.Reroutes() {
+            @Override public Consumer<Object> sending(Object network, Object callback, Object payload) {
+                return payload == rerouting ? handle -> {} : null;
+            }
+            @Override public Ticket take(Object payload) { return payload == rerouting ? ticket : null; }
+        });
+        roadMap = enabled = false;
+        transport.clearPreviews();
+        var result = new Call(rerouting).send();
+        mainQueue();
+        check(rerouteMode == RoutePlan.Mode.WALKING && sentStart.distanceMetersTo(liveFix.toWgs84()) < .001
+                && sentEnd.distanceMetersTo(geographic) < .001, "reroute restores both projected endpoints");
+        callback.onRoutes(plans);
+        network.drain();
+        mainQueue();
+        network.drain();
+        response = (Response) result.get(1, TimeUnit.SECONDS);
+        check(resolvedPoint(response, 1).distanceMetersTo(goal) < .001 && transport.isIssuedNavigation(ticket.id),
+                "background replacement keeps the active coordinate system");
     }
 
     private void success(int mode) throws Exception {
@@ -826,6 +912,7 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
 
     public static void main(String[] args) throws Exception {
         new RouteTransportFixture().offline();
+        new RouteTransportFixture().projections();
         new RouteTransportFixture().placePreview();
         for (Provider source : List.of(Provider.AMAP, Provider.BAIDU)) {
             for (RoutePlan.Mode mode : List.of(RoutePlan.Mode.DRIVING, RoutePlan.Mode.WALKING)) {

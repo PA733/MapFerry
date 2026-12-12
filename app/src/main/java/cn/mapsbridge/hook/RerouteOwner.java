@@ -129,6 +129,7 @@ final class RerouteOwner implements NativeRouteTransport.Reroutes {
         }
 
         @Override public RoutePlan.Mode mode() { return NativeRouteResponse.navigationTripMode(id); }
+        @Override public String tripId() { return id; }
         @Override public Provider provider() { return NativeRouteResponse.navigationTripProvider(id); }
         @Override public Coordinates origin() { return origin; }
         @Override public Coordinates destination() { return destination; }

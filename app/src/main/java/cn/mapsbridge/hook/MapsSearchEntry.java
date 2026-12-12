@@ -235,12 +235,17 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
 
                 @Override public Coordinates cachedMainlandFix() {
                     Activity owner = resumedActivity;
-                    return owner == null ? null : region.cachedMainlandCenter(owner);
+                    return owner == null ? null : region.routeFix(owner, true);
                 }
 
                 @Override public Coordinates currentMainlandFix() {
                     Activity owner = resumedActivity;
-                    return owner == null ? null : region.mainlandCenter(owner);
+                    return owner == null ? null : region.routeFix(owner, false);
+                }
+
+                @Override public boolean usesRoadCoordinates() {
+                    Activity owner = resumedActivity;
+                    return owner != null && pins != null && pins.usesRoadCoordinates(owner);
                 }
 
                 @Override public Runnable plan(List<RoutePlan.Mode> modes, Coordinates origin, Coordinates destination,

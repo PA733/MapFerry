@@ -16,7 +16,7 @@ public final class TransitProjectionFixture {
         Object path = paths.get(0);
         ClassLoader host = trip.getClass().getClassLoader();
         verifySummary(host, trip, plan);
-        verifyStopIdentityConsumer(host, trip, plan);
+        verifyStopIdentityConsumer(host, trip, plan, Coordinates.Crs.WGS84);
         Class<?> legType = host.loadClass("yhz");
         Object leg = legType.getConstructor(path.getClass()).newInstance(path);
         Object[] groups = (Object[]) legType.getMethod("i").invoke(leg);
@@ -75,7 +75,7 @@ public final class TransitProjectionFixture {
     }
 
     // Exercise the actual observer that parses both endpoint feature IDs upon selecting a transit route.
-    private static void verifyStopIdentityConsumer(ClassLoader host, Object trip, RoutePlan plan)
+    static void verifyStopIdentityConsumer(ClassLoader host, Object trip, RoutePlan plan, Coordinates.Crs crs)
             throws ReflectiveOperationException {
         Class<?> config = host.loadClass("cgkl");
         var constructor = config.getDeclaredConstructor();
@@ -128,7 +128,7 @@ public final class TransitProjectionFixture {
                 if (i == 0) expected = ride.geometry.get(0);
                 else if (i == stations.size() - 1) expected = ride.geometry.get(ride.geometry.size() - 1);
                 else expected = projected.get(i - 1).location;
-                expected = expected.toWgs84();
+                expected = expected.to(crs);
                 if (Math.abs((Double) field(point, "a") - expected.latitude) > 1e-7
                         || Math.abs((Double) field(point, "b") - expected.longitude) > 1e-7) {
                     throw new AssertionError("Station markers must retain their own positions");

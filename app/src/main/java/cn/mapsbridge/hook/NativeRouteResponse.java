@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 
 import cn.mapsbridge.hook.NativePlaceResponse.Wire;
 import dev.mapsbridge.core.Coordinates;
+import dev.mapsbridge.core.Coordinates.Crs;
 import dev.mapsbridge.core.Provider;
 import dev.mapsbridge.core.RoutePlan;
 
@@ -98,30 +99,40 @@ final class NativeRouteResponse {
                         byte[] destinationWaypoint, Coordinates destination, List<Integer> tabModes, int selectedTab,
                         Set<RoutePlan.Mode> navigationModes, Consumer<String> guidedId) {
         return encode(plans, originWaypoint, origin, destinationWaypoint, destination, tabModes,
-                selectedTab, navigationModes, null, guidedId);
+                selectedTab, navigationModes, null, guidedId, Crs.WGS84);
     }
 
     static byte[] buildPreview(List<RoutePlan> plans, NativeRouteRequest request,
-                               Set<RoutePlan.Mode> navigationModes, Consumer<String> guidedId) {
-        return build(plans, request.originWaypoint, request.origin, request.destinationWaypoint, request.destination,
-                request.tabModes, request.selectedTab, navigationModes, guidedId);
+                               Set<RoutePlan.Mode> navigationModes, Consumer<String> guidedId, Crs crs) {
+        return encode(plans, request.originWaypoint, request.origin, request.destinationWaypoint, request.destination,
+                request.tabModes, request.selectedTab, navigationModes, null, guidedId, crs);
     }
 
     static byte[] buildReroute(List<RoutePlan> alternatives, NativeRouteRequest request, BiConsumer<String, RoutePlan> issued) {
+        return buildReroute(alternatives, request, issued, Crs.WGS84);
+    }
+
+    static byte[] buildReroute(List<RoutePlan> alternatives, NativeRouteRequest request,
+                               BiConsumer<String, RoutePlan> issued, Crs crs) {
         // The user did not select an alternative for this new origin. Deliver the first complete
         // plan for the same mode in provider order so the host receives a single recommended replacement.
         for (RoutePlan plan : alternatives) {
             if (plan.mode == request.selectedMode() && (plan.mode == RoutePlan.Mode.TRANSIT
                     ? NativeRouteTransit.canGuide(plan) : NativeRouteTrip.roadGuidance(plan) != null)) {
                 return encode(Collections.singletonList(plan), request.originWaypoint, request.origin,
-                        request.destinationWaypoint, request.destination, Collections.emptyList(), -1, Collections.singleton(plan.mode), issued, null);
+                        request.destinationWaypoint, request.destination, Collections.emptyList(), -1,
+                        Collections.singleton(plan.mode), issued, null, crs);
             }
         }
         throw new IllegalArgumentException("Missing route guidance");
     }
 
     static byte[] noRoutes(NativeRouteRequest request) {
-        Wire directions = directions(request.originWaypoint, request.origin, request.destinationWaypoint, request.destination);
+        return noRoutes(request, Crs.WGS84);
+    }
+
+    static byte[] noRoutes(NativeRouteRequest request, Crs crs) {
+        Wire directions = directions(request.originWaypoint, request.origin, request.destinationWaypoint, request.destination, crs);
         directions.integer(4, 4); // cjnj.NO_ROUTES_FOUND. There is no recommended trip or trip index group.
         if (request.tabModes.isEmpty()) {
             directions.integer(29, NativeRouteTrip.travelMode(request.selectedMode()));
@@ -132,21 +143,23 @@ final class NativeRouteResponse {
         return response(directions, Collections.emptyList());
     }
 
-    private static Wire directions(byte[] originWaypoint, Coordinates origin, byte[] destinationWaypoint, Coordinates destination) {
+    private static Wire directions(byte[] originWaypoint, Coordinates origin, byte[] destinationWaypoint,
+                                   Coordinates destination, Crs crs) {
         Wire directions = new Wire(); // cqzc
-        directions.message(1, resolvedWaypoint(originWaypoint, origin));
-        directions.message(1, resolvedWaypoint(arrivalWaypoint(destinationWaypoint, destination), destination));
+        directions.message(1, resolvedWaypoint(originWaypoint, origin.to(crs)));
+        Coordinates goal = destination.to(crs);
+        directions.message(1, resolvedWaypoint(arrivalWaypoint(destinationWaypoint, destination, goal), goal));
         return directions;
     }
 
     private static byte[] encode(List<RoutePlan> plans, byte[] originWaypoint, Coordinates origin,
                                  byte[] destinationWaypoint, Coordinates destination, List<Integer> tabModes,
                                  int selectedTab, Set<RoutePlan.Mode> navigationModes, BiConsumer<String, RoutePlan> issued,
-                                 Consumer<String> deliveredId) {
+                                 Consumer<String> deliveredId, Crs crs) {
         if (plans.isEmpty()) {
             throw new IllegalArgumentException("Unexpected number of route alternatives");
         }
-        Wire directions = directions(originWaypoint, origin, destinationWaypoint, destination);
+        Wire directions = directions(originWaypoint, origin, destinationWaypoint, destination, crs);
         directions.integer(3, 0); // recommended trip index
         directions.integer(4, 0); // cjnj.SUCCESS
         EnumMap<RoutePlan.Mode, Integer> counts = new EnumMap<>(RoutePlan.Mode.class);
@@ -158,7 +171,7 @@ final class NativeRouteResponse {
         // Live Trips parses the whole transit tab, even when only one trip is eligible.
         boolean liveTransit = navigationModes.contains(RoutePlan.Mode.TRANSIT)
                 && plans.stream().anyMatch(NativeRouteTransit::canGuide);
-        boolean fixedOrigin = NativeRouteRequest.fixedOrigin(originWaypoint);
+        boolean fixedOrigin = NativeRouteRequest.fixedWaypoint(originWaypoint);
         String queryId = UUID.randomUUID().toString();
         for (int i = 0; i < plans.size(); i++) {
             RoutePlan plan = plans.get(i);
@@ -169,12 +182,12 @@ final class NativeRouteResponse {
             counts.put(plan.mode, count);
             int[] starts = new int[plan.steps.size()];
             int[] ends = new int[starts.length];
-            directions.message(8, shape(plan, starts, ends));
+            directions.message(8, shape(plan, starts, ends, crs));
             boolean authorized = navigationModes.contains(plan.mode);
             NativeRouteTrip.Guidance roadGuidance = authorized ? NativeRouteTrip.roadGuidance(plan) : null;
             boolean transitGuidance = liveTransit && NativeRouteTransit.canGuide(plan);
             boolean guided = roadGuidance != null || transitGuidance;
-            Wire trip = NativeRouteTrip.build(plan, starts, ends, i, colors, roadGuidance, liveTransit);
+            Wire trip = NativeRouteTrip.build(plan, starts, ends, i, colors, roadGuidance, liveTransit, crs);
             // Maps opens the native step map for a complete fixed-origin drive without
             // an upgrade RPC. Actual guidance still requires cues and a granted mode.
             // Keep the ordinary Start/upgrade policy when starting at My location.
@@ -258,12 +271,12 @@ final class NativeRouteResponse {
 
     private static byte[] withWaypointText(byte[] original, int tag, String name) {
         Wire waypoint = new Wire();
-        NativeRouteRequest.copyWithoutWaypointText(original, tag, waypoint);
+        NativeRouteRequest.copyWithoutWaypointField(original, tag, waypoint);
         waypoint.text(tag, name);
         return waypoint.toByteArray();
     }
 
-    private static byte[] arrivalWaypoint(byte[] original, Coordinates destination) {
+    private static byte[] arrivalWaypoint(byte[] original, Coordinates destination, Coordinates goal) {
         String title = NativeRouteRequest.waypointTitle(original);
         String label = NativeRouteRequest.waypointText(original, 1);
         if (title == null || title.equals(label)) return original;
@@ -271,12 +284,13 @@ final class NativeRouteResponse {
         // the primary text read by the arrival sheet. An omitted #1 can also leave
         // a coordinate label on the request-side waypoint when Maps merges the response.
         if (label == null || label.trim().isEmpty()) return withWaypointText(original, 1, title);
-        return coordinateLabelFor(label, destination) ? withWaypointText(original, 1, title) : original;
+        // A refresh can echo the previous map coordinates in the generated label.
+        boolean generated = coordinateLabelFor(label, destination) || goal != destination && coordinateLabelFor(label, goal);
+        return generated ? withWaypointText(original, 1, title) : original;
     }
 
-    static boolean coordinateLabelFor(String label, Coordinates destination) {
+    static boolean coordinateLabelFor(String label, Coordinates point) {
         if (label == null) return false;
-        Coordinates point = destination.toWgs84();
         Matcher dms = DMS_LABEL.matcher(label.trim());
         if (dms.matches()) return sameAngle(dms, 1, point.latitude) && sameAngle(dms, 5, point.longitude);
         Matcher decimal = DECIMAL_LABEL.matcher(label.trim());
@@ -301,17 +315,17 @@ final class NativeRouteResponse {
 
     // Echo the two request cjur messages locally. Their identity and display names must
     // stay associated with the original host waypoints when switching travel modes.
-    private static Wire resolvedWaypoint(byte[] original, Coordinates geographic) {
+    private static Wire resolvedWaypoint(byte[] original, Coordinates position) {
         if (original == null || original.length == 0) throw new IllegalArgumentException("Missing route endpoint");
         Wire waypoint = new Wire();
-        waypoint.write(original, 0, original.length);
+        // Replace the raw coordinate, retaining the original feature, label and source kind.
+        NativeRouteRequest.copyWithoutWaypointField(original, 3, waypoint);
         // A My location request may originally contain just its source kind. The route
         // response resolves it to the same foreground fix used to query the provider.
-        Coordinates wgs = geographic.toWgs84();
         Wire point = new Wire();
-        point.number(3, wgs.latitude);
-        point.number(4, wgs.longitude);
-        waypoint.message(3, point); // protobuf merges message fields with the original cjur
+        point.number(3, position.latitude);
+        point.number(4, position.longitude);
+        waypoint.message(3, point);
         Wire resolved = new Wire(); // cjum
         resolved.message(1, waypoint);
         Wire result = new Wire(); // cjus
@@ -321,7 +335,7 @@ final class NativeRouteResponse {
 
     // bjlt.b decodes cqza as two delta-coded sint32 lists in latitude, longitude
     // order. The origin for both accumulators is zero. yho.f indexes this table.
-    private static Wire shape(RoutePlan plan, int[] starts, int[] ends) {
+    private static Wire shape(RoutePlan plan, int[] starts, int[] ends, Crs crs) {
         Wire shape = new Wire();
         int previousLat = 0, previousLon = 0, count = 0;
         for (int stepIndex = 0; stepIndex < plan.steps.size(); stepIndex++) {
@@ -332,7 +346,7 @@ final class NativeRouteResponse {
                 continue;
             }
             for (int i = 0; i < geometry.size(); i++) {
-                Coordinates point = geometry.get(i).toWgs84();
+                Coordinates point = geometry.get(i).to(crs);
                 int lat = (int) Math.round(point.latitude * 1e7);
                 int lon = (int) Math.round(point.longitude * 1e7);
                 if (count == 0 || lat != previousLat || lon != previousLon) {

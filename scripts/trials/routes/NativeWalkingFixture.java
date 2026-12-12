@@ -39,6 +39,18 @@ final class NativeWalkingFixture {
         Object selected = model(host, context, plan, points[0], points[3], Set.of(RoutePlan.Mode.WALKING), true);
         replay(host, selected, plan, points[3]);
         NativeDrivingReplayFixture.verifyWalkingDetour(host, selected, plan);
+        // A location adapter has already shifted the Maps samples. The IPC origin
+        // must still be WGS84 and the native guider must finish on the road-map goal.
+        Coordinates shifted = points[0].toGcj02(), goal = points[3].toGcj02();
+        NativeRouteRequest live = NativeRouteRequest.parse(RouteRequestFixture.sampleWalk(shifted, points[3], true))
+                .withCurrentLocation(shifted);
+        if (live.origin.distanceMetersTo(points[0]) > .001) throw new AssertionError("Double-shifted origin");
+        byte[] response = NativeRouteResponse.buildPreview(List.of(plan), live, Set.of(RoutePlan.Mode.WALKING),
+                null, Coordinates.Crs.GCJ02);
+        Object routes = RouteResponseArt.parseRoutes(host, response);
+        Object road = RouteResponseArt.describe(host, context, routes, 0, shifted, goal);
+        checkModel(road, plan, true);
+        replay(host, road, plan, goal);
         verifyReplacement(host, context, plan, points[0], points[3]);
         for (int lateral : new int[]{0, 3, 6, 9, 10, 11, 15, 20, 30}) nearEndpoint(host, context, lateral);
         if (haveSamples) verifyResponses(host, context);

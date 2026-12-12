@@ -92,6 +92,7 @@ public final class RouteResponseArt {
             LongWalkFixture.verify(host, context);
             TransitBadgeFixture.verify(host, res);
             verify(host, context, RoutePlan.Mode.values());
+            verifyRoadCoordinates(host, context);
             // Same five requested tabs, but the provider found no public-transit itinerary.
             verify(host, context, RoutePlan.Mode.DRIVING, RoutePlan.Mode.WALKING);
             for (int mode : new int[]{0, 2, 3}) {
@@ -102,6 +103,62 @@ public final class RouteResponseArt {
         } catch (Throwable error) {
             error.printStackTrace(System.err);
             System.exit(1);
+        }
+    }
+
+    // Exercise the same endpoint decoder used by the direction panel, and the actual
+    // route shape and station consumers. Fixed Beijing landmarks only.
+    private static void verifyRoadCoordinates(ClassLoader host, Context context) throws Exception {
+        NativeRouteRequest request = NativeRouteRequest.parse(RouteRequestFixture.mixedRequest(2));
+        Coordinates a = request.origin.toGcj02(), b = request.destination.toGcj02();
+        android.location.Location sample = new android.location.Location("gps");
+        sample.setLatitude(request.origin.latitude);
+        sample.setLongitude(request.origin.longitude);
+        // Reproduce both the stock getters and a projected getter for the same stored sample.
+        equal(request.origin, DeviceRegion.routePoint(sample, request.origin, 5));
+        Coordinates readAsRoad = Coordinates.wgs84(a.latitude, a.longitude);
+        Coordinates tagged = DeviceRegion.routePoint(sample, readAsRoad, 5);
+        if (tagged == null || tagged.distanceMetersTo(a) > .001
+                || DeviceRegion.routePoint(sample, request.destination, 5) != null) {
+            throw new AssertionError("Unexpected location frame");
+        }
+        Coordinates middle = Coordinates.gcj02((a.latitude + b.latitude) / 2, (a.longitude + b.longitude) / 2);
+        for (Provider provider : List.of(Provider.AMAP, Provider.BAIDU)) {
+            List<RoutePlan> plans = new ArrayList<>();
+            for (RoutePlan.Mode mode : request.modes) {
+                List<Coordinates> path = List.of(a, middle, b);
+                RoutePlan.Step step = mode == RoutePlan.Mode.TRANSIT
+                        ? new RoutePlan.Step(mode, "甲站至乙站", path, "示例线", "甲站", "乙站",
+                                3000, 600, RoutePlan.Vehicle.BUS, -1, "乙站", 2, 600,
+                                List.of(new RoutePlan.Stop("中间站", middle)))
+                        : new RoutePlan.Step(mode, "前行", path, 3000, 600);
+                plans.add(new RoutePlan(provider, mode, 3000, 600, List.of(step)));
+            }
+            Object routes = parseRoutes(host, NativeRouteResponse.buildPreview(plans, request,
+                    java.util.Set.of(), null, Coordinates.Crs.GCJ02));
+            for (int i = 0; i < 2; i++) {
+                Object resolved = routes.getClass().getMethod("j", int.class).invoke(routes, i);
+                Object waypoint = host.loadClass("aail").getMethod("aQ", String.class, host.loadClass("cjus"), Context.class)
+                        .invoke(null, null, resolved, context);
+                Object actual = host.loadClass("yjm").getMethod("m").invoke(waypoint);
+                equal((i == 0 ? a : b).latitude, field(actual, "a"));
+                equal((i == 0 ? a : b).longitude, field(actual, "b"));
+            }
+            for (int i = 0; i < plans.size(); i++) {
+                Object trip = routes.getClass().getMethod("x", int.class).invoke(routes, i);
+                Object line = routes.getClass().getMethod("y", trip.getClass()).invoke(routes, trip);
+                equal(3, call(line, "g"));
+                List<Coordinates> path = plans.get(i).steps.get(0).geometry;
+                for (int j = 0; j < path.size(); j++) {
+                    Object point = call(line.getClass().getMethod("n", int.class).invoke(line, j), "v");
+                    Coordinates read = Coordinates.gcj02((double) field(point, "a"), (double) field(point, "b"));
+                    if (read.distanceMetersTo(path.get(j)) > .1) throw new AssertionError("Shifted route shape");
+                }
+                if (plans.get(i).mode == RoutePlan.Mode.TRANSIT) {
+                    TransitProjectionFixture.verifyStopIdentityConsumer(host, call(trip, "A"), plans.get(i),
+                            Coordinates.Crs.GCJ02);
+                }
+            }
         }
     }
 

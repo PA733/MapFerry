@@ -65,7 +65,7 @@ final class NativeRouteTransit {
         }
     }
 
-    static void write(Wire group, RoutePlan.Step step, int rgb, boolean liveTransit) {
+    static void write(Wire group, RoutePlan.Step step, int rgb, boolean liveTransit, Coordinates.Crs crs) {
         List<RoutePlan.Stop> stations = TransitStopPositions.project(step);
         Wire vehicle = new Wire();
         if (liveTransit) {
@@ -84,9 +84,9 @@ final class NativeRouteTransit {
         vehicle.text(4, NativeRouteColors.hex(rgb)); // cjtj.g: line and stop marker colour
         Wire icon = NativeTransitIcons.component(step);
         if (icon != null) vehicle.message(23, icon);
-        vehicle.message(1, stop(step.departureStop, step.geometry.get(0)));
-        vehicle.message(2, stop(step.arrivalStop, step.geometry.get(step.geometry.size() - 1)));
-        for (RoutePlan.Stop via : stations) vehicle.message(8, stop(via.name, via.location));
+        vehicle.message(1, stop(step.departureStop, step.geometry.get(0).to(crs)));
+        vehicle.message(2, stop(step.arrivalStop, step.geometry.get(step.geometry.size() - 1).to(crs)));
+        for (RoutePlan.Stop via : stations) vehicle.message(8, stop(via.name, via.location.to(crs)));
         Wire line = new Wire();
         if (icon != null) line.message(1, icon);
         if (!step.lineName.isEmpty()) line.message(1, lineLabel(step.lineName, rgb));
@@ -121,8 +121,7 @@ final class NativeRouteTransit {
         group.message(6, vehicle);
     }
 
-    private static Wire stop(String name, Coordinates geometryEndpoint) {
-        Coordinates endpoint = geometryEndpoint.toWgs84();
+    private static Wire stop(String name, Coordinates endpoint) {
         Wire point = new Wire();
         point.number(3, endpoint.latitude);
         point.number(4, endpoint.longitude);

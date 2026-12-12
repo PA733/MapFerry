@@ -134,6 +134,7 @@ final class RerouteObservation implements NativeRouteTransport.Reroutes {
         }
 
         @Override public RoutePlan.Mode mode() { return original.mode(); }
+        @Override public String tripId() { return original.tripId(); }
         @Override public Provider provider() { return original.provider(); }
         @Override public Coordinates origin() { return original.origin(); }
         @Override public Coordinates destination() { return original.destination(); }

@@ -221,7 +221,7 @@ final class NativeRouteRequest {
         }
     }
 
-    static boolean fixedOrigin(byte[] waypoint) {
+    static boolean fixedWaypoint(byte[] waypoint) {
         Message point = new Message(ByteBuffer.wrap(waypoint));
         return point.integer(5, -1) != 0 && point.hasAny(3);
     }
@@ -280,7 +280,7 @@ final class NativeRouteRequest {
 
     NativeRouteRequest withoutDestinationTitle() {
         NativePlaceResponse.Wire clean = new NativePlaceResponse.Wire();
-        copyWithoutWaypointText(destinationWaypoint, 4, clean);
+        copyWithoutWaypointField(destinationWaypoint, 4, clean);
         return new NativeRouteRequest(modes, tabModes, selectedTab, origin, destination, originWaypoint,
                 clean.toByteArray(), locationIndex);
     }
@@ -291,12 +291,23 @@ final class NativeRouteRequest {
 
     NativeRouteRequest withCurrentLocation(Coordinates fix) {
         if (!needsCurrentLocation()) return this;
-        if (fix == null || fix.crs != Coordinates.Crs.WGS84 || !RoutePlanner.isMainlandEndpoint(fix)) return null;
+        if (fix == null) return null;
         Coordinates supplied = locationIndex == 0 ? origin : destination;
         // Maps can retain an older endpoint. A materially different live fix changes the route.
+        // The packet carries untagged numbers in the same frame as the live location getters.
+        if (supplied != null && fix.crs == Coordinates.Crs.GCJ02) {
+            supplied = Coordinates.gcj02(supplied.latitude, supplied.longitude);
+        }
         if (supplied != null && supplied.distanceMetersTo(fix) > 100) return null;
-        return new NativeRouteRequest(modes, tabModes, selectedTab, locationIndex == 0 ? fix : origin,
-                locationIndex == 1 ? fix : destination, originWaypoint, destinationWaypoint, -1);
+        return resolved(locationIndex == 0 ? fix : origin, locationIndex == 1 ? fix : destination);
+    }
+
+    /** The service always receives geographic coordinates, even for a projected Maps trip. */
+    NativeRouteRequest resolved(Coordinates start, Coordinates end) {
+        Coordinates from = start.toWgs84(), to = end.toWgs84();
+        if (!RoutePlanner.isMainlandEndpoint(from) || !RoutePlanner.isMainlandEndpoint(to)) return null;
+        return new NativeRouteRequest(modes, tabModes, selectedTab, from, to,
+                originWaypoint, destinationWaypoint, -1);
     }
 
     private static List<RoutePlan.Mode> requestedModes(Message options, long modeNumber,
@@ -358,12 +369,12 @@ final class NativeRouteRequest {
                 && new Message(preferences.get(1).bytes(2)).integer(1, -1) == 1);
     }
 
-    static void copyWithoutWaypointText(byte[] waypoint, int tag, NativePlaceResponse.Wire output) {
+    static void copyWithoutWaypointField(byte[] waypoint, int tag, NativePlaceResponse.Wire output) {
         int from = 0;
-        for (Field title : new Message(ByteBuffer.wrap(waypoint)).all(tag)) {
-            if (title.type != 2) continue;
-            output.write(waypoint, from, title.offset - from);
-            from = title.data.arrayOffset() + title.data.limit();
+        for (Field field : new Message(ByteBuffer.wrap(waypoint)).all(tag)) {
+            if (field.type != 2) continue;
+            output.write(waypoint, from, field.offset - from);
+            from = field.data.arrayOffset() + field.data.limit();
         }
         output.write(waypoint, from, waypoint.length - from);
     }

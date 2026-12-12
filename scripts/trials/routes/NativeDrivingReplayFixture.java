@@ -97,7 +97,10 @@ final class NativeDrivingReplayFixture {
     static ProviderDriveResult verifyProviderPlan(ClassLoader host, Object model, RoutePlan plan,
                                                  Coordinates requestedGoal) throws Exception {
         if (!Boolean.TRUE.equals(field(model, "Q"))) throw new AssertionError("Non-navigable model");
-        List<Coordinates> line = checkedShape(host, model, plan);
+        List<Coordinates> line = checkedShape(host, model, plan, requestedGoal.crs);
+        // The guider takes untagged degrees. Replay its own coordinate frame for every
+        // sample, including interpolated points and the final hold.
+        requestedGoal = Coordinates.wgs84(requestedGoal.latitude, requestedGoal.longitude);
         Coordinates start = line.get(0), end = line.get(line.size() - 1);
         boolean walking = plan.mode == RoutePlan.Mode.WALKING;
         double speedMps = walking ? 1.4 : 8.0;
@@ -163,7 +166,7 @@ final class NativeDrivingReplayFixture {
     }
 
     static void verifyWalkingDetour(ClassLoader host, Object model, RoutePlan plan) throws Exception {
-        List<Coordinates> line = checkedShape(host, model, plan);
+        List<Coordinates> line = checkedShape(host, model, plan, Coordinates.Crs.WGS84);
         Coordinates start = line.get(0), corner = line.get(1);
         Coordinates midpoint = Coordinates.wgs84((start.latitude + corner.latitude) / 2,
                 (start.longitude + corner.longitude) / 2);
@@ -204,7 +207,7 @@ final class NativeDrivingReplayFixture {
         return (float) ((Math.toDegrees(Math.atan2(east, b.latitude - a.latitude)) + 360) % 360);
     }
 
-    private static List<Coordinates> checkedShape(ClassLoader host, Object model, RoutePlan plan) throws Exception {
+    private static List<Coordinates> checkedShape(ClassLoader host, Object model, RoutePlan plan, Coordinates.Crs crs) throws Exception {
         Object shape = field(model, "k");
         Class<?> polyline = host.loadClass("bkbe");
         int size = (Integer) polyline.getMethod("g").invoke(shape);
@@ -213,7 +216,7 @@ final class NativeDrivingReplayFixture {
         long lastLat = Long.MIN_VALUE, lastLon = Long.MIN_VALUE;
         for (RoutePlan.Step step : plan.steps) {
             for (Coordinates providerPoint : step.geometry) {
-                Coordinates p = providerPoint.toWgs84();
+                Coordinates p = providerPoint.to(crs);
                 long lat = Math.round(p.latitude * 1e7), lon = Math.round(p.longitude * 1e7);
                 if (lat == lastLat && lon == lastLon) continue;
                 if (line.size() >= size) throw new AssertionError("Short host polyline");
@@ -222,7 +225,7 @@ final class NativeDrivingReplayFixture {
                         || Math.abs((Double) field(actual, "b") - p.longitude) > 1e-6) {
                     throw new AssertionError("Different host polyline");
                 }
-                line.add(p);
+                line.add(Coordinates.wgs84(p.latitude, p.longitude));
                 lastLat = lat;
                 lastLon = lon;
             }

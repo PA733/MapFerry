@@ -61,22 +61,46 @@ final class DeviceRegion {
         return monitor.status(monitor.latest);
     }
 
-    /** No positioning work is scheduled for a speculative request. */
-    Coordinates cachedMainlandCenter(Activity activity) {
+    /** Keep the host coordinate system for route matching. Prefetch must not start positioning. */
+    Coordinates routeFix(Activity activity, boolean cachedOnly) {
+        Snapshot fix = mainlandFix(activity, cachedOnly);
+        return fix == null ? null : fix.routeCenter;
+    }
+
+    Coordinates mainlandCenter(Activity activity) {
+        Snapshot fix = mainlandFix(activity, false);
+        return fix == null ? null : fix.center;
+    }
+
+    private Snapshot mainlandFix(Activity activity, boolean cachedOnly) {
         Monitor current = monitor;
         if (foreground != activity || current == null) return null;
         Snapshot fix = current.latest;
-        return current.status(fix) == GateStatus.MAINLAND ? fix.center : null;
+        GateStatus status = current.status(fix);
+        if (!cachedOnly && (status == GateStatus.STALE || status == GateStatus.NO_FIX || status == GateStatus.INVALID_FIX))
+            current.recheckOnSubmit();
+        return status == GateStatus.MAINLAND ? fix : null;
     }
 
-    /** The confirmed WGS84 sample for this foreground search, or null to use Google. */
-    Coordinates mainlandCenter(Activity activity) {
-        if (foreground != activity || monitor == null) return null;
-        Snapshot fix = monitor.latest;
-        GateStatus status = monitor.status(fix);
-        if (status == GateStatus.STALE || status == GateStatus.NO_FIX || status == GateStatus.INVALID_FIX)
-            monitor.recheckOnSubmit();
-        return status == GateStatus.MAINLAND ? fix.center : null;
+    // Some Maps environments project Location getters onto the mainland road map.
+    // On the verified device distanceTo still compares the stored coordinates.
+    // Test the very same sample, independently of GPS accuracy and without logging it.
+    static Coordinates routePoint(Location fix, Coordinates read, double accuracy) {
+        try {
+            Location candidate = new Location(fix.getProvider());
+            candidate.setLatitude(read.latitude);
+            candidate.setLongitude(read.longitude);
+            if (fix.distanceTo(candidate) <= 1) return read;
+            Coordinates shifted = Coordinates.gcj02(read.latitude, read.longitude);
+            Coordinates geographic = shifted.toWgs84();
+            candidate.setLatitude(geographic.latitude);
+            candidate.setLongitude(geographic.longitude);
+            if (fix.distanceTo(candidate) <= 1
+                    && MainlandRegion.containsLocation(geographic.latitude, geographic.longitude, accuracy)) return shifted;
+        } catch (RuntimeException | LinkageError unavailable) {
+            // A failed route-only check must not invalidate the sample used by search.
+        }
+        return null;
     }
 
     private static boolean fresh(long time) {
@@ -88,12 +112,17 @@ final class DeviceRegion {
         static final Snapshot EMPTY = new Snapshot(0, Double.POSITIVE_INFINITY, null);
         final long timeNanos;
         final double accuracyMeters;
-        final Coordinates center;
+        final Coordinates center, routeCenter;
 
         Snapshot(long timeNanos, double accuracyMeters, Coordinates center) {
+            this(timeNanos, accuracyMeters, center, center);
+        }
+
+        Snapshot(long timeNanos, double accuracyMeters, Coordinates center, Coordinates routeCenter) {
             this.timeNanos = timeNanos;
             this.accuracyMeters = accuracyMeters;
             this.center = center;
+            this.routeCenter = routeCenter;
         }
 
         // Malformed samples clear older decisions but cannot supersede a valid copy of the same fix.
@@ -103,7 +132,8 @@ final class DeviceRegion {
                 try {
                     Coordinates point = Coordinates.wgs84(fix.getLatitude(), fix.getLongitude());
                     boolean inside = MainlandRegion.containsLocation(point.latitude, point.longitude, accuracy);
-                    return new Snapshot(time, accuracy, inside ? point : null);
+                    if (!inside) return new Snapshot(time, accuracy, null);
+                    return new Snapshot(time, accuracy, point, routePoint(fix, point, accuracy));
                 } catch (RuntimeException | LinkageError unavailable) {
                     // An invalid coordinate or unreadable boundary data leaves Google search available.
                 }
