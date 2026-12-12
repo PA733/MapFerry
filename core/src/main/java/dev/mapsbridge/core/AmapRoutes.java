@@ -380,12 +380,10 @@ final class AmapRoutes {
                     String from = label(line.optJSONObject("departure_stop"), "name");
                     String to = label(line.optJSONObject("arrival_stop"), "name");
                     String ride = from.isEmpty() || to.isEmpty() ? name : (name + " " + from + " → " + to).trim();
-                    int via = RoutePlanner.optionalInteger(line, "via_num");
-                    int stops = via >= 0 && via < Integer.MAX_VALUE ? via + 1 : -1;
                     RoutePlan.Step trip = RoutePlanner.ride(ride, geometry(line), name, from, to,
                             RoutePlanner.optionalMeters(line, "distance"), duration(line),
-                            vehicle(label(line, "type")), RoutePlanner.lineColor(label(line, "uicolor")), stops,
-                            viaStops(line.optJSONArray("via_stops"), via), lineCity, label(line, "id"), "");
+                            vehicle(label(line, "type")), RoutePlanner.lineColor(label(line, "uicolor")), stopCount(line),
+                            viaStops(line.optJSONArray("via_stops")), lineCity, label(line, "id"), "");
                     steps.add(trip);
                 }
             }
@@ -397,7 +395,8 @@ final class AmapRoutes {
                         label(railway.optJSONObject("departure_stop"), "name"),
                         label(railway.optJSONObject("arrival_stop"), "name"),
                         RoutePlanner.optionalMeters(railway, "distance"), RoutePlanner.optionalInteger(railway, "time"),
-                        RoutePlan.Vehicle.TRAIN, -1, -1, Collections.emptyList(), lineCity, label(railway, "id"), ""));
+                        RoutePlan.Vehicle.TRAIN, -1, stopCount(railway), viaStops(railway.optJSONArray("via_stops")),
+                        lineCity, label(railway, "id"), ""));
             }
             JSONObject taxi = part(segment, "taxi");
             if (taxi != null) {
@@ -412,20 +411,27 @@ final class AmapRoutes {
         return inService;
     }
 
-    private static List<RoutePlan.Stop> viaStops(JSONArray rows, int expected) {
-        if (rows == null || rows.length() != expected || expected <= 0 || expected > RoutePlan.MAX_VIA_STOPS) {
-            return Collections.emptyList();
-        }
-        List<RoutePlan.Stop> stops = new ArrayList<>(expected);
-        try {
-            for (int i = 0; i < expected; i++) {
-                JSONObject row = rows.getJSONObject(i);
-                List<Coordinates> point = RoutePlanner.polyline(row.getString("location"));
-                if (point.size() != 1) return Collections.emptyList();
-                stops.add(new RoutePlan.Stop(label(row, "name"), point.get(0)));
+    private static int stopCount(JSONObject line) {
+        int via = RoutePlanner.optionalInteger(line, "via_num");
+        return via >= 0 && via < Integer.MAX_VALUE ? via + 1 : -1;
+    }
+
+    private static List<RoutePlan.Stop> viaStops(JSONArray rows) {
+        if (rows == null || rows.length() > RoutePlan.MAX_VIA_STOPS) return Collections.emptyList();
+        List<RoutePlan.Stop> stops = new ArrayList<>(rows.length());
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            Coordinates point = null;
+            String location = label(row, "location");
+            if (!location.isEmpty()) {
+                try {
+                    List<Coordinates> points = RoutePlanner.polyline(location);
+                    if (points.size() == 1) point = points.get(0);
+                } catch (IllegalArgumentException malformed) {
+                    // Keep this row's name and index. Its neighbours may still be exact.
+                }
             }
-        } catch (JSONException | IllegalArgumentException unknownStation) {
-            return Collections.emptyList();
+            stops.add(new RoutePlan.Stop(label(row, "name"), point));
         }
         return stops;
     }

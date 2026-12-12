@@ -28,8 +28,13 @@ public final class NativeGuidanceDataFixture {
         int distance = 0;
         for (RoutePlan.Step step : steps) distance += step.distanceMeters;
         RoutePlan plan = new RoutePlan(Provider.AMAP, RoutePlan.Mode.DRIVING, distance, 100, steps);
+        Wire current = new Wire();
+        byte[] actual = RouteResponseArt.waypoint(origin);
+        current.write(actual, 0, actual.length);
+        current.integer(5, 0);
+        current.integer(6, 4);
         byte[] preview = NativeRouteResponse.build(Collections.singletonList(plan),
-                RouteResponseArt.waypoint(origin), origin, RouteResponseArt.waypoint(destination), destination,
+                current.toByteArray(), origin, RouteResponseArt.waypoint(destination), destination,
                 Collections.emptyList(), -1);
         // Missing a cue on arrival is an independent negative control.
         for (int populated : new int[]{3, 4}) {
@@ -78,8 +83,10 @@ public final class NativeGuidanceDataFixture {
                 destination, Collections.emptyList(), -1);
         Object normalRoutes = RouteResponseArt.parseRoutes(host, normal);
         Object normalTrip = normalRoutes.getClass().getMethod("x", int.class).invoke(normalRoutes, 0);
-        equal("TURN_BY_TURN_STEPS", ((Enum<?>) normalTrip.getClass().getMethod("w").invoke(normalTrip)).name());
-        byte[] trial = NativeRouteResponse.build(Arrays.asList(plan, confirmed), RouteResponseArt.waypoint(origin),
+        equal("TURN_BY_TURN", ((Enum<?>) normalTrip.getClass().getMethod("w").invoke(normalTrip)).name());
+        equal(false, field(RouteResponseArt.describe(host, context, normalRoutes, 0, origin, destination), "Q"));
+        equal(false, host.loadClass("vtq").getMethod("v", normalTrip.getClass(), int.class).invoke(null, normalTrip, 2));
+        byte[] trial = NativeRouteResponse.build(Arrays.asList(plan, confirmed), current.toByteArray(),
                 origin, RouteResponseArt.waypoint(destination), destination, Collections.emptyList(), -1, true);
         Object routes = RouteResponseArt.parseRoutes(host, trial);
         for (int i = 0; i < 2; i++) {

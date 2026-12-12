@@ -181,13 +181,22 @@ public final class BaiduRoutesTest {
                 && complete.viaStops.get(0).location.crs == Coordinates.Crs.GCJ02
                 && complete.headsign.equals("环球度假区") && complete.lineId.equals("example-line"),
                 "Baidu ordered intermediate stops, provider identity and direction");
-        for (String bad : List.of(withStops.replace("\"stop_num\":2", "\"stop_num\":3"),
-                withStops.replace("\"lat\":39.907", "\"lat\":999"))) {
-            RoutePlan.Step degraded = plan(RoutePlan.Mode.TRANSIT, result(cities("131", "131"),
-                    route("[" + bad + "]")), false).get(0).steps.get(0);
-            check(degraded.viaStops.isEmpty() && degraded.stopCount >= 2,
-                    "Incomplete intermediate stops retain the ride and reported count");
-        }
+        String fewerRows = withStops.replace("\"stop_num\":2", "\"stop_num\":3");
+        RoutePlan.Step shortList = plan(RoutePlan.Mode.TRANSIT, result(cities("131", "131"),
+                route("[" + fewerRows + "]")), false).get(0).steps.get(0);
+        check(shortList.stopCount == 3 && shortList.viaStops.size() == 1
+                && shortList.viaStops.get(0).location.latitude == 39.907, "keep a short ordered list");
+        String sparse = withStops.replace("\"stop_num\":2", "\"stop_num\":6").replace(stop,
+                stop + ",{\"stop_name\":\"东桥\"},null," + stop.replace("39.907", "999")
+                        + ",{\"stop_location\":{\"lng\":116.42,\"lat\":39.905}}");
+        RoutePlan.Step partial = plan(RoutePlan.Mode.TRANSIT, result(cities("131", "131"),
+                route("[" + sparse + "]")), false).get(0).steps.get(0);
+        List<RoutePlan.Stop> via = partial.viaStops;
+        check(partial.stopCount == 6 && via.size() == 5 && via.get(0).location.longitude == 116.408
+                && via.get(4).name.isEmpty() && via.get(4).location.latitude == 39.905
+                && via.get(1).name.equals("东桥") && via.get(2).name.isEmpty() && via.get(3).name.equals("中间站")
+                && via.subList(1, 4).stream().allMatch(item -> item.location == null),
+                "missing coordinates preserve station positions, names and other coordinates");
         String bus = RIDE.replace("1号线(环球度假区方向)", "示例公交(支线)").replace("\"type\":1,", "\"type\":0,")
                 .replace("#BF1A31", "not a color");
         RoutePlan.Step uncolored = plan(RoutePlan.Mode.TRANSIT, result(cities("131","131"), route("[" + bus + "]")), false)

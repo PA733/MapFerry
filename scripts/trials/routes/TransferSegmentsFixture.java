@@ -16,7 +16,6 @@ final class TransferSegmentsFixture {
 
     static void verify(ClassLoader host, Context context) throws ReflectiveOperationException {
         Resources resources = context.getResources();
-        NativeTransitStopCount counts = new NativeTransitStopCount(new HostSymbols(host));
         List<RoutePlan.Step> steps = List.of(
                 walk(0, 180), walk(1, 0),
                 ride(2, "示例地铁", RoutePlan.Vehicle.METRO, "北站", 2, 360,
@@ -50,8 +49,14 @@ final class TransferSegmentsFixture {
             equal(step.arrivalStop, field(field(ride, "e"), "c"));
             equal(step.stopCount, field(ride, "f"));
             List<?> via = (List<?>) field(ride, "k");
-            equal(step.viaStops.size(), via.size());
-            if (!via.isEmpty()) equal(step.viaStops.get(0).name, field(via.get(0), "c"));
+            equal(step.stopCount - 1, via.size());
+            if (step.stopCount == 2) {
+                equal("中间站", field(via.get(0), "c"));
+            } else {
+                for (int slot = 1; slot < 9; slot++) {
+                    equal("第" + slot + "站（地图位置无法获取）", field(via.get(slot - 1), "c"));
+                }
+            }
             Object block = ((List<?>) field(ride, "m")).get(0);
             equal(step.durationSeconds, field(field(block, "f"), "c"));
             List<?> components = (List<?>) field(field(block, "c"), "c");
@@ -60,20 +65,31 @@ final class TransferSegmentsFixture {
             Method stationCount = host.loadClass("aaoj").getMethod("bA", raw.getClass(), int.class,
                     Resources.class, host.loadClass("chdf"));
             CharSequence nativeCount = (CharSequence) stationCount.invoke(null, raw, 0, resources, null);
-            if (!via.isEmpty()) {
-                equal(false, counts.applies(raw, null));
-                if (!nativeCount.toString().contains("2")) throw new AssertionError("Real native intermediate-stop count");
-            } else {
-                equal(true, counts.applies(raw, null));
-                if (!nativeCount.toString().contains("1")) throw new AssertionError("Expected Maps' coordinate clamp");
-                Object localCount = counts.countOverride(raw);
-                equal(false, counts.applies(raw, localCount));
-                Object render = host.loadClass("ajjc").getConstructor(Resources.class).newInstance(resources);
-                Method display = host.loadClass("aaoj").getMethod("bz", raw.getClass(), int.class, Context.class,
-                        boolean.class, render.getClass(), host.loadClass("chdf"));
-                String label = display.invoke(null, raw, 0, context, false, render, localCount).toString();
-                if (!label.contains("9") || !label.contains("10")) {
-                    throw new AssertionError("Missing actual count or duration in boarding details: " + label);
+            if (!nativeCount.toString().contains(Integer.toString(step.stopCount))) {
+                throw new AssertionError("Native boarding count: " + nativeCount);
+            }
+            Object render = host.loadClass("ajjc").getConstructor(Resources.class).newInstance(resources);
+            Method display = host.loadClass("aaoj").getMethod("bz", raw.getClass(), int.class, Context.class,
+                    boolean.class, render.getClass(), host.loadClass("chdf"));
+            // No hook and no fabricated live updates. Maps reads the response directly.
+            String label = display.invoke(null, raw, 0, context, false, render, null).toString();
+            if (!label.contains(nativeCount) || !label.contains(Integer.toString(step.durationSeconds / 60))) {
+                throw new AssertionError("Missing actual count or duration in boarding details: " + label);
+            }
+            if (step.stopCount == 9) {
+                // An explicit end index alone still clamps to one without the intermediate points.
+                NativePlaceResponse.Wire rideWithoutVia = new NativePlaceResponse.Wire();
+                rideWithoutVia.integer(3, 9);
+                NativePlaceResponse.Wire range = new NativePlaceResponse.Wire();
+                range.integer(3, 0);
+                range.integer(4, 9);
+                rideWithoutVia.message(13, range);
+                NativePlaceResponse.Wire groupWithoutVia = new NativePlaceResponse.Wire();
+                groupWithoutVia.message(6, rideWithoutVia);
+                Object extended = message.getMethod("parseFrom", message, byte[].class)
+                        .invoke(null, raw.getClass().getField("a").get(null), groupWithoutVia.toByteArray());
+                if (!stationCount.invoke(null, extended, 0, resources, null).toString().contains("1")) {
+                    throw new AssertionError("Expected Maps' coordinate clamp");
                 }
             }
         }
@@ -84,11 +100,16 @@ final class TransferSegmentsFixture {
             Class<?> groupType = host.loadClass("cjrz");
             Object group = message.getMethod("parseFrom", message, byte[].class)
                     .invoke(null, groupType.getField("a").get(null), encoded.toByteArray());
-            equal(true, counts.applies(group, null));
-            if (counts.countOverride(group) != null) throw new AssertionError("Invented unknown stop count");
-            Object onlyDuration = counts.durationOnly(group, 0, context);
+            Object ride = field(group, "f");
+            equal(0, ((List<?>) field(ride, "k")).size());
+            equal(0, (int) field(ride, "b") & 8); // Do not invent a reported count.
+            Object block = ((List<?>) field(ride, "m")).get(0);
+            List<?> components = (List<?>) field(field(block, "c"), "c");
+            equal("中间站未知，仅计下车站", host.loadClass("yka").getMethod("p", Iterable.class).invoke(null, components));
+            Object onlyDuration = host.loadClass("aaoj").getMethod("bB", ride.getClass(), int.class,
+                    Resources.class, host.loadClass("chdf")).invoke(null, ride, 0, resources, null);
             if (secondsKnown >= 0 ? onlyDuration == null || !onlyDuration.toString().contains("5")
-                    : onlyDuration != null) throw new AssertionError("Unknown count should show only known duration");
+                    : onlyDuration != null) throw new AssertionError("Unknown count lost its duration");
         }
     }
 

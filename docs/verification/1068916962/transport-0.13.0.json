@@ -1,0 +1,222 @@
+{
+  "schema": 1,
+  "device": "Pixel 11 Pro XL",
+  "androidApi": 37,
+  "mapsVersion": "26.49.00.1032234246",
+  "mapsVersionCode": 1068916962,
+  "mapsBaseSha256": "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b",
+  "module": {
+    "versionName": "0.13.0",
+    "versionCode": 25,
+    "build": "sdkDebug",
+    "apkSha256": "36173c58b02cce5b078751a3a12fc8a2da4772705544ab4fc5c79d21a8ef13c2",
+    "installedDigestMatched": true,
+    "lsposedApi": 102,
+    "scope": [
+      "com.google.android.apps.maps"
+    ]
+  },
+  "foreground": {
+    "source": "AMAP",
+    "input": "广州塔",
+    "search": {
+      "homeSuggestion": {
+        "title": "广州塔",
+        "cardHeader": true,
+        "exactTitle": true,
+        "originalQuery": true,
+        "detail": true
+      },
+      "keyboard": {
+        "nativeList": true,
+        "visibleTitles": 8,
+        "responseRows": [
+          10
+        ],
+        "markers": [
+          10,
+          10
+        ],
+        "delivered": 1
+      },
+      "searchList": {
+        "title": "广州塔地下停车场",
+        "cardHeader": true,
+        "exactTitle": true,
+        "originalQuery": true,
+        "detail": true
+      },
+      "pan": {
+        "redGroups": 7,
+        "matchingMovement": 7
+      },
+      "back": {
+        "listGone": true,
+        "cardGone": true,
+        "priorGroupsRemaining": 0
+      }
+    },
+    "recentPublicQuery": {
+      "recognized": 1,
+      "deliveries": 1,
+      "resultList": true,
+      "googleFallback": 0
+    },
+    "publicRoutePreview": {
+      "passed": true,
+      "nativeTabs": {
+        "transit": true,
+        "walking": true,
+        "driving": true
+      },
+      "transportByAction": {
+        "swap": [
+          "provider-request-[DRIVING, TRANSIT, WALKING]",
+          "provider-response-[DRIVING, TRANSIT, WALKING]"
+        ],
+        "transit": [],
+        "walking": [],
+        "driving": []
+      }
+    }
+  },
+  "instrumentedControls": {
+    "observedHooks": {
+      "optionalFeaturesOff": 2,
+      "withSuggestionsAndRoutes": 6,
+      "firstHomeSuggestions": 7,
+      "searchResults": 9,
+      "afterPlanningWithMixedTransit": 16
+    },
+    "plannedAlternatives": {
+      "driving": 3,
+      "transit": 5,
+      "walking": 3
+    },
+    "otherEndpointPreserved": [
+      true,
+      true,
+      true
+    ],
+    "simulated": [
+      "outside or boundary",
+      "no fix",
+      "service failure",
+      "late success after Back",
+      "different package identity",
+      "module detach"
+    ]
+  },
+  "isolatedArt": {
+    "locationFixture": "public landmark",
+    "unmodifiedRoadErrorMetres": 624.7707506234315,
+    "canonicalWgs84Unchanged": true,
+    "layerIdentityPreserved": true,
+    "mixedBatchRejected": true,
+    "selectedPinCases": 9,
+    "detailCallbacks": 2,
+    "duplicateDetailCallbacks": 0,
+    "detailRoutingCases": 20,
+    "routes": {
+      "projection": "OK route-projection",
+      "navigation-contract": "OK native-navigation-contract",
+      "navigation-translate": "OK native-navigation-translation",
+      "navigation-replay": "OK native-guidance-replay",
+      "navigation-reroute": "OK native-reroute",
+      "walking-navigation": "OK native-walking-navigation",
+      "transit-navigation": "OK native-transit-navigation",
+      "color-store": "OK transit-color-store"
+    }
+  },
+  "versionChecks": {
+    "1068916962": {
+      "desktopMatches": 250,
+      "unresolved": [],
+      "scanner": {
+        "unique": 250,
+        "missing": 0,
+        "ambiguous": 0
+      },
+      "staticDirections": {
+        "send": "Lazql;->a(Ljava/lang/Object;)Lcom/google/common/util/concurrent/ListenableFuture;",
+        "previewAndReroute": "Lcaud;->aq(Lxsi;)Lazyb;",
+        "cachedPreview": "Lanix;->l(Z)Z",
+        "previewUpgrade": "Lvtq;->v(Lcrhu;I)Z"
+      },
+      "standardStart": "Lawnt;->c()V",
+      "completion": "Lawnq;->a(Lcrbs;Lio/grpc/Status$Code;Z)V",
+      "art": [
+        "independent native suggestion text, display title, icon and search modes",
+        "native response row, title, address, latitude/longitude and end-of-list",
+        "query, suggestion, pin renderer, map coordinate, pin selection adapters constructed",
+        "decoded place model exposes the expected sheet title and toolbar title",
+        "incompatible row title mapping rejected",
+        "home selection template and current-list pin selection adapter",
+        "START_LOCATION native waypoint factory retained both names and WGS84 points",
+        "END_LOCATION native waypoint factory retained both names and WGS84 points"
+      ]
+    },
+    "1068905304": {
+      "desktopMatches": 250,
+      "unresolved": [],
+      "scanner": {
+        "unique": 236,
+        "missing": 8,
+        "ambiguous": 6
+      },
+      "staticDirections": {
+        "send": "Laznu;->a(Ljava/lang/Object;)Lcom/google/common/util/concurrent/ListenableFuture;",
+        "previewAndReroute": "Lcbda;->aw(Lxqz;)Lazvs;",
+        "cachedPreview": "Langr;->l(Z)Z",
+        "previewUpgrade": "Laand;->dl(Lcrfe;I)Z"
+      },
+      "standardStart": "Lawla;->c()V",
+      "completion": "Lawkx;->a(Lcqzd;Lio/grpc/Status$Code;Z)V",
+      "art": [
+        "independent native suggestion text, display title, icon and search modes",
+        "native response row, title, address, latitude/longitude and end-of-list",
+        "query, suggestion, pin renderer, map coordinate, pin selection adapters constructed",
+        "decoded place model exposes the expected sheet title and toolbar title",
+        "incompatible row title mapping rejected",
+        "START_LOCATION native waypoint factory retained both names and WGS84 points",
+        "END_LOCATION native waypoint factory retained both names and WGS84 points"
+      ]
+    },
+    "1068892692": {
+      "desktopMatches": 248,
+      "unresolved": [
+        "methods awmp#h()",
+        "methods cndb#<init>(double,double,int)"
+      ],
+      "scanner": {
+        "unique": 223,
+        "missing": 18,
+        "ambiguous": 9
+      },
+      "staticDirections": {
+        "send": "Lazli;->a(Ljava/lang/Object;)Lcom/google/common/util/concurrent/ListenableFuture;",
+        "previewAndReroute": "Lcbcn;->av(Lxpp;)Laztb;",
+        "cachedPreview": "Landw;->l(Z)Z",
+        "previewUpgrade": "Laalp;->dl(Lcres;I)Z"
+      }
+    },
+    "1068880506": {
+      "desktopMatches": 248,
+      "unresolved": [
+        "methods awmp#h()",
+        "methods cndb#<init>(double,double,int)"
+      ],
+      "scanner": {
+        "unique": 220,
+        "missing": 21,
+        "ambiguous": 9
+      },
+      "staticDirections": {
+        "send": "Lazhg;->a(Ljava/lang/Object;)Lcom/google/common/util/concurrent/ListenableFuture;",
+        "previewAndReroute": "Lcbbj;->as(Lxmz;)Lazox;",
+        "cachedPreview": "Lamyk;->l(Z)Z",
+        "previewUpgrade": "Laajg;->dp(Lcrcc;I)Z"
+      }
+    }
+  }
+}

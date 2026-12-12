@@ -7,7 +7,10 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /** Test APK only. Stores at most one recently drawn marker for each fixed public POI. */
 final class SelectedPinProbe {
@@ -19,6 +22,7 @@ final class SelectedPinProbe {
     private static final long TTL = 180_000L;
     private static final double METRES = Math.PI * 6_371_010.0 / 180.0;
     private static SelectedPinProbe installed;
+    private static final ThreadLocal<Map<Object, Object>> submitted = new ThreadLocal<>();
     private final Sample[] latest = new Sample[TITLES.length];
     private final ThreadLocal<Selection> current = new ThreadLocal<>();
     private final Method selected, row, position, title, serialize;
@@ -80,6 +84,19 @@ final class SelectedPinProbe {
     static void install(HostHooks hooks, HostSymbols s, NativeMapCoordinates geometry) throws ReflectiveOperationException {
         if (!s.isReferenceBuild()) return;
         SelectedPinProbe probe = new SelectedPinProbe(s, geometry);
+        // Capture actual marker geometry only within a verified module batch.
+        Field feature = s.field(s.type("blrh"), "b");
+        Field instance = s.declaredField(s.type("cnqz"), "instance");
+        instance.setAccessible(true);
+        hooks.add(s.method(s.type("blrh"), "e"), "trial-list-feature", chain -> {
+            Object handle = chain.proceed();
+            Map<Object, Object> batch = submitted.get();
+            if (batch != null && handle != null) {
+                try { batch.put(handle, instance.get(feature.get(chain.getThisObject()))); }
+                catch (ReflectiveOperationException | RuntimeException ignored) {}
+            }
+            return handle;
+        });
         Method activate = s.method(s.type("asnx"), "bE", boolean.class);
         Method overlay = s.method(s.type("asnf"), "b", s.type("ooi"), s.type("bkas"), boolean.class);
         Method setter = s.method(s.type("bkaa"), "o", s.type("bkas"));
@@ -120,21 +137,47 @@ final class SelectedPinProbe {
         return -1;
     }
 
-    static Sample list(Object map, Object place, Object wgs, Object display, boolean road,
-                       Method rowTitle, Object hostRow) {
-        SelectedPinProbe p = installed;
-        if (p == null) return null;
-        try {
-            int id = index(rowTitle.invoke(null, hostRow));
-            if (id < 0) return null;
-            double latitude = p.lat.getDouble(wgs), longitude = p.lon.getDouble(wgs);
-            if (!(latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180)) return null;
-            Object immutable = p.location.get(p.row.invoke(place));
-            return immutable == null ? null : new Sample(id, map, immutable, wgs, latitude, longitude, display, road);
-        } catch (ReflectiveOperationException | RuntimeException ignored) { return null; }
+    static Map<Object, Object> begin() {
+        Map<Object, Object> previous = submitted.get();
+        submitted.set(new IdentityHashMap<>());
+        return previous;
     }
 
-    static void packed(Sample sample, Object feature) {
+    static Map<Object, Object> end(Map<Object, Object> previous) {
+        Map<Object, Object> captured = submitted.get();
+        if (previous == null) submitted.remove(); else submitted.set(previous);
+        return captured;
+    }
+
+    static void shown(Map<Object, Object> captured, Object engine, Field model, List<?> original, List<?> projected,
+                      List<?> handles) throws ReflectiveOperationException {
+        SelectedPinProbe p = installed;
+        if (p == null || captured == null || original.size() != projected.size()) return;
+        boolean road = p.geometry.usesRoadCoordinates(engine);
+        for (int i = 0; i < original.size(); i++) {
+            Object place = model.get(original.get(i));
+            int id = index(p.title.invoke(place));
+            if (id < 0) continue;
+            Object wgs = p.position.invoke(place), display = p.position.invoke(model.get(projected.get(i)));
+            Object immutable = p.location.get(p.row.invoke(place));
+            if (wgs == null || display == null || immutable == null) continue;
+            double latitude = p.lat.getDouble(wgs), longitude = p.lon.getDouble(wgs);
+            if (!(latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180)) continue;
+            for (Object handle : handles) {
+                Object feature = captured.get(handle);
+                if (feature == null) continue;
+                Sample sample = new Sample(id, engine, immutable, wgs, latitude, longitude, display, road);
+                packed(sample, feature);
+                if (!sample.packed || !near(p.lat.getDouble(display), p.lon.getDouble(display), sample.listLat, sample.listLon)) {
+                    continue;
+                }
+                shown(sample);
+                break;
+            }
+        }
+    }
+
+    private static void packed(Sample sample, Object feature) {
         if (sample == null) return;
         try {
             SelectedPinProbe p = installed;
@@ -153,7 +196,7 @@ final class SelectedPinProbe {
         } catch (ReflectiveOperationException | RuntimeException ignored) {}
     }
 
-    static void shown(Sample sample) {
+    private static void shown(Sample sample) {
         if (sample == null || !sample.packed) return;
         SelectedPinProbe p = installed;
         synchronized (p.latest) { p.latest[sample.index] = sample; }

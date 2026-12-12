@@ -24,15 +24,17 @@ public final class RoutePlan {
     }
 
     public static final class Stop {
+        /** Empty if the provider supplied only the position or a blank row. */
         public final String name;
+        /** Provider GCJ-02 position, or null. Estimated points belong only to the Maps response. */
         public final Coordinates location;
 
         public Stop(String name, Coordinates location) {
-            if (name == null || name.trim().isEmpty() || location == null || location.crs != Coordinates.Crs.GCJ02) {
+            if (name == null || location != null && location.crs != Coordinates.Crs.GCJ02) {
                 throw new IllegalArgumentException("无效的途经站点。");
             }
-            this.name = name;
-            this.location = location;
+            this.name = name.trim();
+            this.location = location != null && location.latitude == 0 && location.longitude == 0 ? null : location;
         }
     }
 
@@ -117,6 +119,7 @@ public final class RoutePlan {
         public final String headsign;
         /** Number of stops until alighting, excluding boarding and including alighting. */
         public final int stopCount;
+        /** Ordered intermediate rows, including gaps. The count may also be reported independently. */
         public final List<Stop> viaStops;
 
         public Step(Mode mode, String instruction, List<Coordinates> geometry) {

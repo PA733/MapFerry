@@ -115,7 +115,8 @@ public final class TransitProjectionFixture {
             if (stations.isEmpty()) continue;
             if (!rides.hasNext()) throw new AssertionError("Unexpected ride markers");
             RoutePlan.Step ride = rides.next();
-            if (stations.size() != ride.viaStops.size() + 2) throw new AssertionError("Unexpected stop count");
+            List<RoutePlan.Stop> projected = TransitStopPositions.project(ride);
+            if (stations.size() != projected.size() + 2) throw new AssertionError("Unexpected stop count");
             for (int i = 0; i < stations.size(); i++) {
                 Object feature = field(stations.get(i), "a");
                 if (!featureType.getField("a").get(null).equals(feature)
@@ -126,7 +127,7 @@ public final class TransitProjectionFixture {
                 Coordinates expected;
                 if (i == 0) expected = ride.geometry.get(0);
                 else if (i == stations.size() - 1) expected = ride.geometry.get(ride.geometry.size() - 1);
-                else expected = ride.viaStops.get(i - 1).location;
+                else expected = projected.get(i - 1).location;
                 expected = expected.toWgs84();
                 if (Math.abs((Double) field(point, "a") - expected.latitude) > 1e-7
                         || Math.abs((Double) field(point, "b") - expected.longitude) > 1e-7) {

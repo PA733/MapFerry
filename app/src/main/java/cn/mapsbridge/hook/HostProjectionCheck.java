@@ -22,20 +22,19 @@ final class HostProjectionCheck {
         Class<?> pointType = symbols.type("cefu");
         require(pointType.isInstance(point) && sample.latitude == symbols.field(pointType, "d").getDouble(point)
                 && sample.longitude == symbols.field(pointType, "c").getDouble(point));
+    }
 
-        verifySuggestions(symbols, sample);
+    static void verifySuggestions(HostSymbols symbols) throws ReflectiveOperationException {
+        verifySuggestions(symbols, new SearchClient.Result("fixture", "广州塔", "阅江西路", 23.106, 113.325, Double.NaN));
     }
 
     static void verifySuggestions(HostSymbols symbols, SearchClient.Result sample) throws ReflectiveOperationException {
-        Object mode = symbols.enumValue("aypz", "SEARCH");
-        symbols.enumValue("aypo", "HOMESCREEN_SEARCH");
-        symbols.enumValue("ayps", "ENTER_KEY");
-        symbols.enumValue("ayps", "SEARCH_FOR_QUERY_SUGGESTION");
+        symbols.enumValue("aypz", "SEARCH");
+        symbols.enumValue("aypz", "START_LOCATION");
+        symbols.enumValue("aypz", "END_LOCATION");
         NativeSuggestionsModel suggestions = new NativeSuggestionsModel(symbols);
-        NativeSuggestionsModel.Page page = suggestions.build(mode, sample.name, Collections.singletonList(sample));
-        require(page.places.size() == 1);
-        Object suggestion = page.places.keySet().iterator().next();
-        Object payload = symbols.field(symbols.type("ayqj"), "c").get(suggestion);
+        Object response = suggestions.build(false, Collections.singletonList(sample));
+        Object payload = suggestions.candidates(response).get(0);
         Object descriptor = symbols.field(symbols.type("crbw"), "c").get(payload);
         Class<?> textType = symbols.type("crgd");
         require(sample.name.equals(symbols.field(textType, "d").get(descriptor))

@@ -1,5 +1,7 @@
 // source cfts.java
-public class cfts {
+public class cfts extends cnrh {
+    public byte[] wire = {};
+    @Override public byte[] toByteArray() { return wire; }
     public int b;
     public String d;
     public ckxw f;

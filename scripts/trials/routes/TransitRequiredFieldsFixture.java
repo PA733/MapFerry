@@ -54,8 +54,10 @@ final class TransitRequiredFieldsFixture {
     static void verify(ClassLoader host, Context context, Coordinates from, Coordinates to, byte[] offered) throws Exception {
         // aatc.directions.trips[].summary.time and ...legs[].groups[].vehicle
         int[][] paths = {{1,1,2,1,6,5}, {1,1,2,1,6,6}, {1,1,2,2,2,6,7},
-                {1,1,2,2,2,6,15}, {1,1,2,2,2,6,17}, {1,1,2,2,2,6,18}};
-        String[] names = {"estimatedDeparture", "estimatedArrival", "vehicleType", "emptyToken", "noRealtime", "rideDuration"};
+                {1,1,2,2,2,6,15}, {1,1,2,2,2,6,17}, {1,1,2,2,2,6,18},
+                {1,1,2,2,2,6,8,5}, {1,1,2,2,2,6,8,1}, {1,1,2,2,2,6,8,7}, {1,1,2,2,2,6,13}};
+        String[] names = {"estimatedDeparture", "estimatedArrival", "vehicleType", "emptyToken", "noRealtime", "rideDuration",
+                "intermediatePoint", "intermediateName", "intermediateId", "rideBlock"};
         Class<?> type = host.loadClass("com.google.android.apps.gmm.directions.livetrips.jni.LiveTripsGuiderJni");
         for (int i = 0; i < paths.length; i++) {
             byte[] stripped = drop(ByteBuffer.wrap(offered), paths[i], 0).toByteArray();
@@ -67,7 +69,10 @@ final class TransitRequiredFieldsFixture {
             try {
                 boolean ok = (boolean) type.getMethod("nativeStartGuiding", long.class, byte[].class, byte[].class,
                         int.class, int.class, byte[].class).invoke(engine, ptr, trips, new byte[0], 0, 3, new byte[0]);
-                if (ok != names[i].equals("noRealtime")) throw new AssertionError("Unexpected nativeStartGuiding result without " + names[i]);
+                // Live Trips requires a real point for every station. A blank
+                // stop to satisfy the UI counter also breaks a mixed group.
+                boolean optional = names[i].equals("noRealtime") || names[i].equals("intermediateName");
+                if (ok != optional) throw new AssertionError("Unexpected nativeStartGuiding result without " + names[i]);
                 System.out.println("without=" + names[i] + " start=" + ok);
             } finally {
                 type.getMethod("nativeStopGuiding", long.class).invoke(engine, ptr);

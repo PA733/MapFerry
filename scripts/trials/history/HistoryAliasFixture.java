@@ -81,7 +81,7 @@ public final class HistoryAliasFixture {
         long expectedLow = -2L; // The two first-open workers consumed exactly one low.
         for (Provider source : SOURCES) {
             Bundle row = new Bundle();
-            SearchWire.putPlaceId(row, source, SHARED_ID, displayName(source), store);
+            SearchWire.putPlaceId(row, source, SHARED_ID, displayName(source), store::getOrCreate);
             PlaceAliasStore.Alias alias = SearchWire.readAlias(transport(row));
             require(alias != null && SHARED_ID.equals(row.getString(SearchWire.ID)), "missing wire identity");
             require(AliasAllocatorFixture.tagged(alias.high) && alias.low == expectedLow,
@@ -99,7 +99,7 @@ public final class HistoryAliasFixture {
         }
         Bundle legacy = new Bundle(), oversize = new Bundle();
         SearchWire.putPlaceId(legacy, Provider.AMAP, SHARED_ID, null, null);
-        SearchWire.putPlaceId(oversize, Provider.AMAP, new String(new char[201]).replace('\0', 'x'), "固定地点", store);
+        SearchWire.putPlaceId(oversize, Provider.AMAP, new String(new char[201]).replace('\0', 'x'), "固定地点", store::getOrCreate);
         require(SHARED_ID.equals(legacy.getString(SearchWire.ID)) && SearchWire.readAlias(transport(legacy)) == null,
                 "legacy result unexpectedly has alias");
         require("".equals(oversize.getString(SearchWire.ID)) && SearchWire.readAlias(transport(oversize)) == null,

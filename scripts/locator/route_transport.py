@@ -16,6 +16,17 @@ OBJECT = "Ljava/lang/Object;"
 VIEW = "Landroid/view/View;"
 
 
+def literal_calls(method, target):
+    """Only direct constant arguments count as evidence for the selected action."""
+    rows = list(insns(method))
+    for i, row in enumerate(rows):
+        if row[2] == "call" and row[3] == target:
+            prev = rows[i - 1] if i else None
+            if not prev or prev[2] != "const" or prev[4][0] != row[4][-1]:
+                raise ValueError("unverified caller of " + descriptor(target))
+            yield prev[3]
+
+
 def place_card_bindings(index):
     click = unique(index.anchor("string", "PlacesheetDirectionsButtonClicked"), "place directions button")
     rows = list(insns(click))
@@ -34,7 +45,12 @@ def place_card_bindings(index):
         if (any(ref[2:] == ((), "J") for ref in signatures)
                 and any(ref[2:] == ((ref[0],), "F") for ref in signatures)):
             candidates.append(target)
-    return {"click": descriptor(sig(click)), "prefetchUsable": descriptor(unique(candidates, "place prefetch check"))}
+    valid = unique(candidates, "place prefetch check")
+    calls = [(method, value) for method in index.anchor("call", valid) for value in literal_calls(method, valid)]
+    if [m for m, v in calls if v != 0] != [click]:
+        raise ValueError("place prefetch predicate no longer distinguishes the explicit click")
+    return {"click": descriptor(sig(click)), "prefetchUsable": descriptor(valid),
+            "nonClickChecks": sum(v == 0 for _, v in calls)}
 
 
 def controller_calls(listener, button):
@@ -90,8 +106,117 @@ def drive_preview_bindings(index, apk):
     dispatch = unique((ref for ref in refs(index.methods[handler], "call") if ref[2] == action[2][:2]
                        and ref[3] == "V" and ref in index.methods
                        and sig(opener) in refs(index.methods[ref], "call")), "step map dispatch")
+    shared = refs(index.methods[handler], "call") & refs(index.methods[dispatch], "call")
+    gate = unique((ref for ref in shared if ref[2:] == ((action[2][1], "I"), "Z")),
+                  "step preview upgrade predicate")
+    for path in (handler, dispatch):
+        if list(literal_calls(index.methods[path], gate)) != [2]:
+            raise ValueError("step preview no longer uses the same upgrade action")
     return {"previewClick": descriptor(action), "selectedTripPreview": descriptor(handler),
+            "upgradePredicate": descriptor(gate), "previewAction": 2,
             "mapDispatch": descriptor(dispatch), "openStepMap": descriptor(sig(opener)), "stepMapScreen": screen}
+
+
+def online_dispatch(index, request, callback):
+    """Get the common RPC wrapper directly from the preview, independent of the continuation."""
+    fetch = unique(index.anchor("string", "DirectionsFetcherImpl.fetchDirections - sendOnline"),
+                   "online directions preview")
+    packet = unique((call[3] for call in refs(fetch, "call")
+                     if call[2][:4] == (request, "Z", "Z", "J") and call[3] in index.classes),
+                    "typed online request envelope")
+    send = unique((call for call in refs(fetch, "call")
+                   if call[2] == (packet,) and call[3] in index.classes and call in index.methods),
+                  "typed directions dispatch")
+    fields = [f for f in index.classes[packet].fields if f.access & 0x18 == 0x10]
+    body = unique(((packet, f.name, f.type) for f in fields if f.type == request), "directions packet body")
+    interfaces = index.classes[callback.owner].interfaces
+    sink = unique(((packet, f.name, f.type) for f in fields if f.type in interfaces), "directions packet callback")
+    for member in (body, sink):
+        if member not in refs(index.methods[send], "field"):
+            raise ValueError("online dispatch does not read " + descriptor(member))
+    return send, body, sink
+
+
+def summary_cache(index, preview):
+    """Locate the exact cached detail level consulted by the native Directions action."""
+    state, edge = preview["currentSelection"].split("->")
+    selection = edge.split(":")[1]
+    click = unique(index.anchor("string", "PlacesheetDirectionsButtonClicked"), "place directions button")
+    readers = {}
+    for candidate in refs(click, "call"):
+        if candidate[0] != state or candidate[2] or candidate not in index.methods:
+            continue
+        level = candidate[3]
+        if level not in index.classes or not any("SUMMARY" in refs(m, "string") and "MIXED" in refs(m, "string")
+                                                for m in index.classes[level].methods if m.name == "<clinit>"):
+            continue
+        reads = refs(index.methods[candidate], "field")
+        if not any(descriptor(f) == preview["currentSelection"] for f in reads):
+            continue
+        detail = unique((f for f in reads if f[0] == selection and f[2] == level), "cached detail level")
+        fields = [f.name for f in index.classes[selection].fields if f.access & 0x18 == 0x10 and f.type == level]
+        if fields != [detail[1]]:
+            raise ValueError("ambiguous cached detail field")
+        readers[candidate] = detail
+    reader = unique(readers, "summary selection reader")
+    rows = list(insns(click))
+    pc = unique((i for i, r in enumerate(rows) if r[2:4] == ("call", reader)), "summary read site")
+    if pc + 3 >= len(rows):
+        raise ValueError("truncated cache decision")
+    result, enum, branch = rows[pc+1:pc+4]
+    if (result[1] != 0x0c or enum[1] != 0x62 or enum[3][0] != reader[3] or branch[1] not in (0x32, 0x33)
+            or set(branch[4]) != {result[4][0], enum[4][0]}):
+        raise ValueError("unrecognized native cache decision")
+    initializer, = (m for m in index.classes[reader[3]].methods if m.name == "<clinit>")
+    name = None
+    for _, opcode, kind, value, _ in insns(initializer):
+        if kind == "string":
+            name = value
+        if opcode == 0x69 and value == enum[3]:
+            if name != "SUMMARY":
+                raise ValueError("cache no longer compares against SUMMARY")
+            break
+    else:
+        raise ValueError("no SUMMARY enum assignment")
+    return {"reader": descriptor(reader), "requestDetail": descriptor(readers[reader]),
+            "comparedLevel": descriptor(enum[3])}
+
+
+def preview_envelope(index, request, dispatch):
+    """Link the preview and reroute paths before they hand off to the same RPC."""
+    fetch = unique(index.anchor("string", "DirectionsFetcherImpl.fetchDirections - sendOnline"),
+                   "online directions preview")
+    rows = list(insns(fetch))
+    send = unique((i for i, row in enumerate(rows) if row[2] == "call" and descriptor(row[3]) == dispatch),
+                  "shared online directions dispatch")
+    packet = rows[send][3][2][0]
+    create = unique((i for i, r in enumerate(rows[:send]) if r[2] == "call"
+                     and r[3][2][:4] == (request, "Z", "Z", "J") and r[3][3] == packet),
+                    "online directions packet")
+    if (rows[create + 1][1] != 0x0c or rows[create + 1][4][0] != rows[send][4][-1]
+            or any(overwrites(r, rows[send][4][-1]) for r in rows[create + 2:send])):
+        raise ValueError("online directions packet was replaced")
+    subscriber = rows[create][4][-2]
+    capture = next((r for r in reversed(rows[:create]) if overwrites(r, subscriber)), None)
+    if not capture or capture[1] != 0x54 or capture[3][0] != fetch.owner or capture[3][2] != rows[create][3][2][-2]:
+        raise ValueError("online preview subscriber is not a fetcher field")
+
+    # Fetcher state retains both the exact outgoing message and the selection
+    # that was used to encode it. A second such slot makes this check fail.
+    selection = fetch.params[0]
+    snapshots = set()
+    for method in index.classes[fetch.owner].methods:
+        if method.params or method.returns not in index.classes:
+            continue
+        fields = [f for f in index.classes[method.returns].fields if f.access & 0x18 == 0x10]
+        if any(f.type == request for f in fields) and any(f.type == selection for f in fields):
+            snapshots.add(method.returns)
+    snapshot = unique(snapshots, "directions preview state")
+    def member(ty):
+        return descriptor(unique(((snapshot, f.name, ty) for f in index.classes[snapshot].fields
+                                  if f.type == ty and f.access & 0x18 == 0x10), "preview state " + ty))
+    return {"fetch": descriptor(sig(fetch)), "dispatch": dispatch, "onlineSubscriber": descriptor(capture[3]),
+            "currentRequest": member(request), "currentSelection": member(selection)}
 
 
 def reroute_bindings(index, request, response, network, send):
@@ -122,7 +247,7 @@ def reroute_bindings(index, request, response, network, send):
                           if target[0] in network_apis and target[2][:1] == (MESSAGE,)), "online network interface")
     network_method = index.methods[(network, *network_api[1:])]
     # GmmNetwork constructs a continuation via a supplier. Check that this
-    # path actually constructs the same continuation used by the preview hook.
+    # path actually constructs the same continuation as other online RPCs.
     reachable = {sig(network_method)}
     pending = list(reachable)
     while pending:
@@ -184,37 +309,41 @@ def locate(apk, include_place_card=False, include_drive_preview=False, include_r
         raise ValueError("unknown response dispatch")
     response = first[3]
 
-    # A transport continuation captures both the network and the outgoing message;
-    # its returned future is already connected to Maps' original executor and callbacks.
-    network_owners = {method.owner for method in index.anchor("string", "GmmNetwork.prepareRpc")
-                      if MESSAGE in method.params}
-    candidates = []
-    for cls in index.classes.values():
-        message_fields = [f for f in cls.fields if f.type == MESSAGE and not f.access & 8]
-        owners = [f for f in cls.fields if f.type in network_owners and not f.access & 8]
-        if len(message_fields) != 1 or len(owners) != 1:
-            continue
-        for method in cls.methods:
-            if method.params == (OBJECT,) and method.returns == FUTURE:
-                fields = {field.type for field in cls.fields}
-                # The continuation sends via its captured transport interface and
-                # returns a response future. A neighbouring permission continuation
-                # has the same erased Java signature and captures the same message.
-                if not any(op in (0x72, 0x78) and kind == "call" and ref[0] in fields
-                           and ref[3] == FUTURE and len(ref[2]) == 2 and ref[2][1] in fields
-                           for op, kind, ref in method.instructions()):
-                    continue
-                field = message_fields[0]
-                candidates.append((sig(method), (cls.name, field.name, field.type), owners[0].type))
-    method, field, network = unique(candidates, "online RPC continuation")
+    dispatch, body, sink = online_dispatch(index, request, callback)
     report = {"request": request, "response": response, "callback": descriptor(sig(callback)),
-            "send": descriptor(method), "requestField": descriptor(field), "network": network}
+              "send": descriptor(dispatch), "requestField": descriptor(body), "callbackField": descriptor(sink),
+              "previewEnvelope": preview_envelope(index, request, descriptor(dispatch))}
     if include_place_card:
         report["placeCard"] = place_card_bindings(index)
+        report["placeCard"]["cache"] = summary_cache(index, report["previewEnvelope"])
     if include_drive_preview:
         report["drivePreview"] = drive_preview_bindings(index, apk)
     if include_reroute:
+        # This deeper continuation is evidence of the online branch only.
+        network_owners = {method.owner for method in index.anchor("string", "GmmNetwork.prepareRpc")
+                          if MESSAGE in method.params}
+        candidates = []
+        for cls in index.classes.values():
+            message_fields = [f for f in cls.fields if f.type == MESSAGE and not f.access & 8]
+            owners = [f for f in cls.fields if f.type in network_owners and not f.access & 8]
+            if len(message_fields) != 1 or len(owners) != 1:
+                continue
+            for method in cls.methods:
+                if method.params == (OBJECT,) and method.returns == FUTURE:
+                    fields = {field.type for field in cls.fields}
+                    # The continuation sends via its captured transport interface and
+                    # returns a response future. A neighbouring permission continuation
+                    # has the same erased Java signature and captures the same message.
+                    if not any(op in (0x72, 0x78) and kind == "call" and ref[0] in fields
+                               and ref[3] == FUTURE and len(ref[2]) == 2 and ref[2][1] in fields
+                               for op, kind, ref in method.instructions()):
+                        continue
+                    field = message_fields[0]
+                    candidates.append((sig(method), (cls.name, field.name, field.type), owners[0].type))
+        method, field, network = unique(candidates, "online RPC continuation")
         report["reroute"] = reroute_bindings(index, request, response, network, method)
+        if report["reroute"]["onlineDispatch"] != report["send"]:
+            raise ValueError("reroute and preview no longer share the same dispatch")
     return report
 
 

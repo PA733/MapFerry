@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from member_anchors import _layer_constructor, suggest
+from member_anchors import _layer_constructor, result_layer, suggest
 
 
 class TestMethod:
@@ -53,12 +53,14 @@ class MemberAnchorsTest(unittest.TestCase):
         for reg, name in ((3, "x"), (0, "z"), (2, "y")):
             m.emit([0x105b | reg << 8, 0], 0x5b, "field", ("Ll;", name, "Ljava/lang/Object;"))
         m.emit([0x0e], 0x0e, "", None)
-        layer = {"Ll;": SimpleNamespace(methods=[m])}
+        layer = {"Ll;": SimpleNamespace(name="Ll;", methods=[m])}
+        self.assertEqual(result_layer(layer, *m.params), "Ll;")
         roles = _layer_constructor(layer, "Ll;", *m.params)
         self.assertEqual({k: ref[1] for k, ref in roles.items()},
                          {"rows": "z", "limit": "x", "renderer": "y"})
         layer["Ll;"].methods.append(m)
         self.assertFalse(_layer_constructor(layer, "Ll;", *m.params))
+        self.assertIsNone(result_layer(layer, *m.params))
 
     def test_typed_constant_initializer(self):
         rhs = program("Lz;", [("p", 73), ("a", 84)])

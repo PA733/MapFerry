@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the module APK's typed place details through the genuine 26.49 Maps callback on ART."""
+"""Decode the module APK's typed place details through the verified Maps callbacks on ART."""
 import argparse
 import hashlib
 import json
@@ -9,6 +9,7 @@ import re
 import shlex
 import subprocess
 import tempfile
+import zipfile
 
 from test_history_aliases import BASELINE, offline
 
@@ -19,7 +20,7 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build(work):
+def build(work, archived=False):
     sdk = Path(os.getenv("ANDROID_HOME") or os.getenv("ANDROID_SDK_ROOT") or Path.home() / "Android/Sdk")
     platform = sdk / "platforms" / ("android-" + offline.CONFIG["mapsCompileSdk"]) / "android.jar"
     api = offline.extract_xposed_api(work)
@@ -36,25 +37,25 @@ def build(work):
     jar, metric = work / "fixture.jar", work / "metric.jar"
     subprocess.run([*d8, "--output", jar, api, *sorted(classes.rglob("NativeResponseArt*.class"))], check=True)
     # Shadow only the application-graph lookup. The latency sink and every response class come from Maps.
-    source = work / "bgaq.java"
-    source.write_text("""public final class bgaq {
-        public static azoi fixture;
-        // The shell does not have Maps' application graph; keep optional services absent.
-        public static boolean d() { return false; }
-        public static azoi b(Class<?> service) {
-            if (!service.getName().equals("bdyy")) throw new AssertionError("Unexpected application service");
+    graph, interface, metric_type = ("bfye", "azlt", "bdwc") if archived else ("bgaq", "azoi", "bdyy")
+    source = work / (graph + ".java")
+    source.write_text(f"""public final class {graph} {{
+        public static {interface} fixture;
+        public static boolean d() {{ return false; }}
+        public static {interface} b(Class<?> service) {{
+            if (!service.getName().equals("{metric_type}")) throw new AssertionError("Unexpected application service");
             return fixture;
-        }
-    }
-    interface azoi {}
+        }}
+    }}
+    interface {interface} {{}}
     """)
     subprocess.run(["javac", "--release", "17", source], check=True)
-    subprocess.run([*d8, "--output", metric, work / "bgaq.class"], check=True)
+    subprocess.run([*d8, "--output", metric, work / (graph + ".class")], check=True)
     return jar, metric
 
 
-def run(serial, module, work):
-    jar, metric = build(work)
+def run(serial, module, work, archive=None):
+    jar, metric = build(work, archive is not None)
     if serial is None:
         return {"environment": "build-only", "fixtureSha256": digest(jar), "metricAdapterSha256": digest(metric)}
     adb = ["adb", "-s", serial]
@@ -62,37 +63,55 @@ def run(serial, module, work):
     def shell(*words):
         return subprocess.check_output([*adb, "shell", shlex.join(words)], text=True, timeout=90).strip()
 
-    packages = shell("pm", "path", "com.google.android.apps.maps").splitlines()
-    base, = [line.removeprefix("package:") for line in packages if line.endswith("/base.apk")]
-    if shell("sha256sum", base).split()[0] != BASELINE:
+    profile = None
+    code, expected = 1068916962, BASELINE
+    if archive:
+        base, code = archive, 1068905304
+        profile = work / "profile.json"
+        with zipfile.ZipFile(module) as apk:
+            profile.write_bytes(apk.read(f"assets/locator/verified/{code}.json"))
+        expected, = json.loads(profile.read_bytes())["apkSha256"]
+    else:
+        packages = shell("pm", "path", "com.google.android.apps.maps").splitlines()
+        base, = [line.removeprefix("package:") for line in packages if line.endswith("/base.apk")]
+    if shell("sha256sum", base).split()[0] != expected:
         raise ValueError("Unexpected Maps code APK")
     remote = shell("mktemp", "-d", "/data/local/tmp/mapsbridge-detail-response.XXXXXX")
     if not re.fullmatch(r"/data/local/tmp/mapsbridge-detail-response\.[A-Za-z0-9]{6}", remote):
         raise ValueError("Unexpected shell fixture directory")
     try:
         program, graph, trial = (remote + "/" + filename for filename in ("fixture.jar", "metric.jar", "trial.apk"))
-        for path, target in ((jar, program), (metric, graph), (module, trial)):
+        files = [(jar, program), (metric, graph), (module, trial)]
+        if profile:
+            files.append((profile, remote + "/profile.json"))
+        for path, target in files:
             subprocess.run([*adb, "push", path, target], check=True)
             if shell("sha256sum", target).split()[0] != digest(path):
                 raise ValueError("Fixture digest mismatch")
         shell("chmod", "444", program, graph, trial)
         result = json.loads(shell("env", "CLASSPATH=" + program + ":" + trial, "app_process", "/system/bin",
-                                  "cn.mapsbridge.hook.NativeResponseArt", graph, base))
+                                  "cn.mapsbridge.hook.NativeResponseArt", graph, base,
+                                  *([remote + "/profile.json"] if profile else [])))
     finally:
         shell("rm", "-rf", remote)
-    result.update(mapsVersionCode=1068916962, baseSha256=BASELINE, trialApkSha256=digest(module),
+    result.update(mapsVersionCode=code, baseSha256=expected, trialApkSha256=digest(module),
                   androidApi=int(shell("getprop", "ro.build.version.sdk")), environment="shell ART",
                   nativeResponsePath=["NativeDetailTransport.detailResponse", "atlm.a", "atlo.b", "atlo.a",
                                       "bvzz.e", "atlq.b", "asto.a"],
                   substitutes=["two local provider rows", "application graph supplies decode timing with optional app services absent",
                                "terminal place model listener", "ordinary address-row configuration"], accountDataUsed=False, networkRequestsSent=0)
+    if archive:
+        result["nativeResponsePath"] = ["NativeDetailTransport.detailResponse", "atix.a", "atiz.b", "atiz.a",
+                                        "bvxv.e", "atja.b", "asqv.a"]
+        result["substitutes"].pop()
     return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", help="omit to compile only")
-    parser.add_argument("--module-apk", type=Path, help="module APK with the 26.49 detail adapter")
+    parser.add_argument("--module-apk", type=Path, help="module APK with the production detail transport")
+    parser.add_argument("--archive-26-48", help="path to a read-only copy of the reviewed APK on the device")
     parser.add_argument("--expected-address-section", choices=("shown", "hidden"),
                         help="assert whether the nonempty fixed address appears in the native row binding")
     parser.add_argument("--output", type=Path)
@@ -100,7 +119,7 @@ if __name__ == "__main__":
     if args.serial and not args.module_apk:
         parser.error("--serial requires --module-apk")
     with tempfile.TemporaryDirectory() as stage:
-        result = run(args.serial, args.module_apk, Path(stage))
+        result = run(args.serial, args.module_apk, Path(stage), args.archive_26_48)
         if args.expected_address_section:
             expected = args.expected_address_section == "shown"
             if [row["shouldShowSection"] for row in result.get("addressSection", [])] != [expected, False]:

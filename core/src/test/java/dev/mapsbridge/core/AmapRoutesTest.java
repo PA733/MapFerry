@@ -25,6 +25,7 @@ public final class AmapRoutesTest {
         drivingArrival();
         walkingGuidance();
         transit();
+        partialStations();
         transitArrivalEstimate();
         lineAppearance();
         transferPointNotes();
@@ -173,6 +174,30 @@ public final class AmapRoutesTest {
                 && "乙站".equals(ride.arrivalStop), "structured transit fields");
         check(route.steps.get(0).distanceMeters == 103 && ride.distanceMeters == 11897,
                 "walking access and bus ride use their own distance");
+    }
+
+    private static void partialStations() throws Exception {
+        String line = LINE.replace("\"distance\":11897", """
+                "distance":11897,"via_num":7,"via_stops":[
+                 {"name":"甲桥","location":"116.45,39.92"},
+                 {"name":"乙桥","location":[]},null,
+                 {"name":"丙桥","location":"116.5,999"},
+                 {"name":"丁桥","location":"116.4,39.8;116.5,39.9"},
+                 {"location":"116.8,39.56"}]""");
+        RoutePlanner planner = new RoutePlanner(url -> {
+            if (url.getPath().equals("/v3/geocode/regeo")) return city("010", "110101");
+            return "{\"status\":\"1\",\"route\":{\"transits\":[{\"distance\":11897,\"cost\":{\"duration\":900},"
+                    + "\"segments\":[{\"bus\":{\"buslines\":[" + line + "]}}]}]}}";
+        });
+        RoutePlan.Step ride = planner.plan(Provider.AMAP, RoutePlan.Mode.TRANSIT, ORIGIN, DESTINATION, "fixture", null)
+                .get(0).steps.get(0);
+        List<RoutePlan.Stop> via = ride.viaStops;
+        check(ride.stopCount == 8 && via.size() == 6, "independent counts and ordered partial rows");
+        check(via.get(0).location.longitude == 116.45 && via.get(5).location.latitude == 39.56
+                && via.get(5).name.isEmpty(), "valid endpoints of gap retained even without name");
+        check(via.get(1).name.equals("乙桥") && via.get(2).name.isEmpty() && via.get(3).name.equals("丙桥")
+                && via.get(4).name.equals("丁桥") && via.subList(1, 5).stream().allMatch(stop -> stop.location == null),
+                "each absent, malformed or multi-point station is independent");
     }
 
     private static void transitArrivalEstimate() throws Exception {

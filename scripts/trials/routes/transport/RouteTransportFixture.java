@@ -1,8 +1,8 @@
 package cn.mapsbridge.hook;
 
 import android.os.Handler;
-import com.google.common.util.concurrent.AbstractFuture;
-import com.google.common.util.concurrent.ListenableFuture;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
 
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -23,14 +23,8 @@ import dev.mapsbridge.core.Coordinates;
 import dev.mapsbridge.core.Provider;
 import dev.mapsbridge.core.RoutePlan;
 
-/** Runs the installed hook against a deterministic host network executor and real Guava futures. */
+/** Runs the installed hook against Maps' directed callbacks and cancellation groups on a deterministic executor. */
 public final class RouteTransportFixture implements NativeRouteTransport.Delegate {
-    public static final class HostFuture extends AbstractFuture<Object> {
-        public boolean m(Object value) { return set(value); }
-        public boolean n(Throwable failure) { return setException(failure); }
-        public boolean o(ListenableFuture<?> original) { return setFuture(original); }
-    }
-
     public static class Proto {
         byte[] payload;
         public byte[] toByteArray() { return payload; }
@@ -42,15 +36,92 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         }
     }
     public static final class Request extends Proto {
-        public final Directions c = new Directions();
         Request(int context, int mode) { payload = RouteRequestFixture.sampleRequest(context, mode); }
         Request(byte[] payload) { this.payload = payload; }
     }
-    public static final class Directions { public List<?> e = List.of(); }
     public record Feature(String m) {}
-    public record Waypoint(String C, String B, Feature k) {}
-    public static final class Writer {
-        public Object av(Waypoint waypoint, boolean withName) { throw new AssertionError(); }
+    public static final class Point {
+        public final double a, b;
+        Point(Coordinates goal) { a = goal.latitude; b = goal.longitude; }
+    }
+    public record Waypoint(String C, String B, Feature k, Point m) {}
+    public enum Detail { MIXED, SUMMARY }
+    public static final class Selection {
+        public final Detail level;
+        public final List<?> j;
+        Selection(Waypoint end) { this(end, Detail.MIXED); }
+        Selection(Waypoint end, Detail level) { j = List.of(new Object(), end); this.level = level; }
+    }
+    public record Snapshot(Request request, Selection selection) {}
+    public interface Receiver {}
+    public record Subscriber(Object fetcher) implements Receiver {}
+    public record Update() implements Receiver {}
+    public interface Handle { boolean a(); }
+    public static final class Task implements Handle {
+        final Future<?> work;
+        public Task(Future<?> work) { this.work = work; }
+        @Override public boolean a() { return work.cancel(true); }
+    }
+    public static final class Group implements Handle {
+        final List<Handle> jobs = new ArrayList<>();
+        boolean canceled;
+        public void c(Handle handle) {
+            if (canceled) handle.a();
+            else jobs.add(handle);
+        }
+        public boolean a() {
+            boolean stopped = false;
+            canceled = true;
+            for (Handle job : jobs) stopped |= job.a();
+            return stopped;
+        }
+    }
+    public record Timing(Object clock) {}
+    public static final class Metadata {
+        public Object a, b = "GET", c, d, e = "unused";
+    }
+    public record Context(Metadata source) {
+        public Context { check(source.c instanceof Request && source.d instanceof Timing
+                && source.b == null && source.e == null, "request and empty RPC timing without account"); }
+    }
+    public enum Failure { g }
+    public static final class Access {
+        boolean online = true, connected = true;
+        public boolean q() { return online; }
+        public boolean r() { return connected; }
+    }
+    public static final class Availability { public final Object a = new Access(); }
+    public static final class Policy { public int d = 2; }
+    public static final class Options { public final Policy policy = new Policy(); }
+    public static final class Dispatch {
+        public Executor a;
+        public final Object b = new Availability();
+        private java.util.function.Function<Packet, Handle> send;
+        public Handle aq(Packet packet) { return send.apply(packet); }
+    }
+    public static final class Fetcher {
+        private final Subscriber D = new Subscriber(this);
+        private final Dispatch network = new Dispatch();
+        public Snapshot snapshot;
+        public Snapshot b() { return snapshot; }
+    }
+    public static final class Packet {
+        public final Request a;
+        public final Options options = new Options();
+        public final Wrapper c;
+        public boolean d;
+        Packet(Request message, Receiver callback) { a = message; c = new Wrapper(callback); }
+    }
+    public static final class Wrapper {
+        final Receiver receiver;
+        final CompletableFuture<Object> delivered = new CompletableFuture<>();
+        Wrapper(Receiver receiver) { this.receiver = receiver; }
+        public void qX(Context context, Object value) {
+            check(delivered.complete(value), "duplicate response callback");
+        }
+        public void pw(Context context, Failure error) {
+            check(delivered.completeExceptionally(new IllegalStateException()), "duplicate failure callback");
+        }
     }
     public static final class Response extends Proto { public static final Response a = new Response(); }
     public static final class Network {
@@ -59,19 +130,46 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         void drain() { while (!queued.isEmpty()) queued.remove().run(); }
     }
 
+    private final Map<Request, Fetcher> displayed = new java.util.IdentityHashMap<>();
+    private Request rerouting;
     public final class Call {
-        public final Network a = network;
-        public final Proto d;
-        final Object argument = new Object();
-        final HostFuture original = new HostFuture();
+        final Fetcher owner;
+        final Packet packet;
+        final CompletableFuture<Object> original = new CompletableFuture<>();
+        final Handle nativeHandle = new Task(original);
         int attempts;
-        Call(Proto message) { d = message; }
-        public ListenableFuture<?> a(Object arg) {
-            check(arg == argument, "same transport argument");
-            return (ListenableFuture<?>) hooks.callback.apply(new HostHooks.Chain(this, arg, () -> {
-                attempts++;
-                return original;
-            }));
+        Call(Request request) {
+            Fetcher selected = displayed.remove(request);
+            owner = selected == null ? new Fetcher() : selected;
+            if (selected == null) owner.snapshot = new Snapshot(request, new Selection(new Waypoint(null, null, null, null)));
+            packet = new Packet(request, request == rerouting ? new Update() : owner.D);
+            owner.network.a = network.c;
+            owner.network.send = envelope -> {
+                check(envelope == packet, "resumed a different request");
+                return (Handle) hooks.rerouteHooks.get("navigation-online-request").apply(new HostHooks.Chain(
+                        owner.network, packet, () -> {
+                    attempts++;
+                    original.thenAccept(packet.c.delivered::complete);
+                    return nativeHandle;
+                }));
+            };
+        }
+
+        CompletableFuture<Object> send() {
+            Handle result;
+            synchronized (owner) { result = owner.network.aq(packet); }
+            if (result == nativeHandle) return original;
+            check(result instanceof Group, "preserved original handle or returned cancellation group");
+            var completion = packet.c.delivered;
+            Group group = (Group) result;
+            var attempt = (CompletableFuture<?>) ((Task) group.jobs.get(0)).work;
+            attempt.whenComplete((v, e) -> {
+                if (attempt.isCancelled()) completion.cancel(false);
+            });
+            completion.whenComplete((v, e) -> {
+                if (completion.isCancelled()) group.a();
+            });
+            return completion;
         }
     }
 
@@ -94,23 +192,39 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         ClassLoader symbols = new ClassLoader(getClass().getClassLoader()) {
             @Override public Class<?> loadClass(String name) throws ClassNotFoundException {
                 return switch (name) {
-                    case "azql" -> Call.class;
-                    case "azqr" -> Network.class;
+                    case "xsh" -> Receiver.class;
+                    case "azyb" -> Handle.class;
+                    case "azyc" -> Group.class;
+                    case "azqh" -> Task.class;
+                    case "azyr" -> Failure.class;
+                    case "azyn" -> Context.class;
+                    case "cvtz" -> Metadata.class;
+                    case "bhrb" -> Object.class;
+                    case "azyy" -> Timing.class;
                     case "cqzl" -> Request.class;
                     case "cqzm" -> Response.class;
-                    case "cqzd" -> Directions.class;
                     case "yjm" -> Waypoint.class;
                     case "bkal" -> Feature.class;
-                    case "bgxn" -> Writer.class;
+                    case "wdt" -> Fetcher.class;
+                    case "wdw" -> Snapshot.class;
+                    case "wds" -> Subscriber.class;
+                    case "cjqq" -> Detail.class;
+                    case "ykg" -> Selection.class;
+                    case "caud" -> Dispatch.class;
+                    case "bgxn" -> Availability.class;
+                    case "azyg" -> Options.class;
+                    case "bntg" -> Policy.class;
+                    case "axkb" -> Access.class;
+                    case "bkas" -> Point.class;
+                    case "xsi" -> Packet.class;
+                    case "xsj" -> Wrapper.class;
                     case "cnrh" -> Proto.class;
-                    case "com.google.common.util.concurrent.SettableFuture" -> HostFuture.class;
                     default -> super.loadClass(name);
                 };
             }
         };
-        transport = NativeRouteTransport.install(hooks, new HostSymbols(symbols), this);
-        transport.useWaypointNames(RouteWaypointNames.install(hooks, new HostSymbols(symbols),
-                () -> "地图上的点", this::enabled));
+        HostSymbols host = new HostSymbols(symbols);
+        transport = NativeRouteTransport.install(hooks, host, this, new RouteWaypointNames(host, () -> "地图上的点"));
     }
 
     static NativeRouteTransport transportWithOwner(NativeRouteTransport.Reroutes owner) throws Exception {
@@ -127,6 +241,8 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         aliasReply = reply;
         return () -> aliasCancels++;
     }
+    private Coordinates cachedFix;
+    @Override public Coordinates cachedMainlandFix() { return cachedFix; }
     @Override public Coordinates currentMainlandFix() { throw new AssertionError("fixed-endpoint query requested GPS"); }
     @Override public Runnable plan(List<RoutePlan.Mode> modes, Coordinates start, Coordinates end,
             SearchClient.RouteListener listener) {
@@ -185,7 +301,13 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         allowedModes = Set.of(mode, RoutePlan.Mode.TRANSIT);
         Ticket ticket = new Ticket(source, mode);
         Request owned = new Request(RouteRequestFixture.sampleReroute(outcome == Outcome.WRONG_REQUEST_MODE ? otherMode : mode));
-        transport.enableRerouting(payload -> payload == owned ? ticket : null);
+        rerouting = owned;
+        transport.enableRerouting(new NativeRouteTransport.Reroutes() {
+            @Override public Consumer<Object> sending(Object network, Object callback, Object payload) {
+                return callback instanceof Update && payload == owned ? handle -> check(handle != null, "published handle") : null;
+            }
+            @Override public Ticket take(Object payload) { return payload == owned ? ticket : null; }
+        });
         if (outcome == Outcome.NAV_DISABLED) {
             allowedModes = Set.of(otherMode);
             pass(owned);
@@ -202,7 +324,7 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         }
         pass(new Request(owned.payload)); // Byte-identical Google request.
         Call call = new Call(owned);
-        var result = call.a(call.argument);
+        var result = call.send();
         mainQueue();
         check(starts == 1 && call.attempts == 0 && requestedProvider == source && rerouteMode == mode,
                 "send only to the source of the selected navigation route");
@@ -248,7 +370,7 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         } else {
             check(ticket.id == null && call.attempts == 1, "restore original attempt and its parameters");
             Response fallback = new Response();
-            call.original.m(fallback);
+            call.original.complete(fallback);
             check(result.get(1, TimeUnit.SECONDS) == fallback, "host fallback delivered");
         }
     }
@@ -281,7 +403,7 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
 
     private void success(int mode) throws Exception {
         Call call = new Call(new Request(2, mode));
-        var result = call.a(call.argument);
+        var result = call.send();
         mainQueue();
         var requested = NativeRouteRequest.parse(RouteRequestFixture.sampleRequest(2, mode)).selectedMode();
         check(navigationRequested.equals(allowedModes.contains(requested) ? Set.of(requested) : Set.of()),
@@ -289,20 +411,29 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         callback.onRoutes(plans);
         network.drain();
         mainQueue();
+        network.drain();
         Object value = result.get(1, TimeUnit.SECONDS);
         check(value instanceof Response && value != Response.a, "real route encoder completed the host future");
         check(starts == 1 && releases == 1 && call.attempts == 0, "single provider response");
         check(!result.cancel(false), "cancel after delivery");
+        if (requested == RoutePlan.Mode.DRIVING) {
+            String wire = new String(((Response) value).payload, StandardCharsets.ISO_8859_1);
+            var ids = Pattern.compile("mapsbridge-drive-[a-f0-9-]+/AMAP/[a-f0-9-]+").matcher(wire);
+            check(ids.find() && !transport.isIssuedNavigation(ids.group()), "step preview is not guidance");
+            var trip = new NativeProto.Message(java.nio.ByteBuffer.wrap(((Response) value).payload))
+                    .message(1).message(1).message(2);
+            check(trip.integer(42, -1) == 4, "fixed-origin drive supports local step preview");
+        }
     }
 
     private void mixed() throws Exception {
         Call call = new Call(new Request(RouteRequestFixture.sampleMixedRequest()));
-        var result = call.a(call.argument);
+        var result = call.send();
         mainQueue();
         var modes = List.of(RoutePlan.Mode.DRIVING, RoutePlan.Mode.TRANSIT, RoutePlan.Mode.WALKING);
         check(navigationRequested.equals(allowedModes), "mixed queries preserve per-mode navigation consent");
         check(plans.stream().map(p -> p.mode).toList().equals(modes), "requested modes in order");
-        var query = NativeRouteRequest.parse(call.d.payload);
+        var query = NativeRouteRequest.parse(call.packet.a.payload);
         plans.replaceAll(p -> {
             if (p.mode != RoutePlan.Mode.TRANSIT) return guidedPlan(p.provider, p.mode, query.origin, query.destination);
             var ride = new RoutePlan.Step(p.mode, "TRANSIT 公交", List.of(query.origin.toGcj02(), query.destination.toGcj02()),
@@ -312,6 +443,7 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         callback.onRoutes(plans);
         network.drain();
         mainQueue();
+        network.drain();
         var response = (Response) result.get(1, TimeUnit.SECONDS);
         String encoded = new String(response.payload, StandardCharsets.ISO_8859_1);
         for (var mode : modes) check(encoded.contains(mode.name()), "mixed response missing " + mode);
@@ -326,10 +458,38 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         check(starts == 1 && releases == 1 && call.attempts == 0, "mixed provider response completed once");
     }
 
+    private void mixedTransit(boolean consent) throws Exception {
+        allowedModes = consent ? Set.of(RoutePlan.Mode.TRANSIT) : Set.of();
+        int[] activations = new int[1];
+        transport.onFirstPlan(() -> activations[0]++);
+        for (int count = 1; count <= 3; count++) {
+            Request request = new Request(2, 3);
+            var query = NativeRouteRequest.parse(request.payload);
+            Call call = new Call(request);
+            var result = call.send();
+            mainQueue();
+            var ride = new RoutePlan.Step(RoutePlan.Mode.TRANSIT, "公交", List.of(query.origin.toGcj02(), query.destination.toGcj02()),
+                    "1路", "甲站", "乙站", 2000, 300, RoutePlan.Vehicle.BUS, -1, "乙站", count);
+            List<RoutePlan> alternatives = new ArrayList<>();
+            for (int index = 0; index < count; index++) {
+                alternatives.add(new RoutePlan(Provider.AMAP, RoutePlan.Mode.TRANSIT, 2000, 300,
+                        List.of(ride), false, index == 0 ? System.currentTimeMillis() / 1000 + 300 : 0));
+            }
+            callback.onRoutes(alternatives);
+            network.drain();
+            mainQueue();
+            network.drain();
+            String body = new String(((Response) result.get(1, TimeUnit.SECONDS)).payload, StandardCharsets.ISO_8859_1);
+            check(body.split("/guidance/", -1).length == (consent ? 2 : 1), "only the eligible ride gets a guidance ID");
+            check(activations[0] == 1, "single initialization across mixed transit groups");
+            check(hooks.rerouteHooks.size() == 1, "stop count must use the existing network response");
+        }
+    }
+
     private void revokeMixedMode() throws Exception {
         allowedModes = Set.of(RoutePlan.Mode.DRIVING, RoutePlan.Mode.WALKING);
         Call call = new Call(new Request(RouteRequestFixture.sampleMixedRequest()));
-        var result = call.a(call.argument);
+        var result = call.send();
         mainQueue();
         callback.onRoutes(plans);
         allowedModes = Set.of(RoutePlan.Mode.DRIVING); // Walking revoked while the mixed response is queued.
@@ -339,60 +499,158 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         assertRestored(call, result);
     }
 
+    private void offline() {
+        for (int mode : new int[]{0, 1, 2, 3}) {
+            Call blocked = new Call(new Request(2, 0));
+            var access = (Access) ((Availability) blocked.owner.network.b).a;
+            access.online = mode != 2;
+            access.connected = mode != 1;
+            blocked.packet.d = mode == 1;
+            blocked.packet.options.policy.d = mode;
+            check(blocked.send() == blocked.original, "honor both availability policies and unknown modes");
+        }
+        Call pending = new Call(new Request(2, 0));
+        pending.send();
+        ((Access) ((Availability) pending.owner.network.b).a).online = false;
+        mainQueue();
+        network.drain();
+        check(starts == 0 && pending.attempts == 1, "availability lost before provider handoff");
+    }
+
+    private void placePreview() {
+        var req = new Request(RouteRequestFixture.samplePlacePrefetch());
+        var end = new Waypoint("天安门", null, null, new Point(Coordinates.wgs84(39.907316, 116.391247)));
+        var other = new Waypoint("北京站", null, null, new Point(Coordinates.wgs84(39.901434, 116.421122)));
+        check(publish(req, end).snapshot.selection.level == Detail.MIXED, "unconfirmed origin");
+        cachedFix = Coordinates.wgs84(39.901434, 116.421122);
+        check(publish(req, other).snapshot.selection.level == Detail.MIXED, "different destination");
+        check(publish(new Request(2, 0), end).snapshot.selection.level == Detail.MIXED, "formal preview");
+        enabled = false;
+        check(publish(req, end).snapshot.selection.level == Detail.MIXED, "source disabled");
+        enabled = true;
+        Fetcher f = new Fetcher();
+        var old = new Selection(end);
+        f.snapshot = new Snapshot(req, old);
+        dispatch(f.network, f.D, req);
+        synchronized (f) {
+            dispatch(new Dispatch(), f.D, req);
+            dispatch(f.network, new Subscriber(f), req);
+            dispatch(f.network, f.D, new Request(req.payload));
+            check(old.level == Detail.MIXED, "unrelated and offline dispatch");
+            var hook = hooks.rerouteHooks.get("navigation-online-request");
+            hook.apply(new HostHooks.Chain(f.network, new Packet(req, f.D), () -> null));
+            check(old.level == Detail.MIXED, "unpublished request");
+            hook.apply(new HostHooks.Chain(f.network, new Packet(req, f.D), () -> {
+                enabled = false;
+                return new Object();
+            }));
+            check(old.level == Detail.MIXED, "authorization revoked during prefetch");
+            enabled = true;
+            hook.apply(new HostHooks.Chain(f.network, new Packet(req, f.D), () -> {
+                transport.clearPreviews();
+                return new Object();
+            }));
+            check(old.level == Detail.MIXED, "foreground page changed during prefetch");
+            hook.apply(new HostHooks.Chain(f.network, new Packet(req, f.D), () -> {
+                cachedFix = null;
+                return new Object();
+            }));
+            check(old.level == Detail.MIXED, "lost fix during prefetch");
+            cachedFix = Coordinates.wgs84(39.901434, 116.421122);
+            hook.apply(new HostHooks.Chain(f.network, new Packet(req, f.D), () -> {
+                f.snapshot = new Snapshot(req, new Selection(end));
+                return new Object();
+            }));
+            check(old.level == Detail.MIXED && f.snapshot.selection.level == Detail.MIXED, "replaced selection");
+            Selection current = f.snapshot.selection;
+            dispatch(f.network, f.D, req);
+            check(f.snapshot.selection == current && current.level == Detail.SUMMARY, "summary on exact dispatch");
+            dispatch(f.network, f.D, req);
+            check(current.level == Detail.SUMMARY, "already summary");
+        }
+        pass(req);
+        System.out.println("OK place-preview");
+    }
+
+    private Fetcher publish(Request request, Waypoint selected) {
+        Fetcher fetcher = new Fetcher();
+        fetcher.snapshot = new Snapshot(request, new Selection(selected));
+        if (NativeRouteRequest.placePrefetch(request.payload) != null) {
+            synchronized (fetcher) { dispatch(fetcher.network, fetcher.D, request); }
+        } else {
+            displayed.put(request, fetcher);
+        }
+        return fetcher;
+    }
+
+    private void dispatch(Dispatch service, Subscriber subscriber, Request request) {
+        Object handle = new Object();
+        Object returned = hooks.rerouteHooks.get("navigation-online-request").apply(
+                new HostHooks.Chain(service, new Packet(request, subscriber), () -> handle));
+        check(returned == handle, "untouched dispatch handle");
+    }
+
+    private String response(Request request) throws Exception {
+        Call call = new Call(request);
+        var result = call.send();
+        mainQueue();
+        callback.onRoutes(plans);
+        network.drain();
+        mainQueue();
+        network.drain();
+        return new String(((Proto) result.get()).payload, StandardCharsets.UTF_8);
+    }
+
     private void missingWaypointName() throws Exception {
-        // Different objects with identical protobuf value/coordinates must keep separate names.
-        Object first = new String("same encoded point"), second = new String("same encoded point");
-        hooks.waypointWriter.apply(new HostHooks.Chain(null,
-                new Object[]{new Waypoint("Gate A", null, null), false}, () -> first));
-        hooks.waypointWriter.apply(new HostHooks.Chain(null,
-                new Object[]{new Waypoint(null, "Gate B", null), false}, () -> second));
-        for (Object encoded : List.of(first, second, new String("same encoded point"))) {
-            Request request = new Request(2, 0);
-            request.c.e = List.of(new Object(), encoded);
-            Call call = new Call(request);
-            var result = call.a(call.argument);
-            mainQueue();
-            callback.onRoutes(plans);
-            network.drain();
-            mainQueue();
-            String response = new String(((Proto) result.get()).payload, StandardCharsets.ISO_8859_1);
-            check(response.contains("Gate A") == (encoded == first), "first exact selected title");
-            check(response.contains("Gate B") == (encoded == second), "host label alone names only the same waypoint");
+        // Identical serialized coordinates in separate requests cannot share a destination.
+        Request first = new Request(2, 0), second = new Request(2, 0);
+        Point goal = new Point(NativeRouteRequest.parse(first.payload).destination);
+        Waypoint a = new Waypoint("Gate A", null, null, goal);
+        Waypoint b = new Waypoint(null, "Gate B", null, goal);
+        Fetcher one = publish(first, a), two = publish(second, b);
+        synchronized (two) { dispatch(two.network, two.D, first); } // stale callback, different packet
+        for (Request request : List.of(first, second, new Request(2, 0))) {
+            String reply = response(request);
+            check(reply.contains("Gate A") == (request == first), "first exact selected title");
+            check(reply.contains("Gate B") == (request == second), "host label belongs to its own request");
             check(aliasReply == null, "coordinate selections never resolve aliases");
         }
+        Request unowned = new Request(2, 0);
+        one.snapshot = new Snapshot(unowned, new Selection(a));
+        dispatch(one.network, one.D, unowned); // not sent by the fetcher
+        synchronized (one) {
+            dispatch(one.network, new Subscriber(one), unowned); // offline or unrelated callback
+            dispatch(two.network, one.D, unowned); // unrelated network instance
+        }
+        check(!response(unowned).contains("Gate A"), "foreign callback claimed a label");
+        Request changed = new Request(2, 0);
+        publish(changed, new Waypoint("Other destination", null, null, new Point(Coordinates.wgs84(31, 121))));
+        check(!response(changed).contains("Other destination"), "changed endpoint claimed a label");
+        Request revoked = new Request(2, 0);
+        publish(revoked, b);
+        transport.clear();
+        displayed.remove(revoked); // A fresh fetcher owns the next dispatch.
+        check(!response(revoked).contains("Gate B"), "cleared request retained a label");
     }
 
     private void localizedCoordinateTitle() throws Exception {
         String placeholder = "地图上的点";
-        Object anonymous = new Object(), genuine = new Object(), labeled = new Object();
-        Waypoint[] models = {
-                new Waypoint(placeholder, null, null),
-                new Waypoint(placeholder, null, new Feature("0x1:0x72")),
-                new Waypoint(placeholder, "East lobby", null)
-        };
-        Object[] encoded = {anonymous, genuine, labeled};
-        for (int i = 0; i < models.length; i++) {
-            Object end = encoded[i];
-            hooks.waypointWriter.apply(new HostHooks.Chain(null, new Object[]{models[i], false}, () -> end));
-            Request request = i == 1 ? new Request(RouteRequestFixture.sampleAliasDestination("0x1:0x72"))
+        for (int i = 0; i < 4; i++) {
+            Request request = i == 1 || i == 3 ? new Request(RouteRequestFixture.sampleAliasDestination("0x1:0x72"))
                     : new Request(2, 0);
-            request.c.e = List.of(new Object(), end);
-            Call call = new Call(request);
-            var result = call.a(call.argument);
-            mainQueue();
-            callback.onRoutes(plans);
-            network.drain();
-            mainQueue();
-            String response = new String(((Proto) result.get()).payload, StandardCharsets.UTF_8);
-            check(response.contains(placeholder) == (end == genuine), "only a named feature can retain the localized placeholder");
-            check(response.contains("East lobby") == (end == labeled), "explicit label survives a generated title");
+            Point goal = new Point(NativeRouteRequest.parse(request.payload).destination);
+            Feature id = i == 1 ? new Feature("0x1:0x72") : i == 3 ? new Feature("0x1:0x73") : null;
+            publish(request, new Waypoint(placeholder, i == 2 ? "East lobby" : null, id, goal));
+            String response = response(request);
+            check(response.contains(placeholder) == (i == 1), "only a matching feature can retain the localized placeholder");
+            check(response.contains("East lobby") == (i == 2), "explicit label survives a generated title");
         }
     }
 
     private void aliasName(boolean revoke) throws Exception {
         Request request = new Request(RouteRequestFixture.sampleAliasDestination("0xfff1000000000001:0xffffffffffffffff"));
         Call call = new Call(request);
-        var result = call.a(call.argument);
+        var result = call.send();
         mainQueue();
         check(aliasReply != null && starts == 0, "resolve local alias before projection");
         if (revoke) transport.clear();
@@ -405,17 +663,19 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         callback.onRoutes(plans);
         network.drain();
         mainQueue();
+        network.drain();
         String response = new String(((Proto) result.get()).payload, StandardCharsets.ISO_8859_1);
         check(response.contains("Gate from stored alias") && aliasCancels == 1, "alias title sent to native model");
     }
 
     private void emptyTransit(int activeTab) throws Exception {
         Call call = new Call(new Request(RouteRequestFixture.mixedRequest(activeTab)));
-        var result = call.a(call.argument);
+        var result = call.send();
         mainQueue();
         callback.onRoutes(plans.stream().filter(plan -> plan.mode != RoutePlan.Mode.TRANSIT).toList());
         network.drain();
         mainQueue();
+        network.drain();
         var response = (Response) result.get(1, TimeUnit.SECONDS);
         String encoded = new String(response.payload, StandardCharsets.ISO_8859_1);
         check(encoded.contains("WALKING") && encoded.contains("DRIVING") && !encoded.contains("TRANSIT"),
@@ -425,7 +685,7 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
 
     private void missingTransit(Request request, boolean failed) throws Exception {
         Call call = new Call(request);
-        var result = call.a(call.argument);
+        var result = call.send();
         mainQueue();
         if (failed) callback.onUnavailable();
         else callback.onRoutes(List.of());
@@ -438,7 +698,7 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
     private void previewIssues(Request request, Map<RoutePlan.Mode, Integer> issues, String expected, boolean cancel)
             throws Exception {
         Call call = new Call(request);
-        var result = call.a(call.argument);
+        var result = call.send();
         mainQueue();
         var available = plans.stream().filter(plan -> !issues.containsKey(plan.mode)).toList();
         callback.onRoutes(available, issues);
@@ -448,6 +708,7 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         mainQueue();
         callback.onRoutes(available, issues);
         mainQueue();
+        network.drain();
         check(call.attempts == 0 && releases == 1, "no native retry or duplicate");
         check(notices.equals(cancel ? List.of() : List.of(expected)), "one summary only for a delivered preview");
         if (cancel) return;
@@ -460,7 +721,7 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
     private void unexpectedMode() throws Exception {
         Request request = new Request(2, 0);
         Call call = new Call(request);
-        var result = call.a(call.argument);
+        var result = call.send();
         mainQueue();
         var endpoints = NativeRouteRequest.parse(request.payload);
         plans.add(plan(RoutePlan.Mode.WALKING, endpoints.origin, endpoints.destination));
@@ -471,16 +732,16 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         assertRestored(call, result);
     }
 
-    private void assertRestored(Call call, ListenableFuture<?> result) throws Exception {
+    private void assertRestored(Call call, CompletableFuture<?> result) throws Exception {
         check(starts == 1 && releases == 1 && call.attempts == 1, "unsupported response resumes once");
         Object google = new Object();
-        call.original.m(google);
+        call.original.complete(google);
         check(result.get(1, TimeUnit.SECONDS) == google, "returned the original host result");
     }
 
     private void restore(boolean pause, boolean cancelRelay) throws Exception {
         Call call = new Call(new Request(2, 0));
-        var result = call.a(call.argument);
+        var result = call.send();
         mainQueue();
         if (pause) {
             callback.onRoutes(plans); // The encoder is queued but has not run.
@@ -500,14 +761,14 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
             mainQueue();
         } else {
             Object nativeValue = new Object();
-            call.original.m(nativeValue);
+            call.original.complete(nativeValue);
             check(result.get(1, TimeUnit.SECONDS) == nativeValue, "original response was relayed");
         }
     }
 
-    private void cancel(Proto request, boolean beforeStart) {
+    private void cancel(Request request, boolean beforeStart) {
         Call call = new Call(request);
-        var result = call.a(call.argument);
+        var result = call.send();
         if (!beforeStart) {
             mainQueue();
             callback.onRoutes(plans); // The provider has replied; Maps cancels before projection is delivered.
@@ -522,7 +783,7 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
 
     private void pauseBeforePreviewStarts() throws Exception {
         Call preview = new Call(new Request(2, 0));
-        var result = preview.a(preview.argument);
+        var result = preview.send();
         enabled = false;
         transport.clearPreviews();
         enabled = true;
@@ -531,31 +792,32 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         check(starts == 0 && releases == 0 && preview.attempts == 1,
                 "a queued preview is invalidated even if the activity already resumed");
         Response fallback = new Response();
-        preview.original.m(fallback);
+        preview.original.complete(fallback);
         check(result.get(1, TimeUnit.SECONDS) == fallback, "original queued preview response is relayed");
     }
 
-    private void pass(Proto payload) {
+    private void pass(Request payload) {
         Call call = new Call(payload);
-        check(call.a(call.argument) == call.original && call.attempts == 1, "native pass-through");
+        check(call.send() == call.original && call.attempts == 1, "native pass-through");
         mainQueue();
         check(starts == 0 && releases == 0, "no provider dispatch");
     }
 
     private void replace() throws Exception {
         Call old = new Call(new Request(2, 0));
-        var oldResult = old.a(old.argument);
+        var oldResult = old.send();
         mainQueue();
         var late = callback;
         var oldPlans = plans;
         oldResult.cancel(false);
         Call next = new Call(new Request(2, 2));
-        var nextResult = next.a(next.argument);
+        var nextResult = next.send();
         mainQueue();
         late.onRoutes(oldPlans);
         callback.onRoutes(plans);
         network.drain();
         mainQueue();
+        network.drain();
         check(oldResult.isCancelled() && nextResult.get(1, TimeUnit.SECONDS) instanceof Response,
                 "new mode receives its own response");
         check(starts == 2 && releases == 2 && old.attempts == 0 && next.attempts == 0,
@@ -563,6 +825,8 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
     }
 
     public static void main(String[] args) throws Exception {
+        new RouteTransportFixture().offline();
+        new RouteTransportFixture().placePreview();
         for (Provider source : List.of(Provider.AMAP, Provider.BAIDU)) {
             for (RoutePlan.Mode mode : List.of(RoutePlan.Mode.DRIVING, RoutePlan.Mode.WALKING)) {
                 for (Outcome outcome : Outcome.values()) new RouteTransportFixture().rerouteTrial(source, mode, outcome);
@@ -577,6 +841,8 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
             mixed.allowedModes = consent;
             mixed.mixed();
         }
+        new RouteTransportFixture().mixedTransit(true);
+        new RouteTransportFixture().mixedTransit(false);
         new RouteTransportFixture().revokeMixedMode();
         new RouteTransportFixture().missingWaypointName();
         new RouteTransportFixture().localizedCoordinateTitle();
@@ -602,14 +868,14 @@ public final class RouteTransportFixture implements NativeRouteTransport.Delegat
         new RouteTransportFixture().restore(true, false);
         new RouteTransportFixture().restore(false, true);
         new RouteTransportFixture().pauseBeforePreviewStarts();
-        for (Proto request : List.of(new Request(2, 2), new Request(RouteRequestFixture.sampleMixedRequest()))) {
+        for (Request request : List.of(new Request(2, 2), new Request(RouteRequestFixture.sampleMixedRequest()))) {
             new RouteTransportFixture().cancel(request, true);
             new RouteTransportFixture().cancel(request, false);
         }
         new RouteTransportFixture().replace();
         var bypass = new RouteTransportFixture();
         bypass.pass(new Request(12, 0)); // Navigation.
-        bypass.pass(new Proto()); // Another RPC on the same transport.
+        bypass.dispatch(new Dispatch(), new Subscriber(null), new Request(2, 0)); // Unrelated callback.
         bypass.enabled = false;
         bypass.pass(new Request(2, 0)); // Route replacement disabled.
         System.out.println("OK route-transport");
@@ -623,23 +889,12 @@ final class HostHooks {
         Object getArg(int index) { return argument instanceof Object[] all ? all[index] : argument; }
         Object proceed() { return original.get(); }
     }
-    Callback callback, placeClick, placeCache, drivePreview, waypointWriter;
     final java.util.Map<String, Callback> rerouteHooks = new java.util.HashMap<>();
     void add(Method target, String id, Callback installed) {
-        if (id.equals("route-waypoint-name")) { waypointWriter = installed; return; }
-        if (id.startsWith("trial-reroute-")) {
+        if (id.startsWith("trial-reroute-") || id.startsWith("navigation-")) {
             if (rerouteHooks.put(id, installed) != null) throw new AssertionError(id);
             return;
         }
-        if (id.equals("provider-drive-step-preview")) {
-            if (!target.getName().equals("g") || drivePreview != null) throw new AssertionError(target);
-            drivePreview = installed;
-            return;
-        }
-        if (id.equals("place-directions-click")) { placeClick = installed; return; }
-        if (id.equals("place-directions-click-preview")) { placeCache = installed; return; }
-        if (!id.equals("mainland-route-transport") || callback != null
-                || target.getDeclaringClass() != RouteTransportFixture.Call.class) throw new AssertionError(id);
-        callback = installed;
+        throw new AssertionError("Unexpected route hook " + id);
     }
 }

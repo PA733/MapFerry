@@ -1,5 +1,7 @@
 package cn.mapsbridge.hook;
 
+import java.util.List;
+
 import cn.mapsbridge.hook.NativePlaceResponse.Wire;
 import dev.mapsbridge.core.Coordinates;
 import dev.mapsbridge.core.RoutePlan;
@@ -7,8 +9,6 @@ import dev.mapsbridge.core.RoutePlan;
 /** Maps 26.49 TransitVehicleDetails inside a transit step group (cjrz field 6). */
 final class NativeRouteTransit {
     private NativeRouteTransit() { }
-    // Identifies just our count-only groups in the details formatter, including copies made by Maps.
-    static final String COUNT_ONLY_PREFIX = "mapsbridge-count-" + java.util.UUID.randomUUID() + "/";
 
     static boolean canGuide(RoutePlan plan) {
         if (plan.mode != RoutePlan.Mode.TRANSIT || plan.estimatedArrivalEpochSeconds <= 0) return false;
@@ -25,8 +25,15 @@ final class NativeRouteTransit {
     /** xun.m gates Live Trips using the itinerary ETA. It is independent of boarding times. */
     static void writeGuidanceSummary(Wire summary, RoutePlan plan) {
         Wire times = new Wire();
-        times.message(5, localTime(plan.estimatedArrivalEpochSeconds - plan.durationSeconds));
-        times.message(6, localTime(plan.estimatedArrivalEpochSeconds));
+        if (canGuide(plan)) {
+            times.message(5, localTime(plan.estimatedArrivalEpochSeconds - plan.durationSeconds));
+            times.message(6, localTime(plan.estimatedArrivalEpochSeconds));
+        } else {
+            // The native group parser needs both messages. Leave timestamps and
+            // timezones absent. xun.m still rejects this alternative for guidance.
+            times.message(5, new Wire());
+            times.message(6, new Wire());
+        }
         summary.message(6, times);
     }
 
@@ -58,13 +65,10 @@ final class NativeRouteTransit {
         }
     }
 
-    static void write(Wire group, RoutePlan.Step step, int rgb, boolean guidance) {
-        if ((step.stopCount >= 0 && step.stopCount != step.viaStops.size() + 1)
-                || (step.stopCount < 0 && step.viaStops.isEmpty())) {
-            group.text(5, COUNT_ONLY_PREFIX + java.util.UUID.randomUUID());
-        }
+    static void write(Wire group, RoutePlan.Step step, int rgb, boolean liveTransit) {
+        List<RoutePlan.Stop> stations = TransitStopPositions.project(step);
         Wire vehicle = new Wire();
-        if (guidance) {
+        if (liveTransit) {
             // With no real-time status message, Maps sets has_realtime=false in Live Trips.
             vehicle.integer(7, switch (step.vehicle) {
                 case BUS -> 2;
@@ -82,27 +86,37 @@ final class NativeRouteTransit {
         if (icon != null) vehicle.message(23, icon);
         vehicle.message(1, stop(step.departureStop, step.geometry.get(0)));
         vehicle.message(2, stop(step.arrivalStop, step.geometry.get(step.geometry.size() - 1)));
-        for (RoutePlan.Stop via : step.viaStops) vehicle.message(8, stop(via.name, via.location));
+        for (RoutePlan.Stop via : stations) vehicle.message(8, stop(via.name, via.location));
         Wire line = new Wire();
         if (icon != null) line.message(1, icon);
         if (!step.lineName.isEmpty()) line.message(1, lineLabel(step.lineName, rgb));
-        // The boarding-header factory reads the HEADING component via yka.p.
-        if (!step.headsign.isEmpty()) line.message(1, label(7, step.headsign));
+        // Maps always counts the alighting stop. Explain an incomplete list next
+        // to the direction without renaming either endpoint or the line.
+        String heading = step.headsign;
+        if (stations.isEmpty() && step.stopCount != 1) {
+            String note = step.stopCount > 1 ? "共" + step.stopCount + "站，仅列下车站" : "中间站未知，仅计下车站";
+            heading = heading.isEmpty() ? note : heading + "（" + note + "）";
+        }
+        if (!heading.isEmpty()) line.message(1, label(7, heading));
         String stops = stopLabel(step);
         if (!stops.isEmpty()) line.message(1, label(2, stops)); // cjrb.RAW_TEXT
         // The transit list reads the last block even for a single ride with no transfers.
         Wire block = new Wire();
         block.message(1, line);
-        // The block spans boarding (index 0), the genuine intermediate stations and alighting.
-        // aaoj.bA bounds this range by the number of stations actually present in the message.
+        // Index zero is boarding. The alighting index also gives Maps its native stop count.
         block.integer(3, 0);
-        block.integer(4, step.viaStops.size() + 1);
+        block.integer(4, stations.size() + 1);
         if (step.durationSeconds >= 0) {
             Wire duration = NativeRouteTrip.duration(step.durationSeconds);
             vehicle.message(18, duration);
             block.message(5, duration); // aaoj.bB formats the ride duration for its detail row
+        } else if (liveTransit) {
+            // Unknown duration. Only the structural message belongs in the vehicle,
+            // with no numeric value or user-visible duration in the boarding block.
+            vehicle.message(18, new Wire());
         }
-        if (step.stopCount >= 0) vehicle.integer(3, step.stopCount);
+        if (step.stopCount > 0) vehicle.integer(3, step.stopCount);
+        else if (!stations.isEmpty()) vehicle.integer(3, stations.size() + 1);
         vehicle.message(13, block);
         group.message(6, vehicle);
     }

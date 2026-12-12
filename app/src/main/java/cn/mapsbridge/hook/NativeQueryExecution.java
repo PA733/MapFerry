@@ -1,494 +1,426 @@
 package cn.mapsbridge.hook;
 
 import android.app.Activity;
+import android.app.Application;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
-import android.widget.TextView;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 
-import dev.mapsbridge.core.Coordinates;
-
-/** Native typed place search contract for Maps 26.49.00.1032234246. Caller pins the version. */
+/** Divert only a published, online-capable standard search. Maps owns the request and cancellation. */
 final class NativeQueryExecution {
     interface Delegate {
-        TextView currentEditor();
-        Coordinates mainlandCenter(TextView editor);
-        boolean canAwaitCenter(TextView editor);
-        Coordinates mainlandCenter(Activity activity);
-        boolean canAwaitCenter(Activity activity);
-        boolean start(String query, Coordinates center, Completion completion);
+        boolean start(Activity owner, String query, long fixDeadline, Completion completion);
     }
 
     interface Completion {
         void success(Object response);
         void fallback();
         void cancel();
-        void onFinished(Runnable cleanup);
+        void onFinished(Runnable action);
+        void whileCurrent(Runnable action);
     }
 
-    private static final String TAG = "MapsBridgeQuery";
-    private static final long COMMIT_WINDOW_MS = 3000;
-    private final Handler main = new Handler(Looper.getMainLooper());
-    private final AtomicReference<Ticket> next = new AtomicReference<>();
-    private final AtomicInteger activitySession = new AtomicInteger();
-    private final Set<Pending> pendingRequests = ConcurrentHashMap.newKeySet();
-    private Ticket lastSubmission; // Written only from main-thread submit/pause callbacks.
-    private final ThreadLocal<Flight> launching = new ThreadLocal<>();
     private final Delegate delegate;
-    private final Method submit, execute, currentText, requestText, plainText, canceled, cancelRequest, complete;
-    private final Method searchSelectedText;
-    private final Method recentClick, dispatchRecent, requestProto;
-    private final Field rowContext, recentPage, rowDispatcher, recentActivity, requestOrigin;
-    private final ThreadLocal<Object> clickedDispatcher = new ThreadLocal<>();
-    private final Field selectedPayload, selectedDescriptor, selectedQuery, selectedPlace, selectedKind;
-    private final Method[] launch;
-    private final Method decodeResponse;
-    private final Field editModel, activeRequest, activeHandle;
-    private final Class<?> responseClass;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final AtomicInteger session = new AtomicInteger();
+    private final Map<Object, Pending> pending = new IdentityHashMap<>();
+    private final ThreadLocal<Object> originalOnly = new ThreadLocal<>();
+    private final Class<?> managerType, responseType;
+    private final Method start, proto, plain, serialize, receive, cancel, canceled, execute, decoder;
+    private final Field handleCallback, managerCallback, activeRequest, activeHandle, keyword;
+    private final Field transportMode, networkPolicy, stopped, requestListener;
+    private final Method networkAvailable, requestText;
+    private final Field outgoing, origin, options, selectionType;
+    private final Field presentationActivity, loadingRequestRef, heldRequestValue;
+    private final Method primaryFragment;
+    private final Object primarySlot;
 
-    private static final class Ticket {
-        final String query;
-        final Coordinates center;
-        final String reason;
-        final int editorInstance;
-        final int session;
-        final Object origin;
-        final long created = SystemClock.uptimeMillis();
-        final long expires = created + COMMIT_WINDOW_MS;
-        Ticket(String query, Coordinates center, String reason, int editorInstance, int session) {
-            this(query, center, reason, editorInstance, session, null);
-        }
-        Ticket(String query, Coordinates center, String reason, int editorInstance, int session, Object origin) {
-            this.query = query;
-            this.center = center;
-            this.reason = reason;
-            this.editorInstance = editorInstance;
-            this.session = session;
-            this.origin = origin;
-        }
-    }
-
-    private static final class Flight {
-        final Ticket ticket;
-        final Object owner, request;
-        Flight(Ticket ticket, Object owner, Object request) {
-            this.ticket = ticket;
-            this.owner = owner;
-            this.request = request;
-        }
-    }
-
-    private NativeQueryExecution(HostSymbols symbols, Delegate delegate) throws ReflectiveOperationException {
+    private NativeQueryExecution(HostSymbols s, Delegate delegate) throws ReflectiveOperationException {
         this.delegate = delegate;
-        Class<?> editor = symbols.type("aymz");
-        Class<?> model = symbols.type("aypp");
-        Class<?> reason = symbols.type("ayps");
-        Class<?> manager = symbols.type("awnr");
-        Class<?> request = symbols.type("awmp");
-        Class<?> handle = symbols.type("axma");
-        Class<?> standard = symbols.type("awnt");
-        Class<?> enroute = symbols.type("awnp");
-        Class<?> suggestion = symbols.type("ayqj");
-        Class<?> payload = symbols.type("crbw");
-        Class<?> descriptor = symbols.type("crgd");
-        Class<?> recent = symbols.type("ayyp");
-        Class<?> historyContext = symbols.type("ayxr");
-        Class<?> historyPage = symbols.type("aypo");
-        Class<?> dispatcher = symbols.type("ayqz");
-        Class<?> event = symbols.type("bdor");
-        Class<?> origin = symbols.type("cjbm");
-        Class<?> proto = symbols.type("crbo");
-        recentClick = symbols.declaredMethod(recent, "n", event);
-        rowContext = symbols.declaredField(recent, "b");
-        recentPage = symbols.field(historyContext, "c");
-        rowDispatcher = symbols.declaredField(recent, "i");
-        recentActivity = symbols.field(dispatcher, "a");
-        dispatchRecent = symbols.declaredMethod(dispatcher, "f", String.class, String.class, symbols.type("cjwe"), origin);
-        decodeResponse = symbols.declaredMethod(request, "f", symbols.type("crbs"), android.app.Application.class, symbols.type("axlv"));
-        requestProto = symbols.declaredMethod(request, "d");
-        requestOrigin = symbols.field(proto, "w");
-        searchSelectedText = symbols.declaredMethod(symbols.type("awgb"), "O",
-                suggestion, symbols.type("cjbm"), symbols.type("bdqt"), symbols.type("oqy"));
-        selectedPayload = symbols.field(suggestion, "c");
-        selectedDescriptor = symbols.field(payload, "c");
-        selectedPlace = symbols.field(payload, "h");
-        selectedQuery = symbols.field(descriptor, "d");
-        selectedKind = symbols.field(descriptor, "h");
-        responseClass = symbols.type("crbs");
-        submit = symbols.declaredMethod(editor, "b", reason, symbols.type("bdor"));
-        editModel = symbols.declaredField(editor, "b");
-        currentText = symbols.method(model, "r");
-        execute = symbols.declaredMethod(manager, "e", request);
-        activeRequest = symbols.declaredField(manager, "k");
-        activeHandle = symbols.declaredField(manager, "j");
-        requestText = symbols.declaredMethod(request, "e");
-        plainText = symbols.declaredMethod(request, "h");
-        canceled = symbols.method(request, "l");
-        cancelRequest = symbols.declaredMethod(manager, "a", request);
-        complete = symbols.declaredMethod(manager, "c", responseClass, symbols.type("io.grpc.Status$Code"), boolean.class);
-        launch = new Method[]{symbols.declaredMethod(standard, "c"), symbols.declaredMethod(enroute, "c")};
-        if (searchSelectedText.getReturnType() != void.class || selectedPayload.getType() != payload
-                || selectedDescriptor.getType() != descriptor || selectedPlace.getType() != symbols.type("cfts")
-                || selectedKind.getType() != int.class || selectedQuery.getType() != String.class
-                || recentClick.getReturnType() != void.class || rowContext.getType() != historyContext
-                || recentPage.getType() != historyPage || !historyPage.isEnum() || rowDispatcher.getType() != dispatcher
-                || !Activity.class.isAssignableFrom(recentActivity.getType()) || dispatchRecent.getReturnType() != void.class
-                || requestProto.getReturnType() != proto || requestOrigin.getType() != origin
-                || !reason.isEnum() || editModel.getType() != model || activeRequest.getType() != request
-                || activeHandle.getType() != handle || !handle.isAssignableFrom(standard)
-                || !handle.isAssignableFrom(enroute) || requestText.getReturnType() != String.class
-                || currentText.getReturnType() != String.class || plainText.getReturnType() != boolean.class
-                || canceled.getReturnType() != boolean.class || cancelRequest.getReturnType() != void.class
-                || submit.getReturnType() != void.class || execute.getReturnType() != void.class
-                || complete.getReturnType() != void.class || launch[0].getReturnType() != void.class
-                || launch[1].getReturnType() != void.class) {
-            throw new NoSuchMethodException("Unrecognized Maps submitted search contract");
+        managerType = s.type("awnr");
+        responseType = s.type("crbs");
+        Class<?> standard = s.type("awnt"), request = s.type("awmp"), protocol = s.type("crbo");
+        start = s.declaredMethod(standard, "c");
+        presentationActivity = s.declaredField(s.type("awfz"), "i");
+        Class<?> slot = s.type("oaa");
+        primarySlot = s.field(slot, "a").get(null);
+        primaryFragment = s.method(presentationActivity.getType(), "Q", slot);
+        loadingRequestRef = s.declaredField(s.type("awfy"), "ap");
+        heldRequestValue = s.declaredField(loadingRequestRef.getType(), "c");
+        if (!primaryFragment.getReturnType().isAssignableFrom(loadingRequestRef.getDeclaringClass())
+                || !Activity.class.isAssignableFrom(presentationActivity.getType())
+                || heldRequestValue.getType() != java.io.Serializable.class
+                || Modifier.isStatic(heldRequestValue.getModifiers()) || !slot.isInstance(primarySlot)) {
+            throw new NoSuchMethodException("Unsupported Maps request destination");
         }
-        editModel.setAccessible(true);
-        rowContext.setAccessible(true);
-        rowDispatcher.setAccessible(true);
-        activeHandle.setAccessible(true);
+        presentationActivity.setAccessible(true);
+        loadingRequestRef.setAccessible(true);
+        primaryFragment.setAccessible(true);
+        heldRequestValue.setAccessible(true);
+        transportMode = HostSymbols.finalField(standard, int.class);
+        stopped = HostSymbols.mutableField(standard, boolean.class);
+        requestListener = s.declaredField(request, "h");
+        if (!requestListener.getType().isInterface() || Modifier.isStatic(requestListener.getModifiers())) {
+            throw new NoSuchFieldException("Unsupported Maps response listener");
+        }
+        requestListener.setAccessible(true);
+        Class<?> network = s.type("axkb");
+        networkPolicy = HostSymbols.finalField(standard, network);
+        networkAvailable = s.declaredMethod(network, "q");
+        if (!network.isInterface() || networkAvailable.getReturnType() != boolean.class) {
+            throw new NoSuchMethodException("Unsupported Maps transport policy");
+        }
+        networkAvailable.setAccessible(true);
+        proto = s.declaredMethod(request, "d");
+        plain = s.declaredMethod(request, "h");
+        requestText = s.declaredMethod(request, "e");
+        keyword = s.field(protocol, "e");
+        outgoing = s.declaredField(standard, "r");
+        outgoing.setAccessible(true);
+        origin = s.field(protocol, "w");
+        options = HostSymbols.mutableField(request, s.type("oqy"));
+        selectionType = s.field(s.type("oqy"), "r");
+        serialize = s.method(s.type("cnrh"), "toByteArray");
+        execute = s.declaredMethod(managerType, "e", request);
+        cancel = s.declaredMethod(managerType, "a", request);
+        canceled = s.method(request, "l");
+        decoder = s.declaredMethod(request, "f", responseType, Application.class, s.type("axlv"));
+        Method complete = s.declaredMethod(managerType, "c", responseType, s.type("io.grpc.Status$Code"), boolean.class);
+        managerCallback = callbackField(managerType, complete);
+        handleCallback = HostSymbols.finalField(standard, managerCallback.getType());
+        receive = managerCallback.getType().getDeclaredMethods()[0];
+        activeRequest = s.declaredField(managerType, "k");
+        activeHandle = s.declaredField(managerType, "j");
+        if (start.getReturnType() != void.class || proto.getReturnType() != protocol
+                || outgoing.getType() != protocol || origin.getType() != s.type("cjbm")
+                || selectionType.getType() != int.class
+                || requestText.getReturnType() != String.class || keyword.getType() != String.class || plain.getReturnType() != boolean.class
+                || serialize.getReturnType() != byte[].class || activeRequest.getType() != request
+                || !activeHandle.getType().isAssignableFrom(standard) || canceled.getReturnType() != boolean.class
+                || cancel.getReturnType() != void.class || execute.getReturnType() != void.class) {
+            throw new NoSuchMethodException("Unsupported standard request contract");
+        }
+        for (Method m : new Method[]{start, proto, plain, requestText, serialize, receive, cancel, canceled, execute}) m.setAccessible(true);
         activeRequest.setAccessible(true);
-        for (Method m : new Method[]{currentText, requestText, plainText, canceled, cancelRequest,
-                complete, execute, launch[0], launch[1]}) {
-            m.setAccessible(true);
+        activeHandle.setAccessible(true);
+    }
+
+    private static Field callbackField(Class<?> manager, Method complete) throws NoSuchFieldException {
+        Field result = null;
+        for (Field f : manager.getDeclaredFields()) {
+            Class<?> type = f.getType();
+            if (!Modifier.isFinal(f.getModifiers()) || Modifier.isStatic(f.getModifiers()) || !type.isInterface()) continue;
+            Method[] methods = type.getDeclaredMethods();
+            if (methods.length != 1 || !Modifier.isAbstract(methods[0].getModifiers())
+                    || methods[0].getReturnType() != void.class
+                    || !Arrays.equals(methods[0].getParameterTypes(), complete.getParameterTypes())) continue;
+            if (result != null) throw new NoSuchFieldException("Ambiguous response callback");
+            result = f;
         }
+        if (result == null) throw new NoSuchFieldException("Missing response callback");
+        result.setAccessible(true);
+        return result;
     }
 
     static NativeQueryExecution install(HostHooks hooks, HostSymbols symbols, Delegate delegate)
             throws ReflectiveOperationException {
         NativeQueryExecution bridge = new NativeQueryExecution(symbols, delegate);
-        bridge.installHooks(hooks);
+        hooks.add(bridge.start, "standard-place-transport", chain -> {
+            if (bridge.divert(chain.getThisObject())) return null;
+            return chain.proceed();
+        });
         return bridge;
     }
 
-    void clear() {
-        activitySession.incrementAndGet();
-        next.set(null);
-        lastSubmission = null;
-        for (Pending pending : pendingRequests) pending.cancel();
+    private boolean terminal(Object handle) throws IllegalAccessException {
+        // The host's cancel/success methods write this latch under the handle monitor.
+        synchronized (handle) { return stopped.getBoolean(handle); }
     }
 
-    // Maps trims the IME's committed text before storing the query in its search model.
-    private static String submittedText(CharSequence text) {
-        return text == null ? "" : text.toString().trim();
+    private boolean mayGoOnline(Object handle) throws ReflectiveOperationException {
+        int mode = transportMode.getInt(handle);
+        // Mode 2 selects only the online API. Mode 1 can start it if this handle's
+        // own policy allows it. Mode 3 and unknown policies proceed in the host.
+        return mode == 2 || (mode == 1 && (boolean)networkAvailable.invoke(networkPolicy.get(handle)));
     }
 
-    private void installHooks(HostHooks hooks) {
-        // Install the submit observer last. Partial installation cannot arm a search.
-        hooks.add(cancelRequest, "place-query-cancel", chain -> {
-            Object result = chain.proceed();
-            for (Pending pending : pendingRequests) {
-                if (pending.flight.owner == chain.getThisObject() && pending.flight.request == chain.getArg(0)) {
-                    pending.cancel();
+    private boolean divert(Object handle) {
+        if (originalOnly.get() == handle) return false;
+        try {
+            Object callback = handleCallback.get(handle);
+            if (callback == null) return false;
+            Object owner = HostSymbols.finalField(callback.getClass(), managerType).get(callback);
+            // The manager publishes and starts its new handle inside its monitor.
+            // A caller that does not own it must not acquire it while holding this handle.
+            if (owner == null || !Thread.holdsLock(owner)) return false;
+            Object request = activeRequest.get(owner);
+            if (activeHandle.get(owner) != handle || managerCallback.get(owner) != callback
+                    || request == null || originalOnly.get() == request || !(boolean) plain.invoke(request)
+                    || !mayGoOnline(handle)) return false;
+            Object message = proto.invoke(request);
+            Object source = origin.get(message);
+            // The history dispatcher puts the click-specific origin in the request *before*
+            // scheduling it. Do not match by keyword/time or let a different handle claim it.
+            if (source == null || message != outgoing.get(handle)) return false;
+            String text = ((String) requestText.invoke(request)).trim();
+            if (text.isEmpty() || text.codePointCount(0, text.length()) > 80) return false;
+            Object flags = options.get(request);
+            Object listener = requestListener.get(request);
+            if (flags == null || !presentationActivity.getDeclaringClass().isInstance(listener)) return false;
+            KeywordRequestShape.Action action = KeywordRequestShape.action((byte[]) serialize.invoke(message),
+                    selectionType.getInt(flags));
+            if (action == null || (action != KeywordRequestShape.Action.RECENT
+                    && !text.equals(((String) keyword.get(message)).trim()))) return false;
+            if (terminal(handle) || (boolean) canceled.invoke(request)) return true;
+            synchronized (pending) {
+                if (pending.containsKey(handle)) return true;
+                Pending job = new Pending(owner, callback, handle, request, listener, text, session.get());
+                pending.put(handle, job);
+                // A single key event can start two different handles. The manager cancels
+                // the first during the same event. Check ownership before opening any IPC.
+                if (!main.postDelayed(job::begin, action == KeywordRequestShape.Action.KEYBOARD ? 150 : 0)) {
+                    pending.remove(handle);
+                    return false;
                 }
             }
-            return result;
-        });
-        for (Method method : launch) {
-            hooks.add(method, "place-query-start-" + method.getDeclaringClass().getName(), chain -> {
-                        Flight flight = launching.get();
-                        Object handle = chain.getThisObject();
-                        if (flight != null && activeHandle.get(flight.owner) == handle
-                                && activeRequest.get(flight.owner) == flight.request) {
-                            Pending pending = new Pending(flight, handle, method);
-                            // The native manager still owns its real cancellation handle. Only its
-                            // start operation is deferred. Do not retain a libxposed Chain off-thread.
-                            pendingRequests.add(pending);
-                            main.post(pending::begin);
-                            diagnostic("provider-request" + ids(flight, handle));
-                            return null;
-                        }
-                        return chain.proceed();
-                    });
+            log("transport-deferred " + action);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            log("transport-pass " + unavailable.getClass().getSimpleName());
+            return false;
         }
-        hooks.add(execute, "place-query-execute", chain -> {
-            Ticket ticket = next.get();
-            Object req = chain.getArg(0);
-            boolean matched = false;
-            if (ticket != null && ticket.expires >= SystemClock.uptimeMillis()) {
-                try {
-                    boolean same = ticket.query.equals(submittedText((String) requestText.invoke(req)));
-                    boolean plain = Boolean.TRUE.equals(plainText.invoke(req));
-                    boolean originMatches = ticket.origin == null || ticket.origin == requestOrigin.get(requestProto.invoke(req));
-                    matched = same && plain && originMatches;
-                    diagnostic("execute ticket=" + id(ticket) + " manager=" + id(chain.getThisObject())
-                            + " req=" + id(req) + " same=" + same + " plain=" + plain + " origin=" + originMatches);
-                } catch (ReflectiveOperationException unavailable) {
-                    diagnostic("request-unrecognized");
-                }
-            } else {
-                diagnostic("execute-unarmed manager=" + id(chain.getThisObject()) + " req=" + id(req));
-            }
-            if (!matched || !next.compareAndSet(ticket, null)) return chain.proceed();
-            Flight previous = launching.get();
-            launching.set(new Flight(ticket, chain.getThisObject(), req));
-            try {
-                return chain.proceed();
-            } finally {
-                if (previous == null) launching.remove(); else launching.set(previous);
-            }
-        });
-        // Search-history rows reach the request manager through an executor. The host puts
-        // the click's unique cjbm object on crbo.w before scheduling the native request.
-        hooks.add(dispatchRecent, "recent-text-request", chain -> {
-            Object dispatcher = chain.getThisObject();
-            if (dispatcher == clickedDispatcher.get() && chain.getArg(2) == null && chain.getArg(3) != null) {
-                try {
-                    Activity owner = (Activity) recentActivity.get(dispatcher);
-                    // awmp.e prefers the display query set by ayqz.f on oqy.j.
-                    String query = submittedText((String) chain.getArg(1));
-                    if (query.isEmpty()) query = submittedText((String) chain.getArg(0));
-                    Coordinates center = delegate.mainlandCenter(owner);
-                    if (!query.isEmpty() && (center == null ? delegate.canAwaitCenter(owner) : center.crs == Coordinates.Crs.WGS84)) {
-                        Ticket ticket = new Ticket(query, center, "RECENT_SEARCH", 0, activitySession.get(), chain.getArg(3));
-                        next.set(ticket);
-                        main.postDelayed(() -> next.compareAndSet(ticket, null), COMMIT_WINDOW_MS);
-                        diagnostic("recent-text-armed");
-                    }
-                } catch (ReflectiveOperationException | RuntimeException incompatible) {
-                    diagnostic("recent-text-unrecognized");
-                }
-            }
-            return chain.proceed();
-        });
-        // ayyp is the SEARCH history subtype. Place cards, delete, fill, route destinations,
-        // calendar events and Ask Maps each miss at least one of these two entry points.
-        hooks.add(recentClick, "recent-text-click", chain -> {
-            if (Looper.myLooper() != Looper.getMainLooper()) return chain.proceed();
-            next.set(null);
-            lastSubmission = null;
-            Object row = chain.getThisObject(), dispatcher = null;
-            try {
-                Enum<?> page = (Enum<?>) recentPage.get(rowContext.get(row));
-                if (page != null && "HOMESCREEN_SEARCH".equals(page.name())) dispatcher = rowDispatcher.get(row);
-            } catch (IllegalAccessException | RuntimeException inaccessible) {
-                diagnostic("recent-click-unrecognized");
-            }
-            Object previous = clickedDispatcher.get();
-            clickedDispatcher.set(dispatcher);
-            try {
-                return chain.proceed();
-            } finally {
-                if (previous == null) clickedDispatcher.remove(); else clickedDispatcher.set(previous);
-            }
-        });
-        // In this build SearchSuggestFragment sends only a search action here. Opening an
-        // embedded place card, using the fill-arrow, or tapping the mic follows other paths.
-        // O -> P -> ap -> awnr.e is synchronous, so this ticket can only match that action.
-        hooks.add(searchSelectedText, "place-completion-query", chain -> {
-            if (Looper.myLooper() != Looper.getMainLooper()) return chain.proceed();
-            next.set(null);
-            lastSubmission = null;
-            Ticket ticket = null;
-            try {
-                ticket = selectedTextTicket(chain.getArg(0));
-            } catch (ReflectiveOperationException | RuntimeException unavailable) {
-                diagnostic("completion-unrecognized");
-            }
-            if (ticket == null) return chain.proceed();
-            next.set(ticket);
-            try {
-                return chain.proceed();
-            } finally {
-                next.compareAndSet(ticket, null);
-            }
-        });
-        hooks.add(submit, "place-query-commit", chain -> {
-            boolean armed = false;
-            String reason = ((Enum<?>) chain.getArg(0)).name();
-            if (Looper.myLooper() == Looper.getMainLooper()
-                    && ("ENTER_KEY".equals(reason) || "SEARCH_FOR_QUERY_SUGGESTION".equals(reason))) {
-                try {
-                    diagnostic("text-commit-observed " + reason + " controller=" + id(chain.getThisObject()));
-                    TextView view = delegate.currentEditor();
-                    Coordinates center = view == null ? null : delegate.mainlandCenter(view);
-                    if (view == null) {
-                        diagnostic("commit-without-editor");
-                    } else if (center == null ? !delegate.canAwaitCenter(view) : center.crs != Coordinates.Crs.WGS84) {
-                        diagnostic("commit-without-eligible-center");
-                    } else {
-                        String text = submittedText((String) currentText.invoke(editModel.get(chain.getThisObject())));
-                        if (!text.isEmpty() && text.equals(submittedText(view.getText()))) {
-                            Ticket ticket = new Ticket(text, center, reason, System.identityHashCode(view),
-                                    activitySession.get());
-                            Ticket previous = lastSubmission;
-                            // A hardware Enter can be delivered through both the editor and its
-                            // key listener in the same event. Start the same query only once.
-                            if (previous != null && ticket.created - previous.created < 150
-                                    && ticket.editorInstance == previous.editorInstance
-                                    && ticket.reason.equals(previous.reason) && ticket.query.equals(previous.query)) {
-                                diagnostic("duplicate-submit");
-                                return null;
-                            }
-                            lastSubmission = ticket;
-                            next.set(ticket);
-                            main.postDelayed(() -> {
-                                next.compareAndSet(ticket, null);
-                                if (lastSubmission == ticket) lastSubmission = null;
-                            }, COMMIT_WINDOW_MS);
-                            diagnostic("typed-submit ticket=" + id(ticket));
-                            armed = true;
-                        } else {
-                            diagnostic("commit-text-mismatch-or-empty");
-                        }
-                    }
-                } catch (ReflectiveOperationException | RuntimeException unavailable) {
-                    diagnostic("editor-unrecognized");
-                }
-            }
-            if (!armed) {
-                next.set(null);
-                lastSubmission = null;
-            }
-            return chain.proceed();
-        });
     }
 
-    private Ticket selectedTextTicket(Object selected) throws IllegalAccessException {
-        Object payload = selectedPayload.get(selected);
-        if (payload == null || selectedPlace.get(payload) != null) return null;
-        Object descriptor = selectedDescriptor.get(payload);
-        if (descriptor == null) return null;
-        int kind = selectedKind.getInt(descriptor);
-        diagnostic("completion-search kind=" + kind);
-        // Raw kind 2 is distinguished by the host's place/cached-result selection branch.
-        // Keep it and unknown types on Maps, even if they carry a printable query string.
-        if (kind != 0 && kind != 1) return null;
-        String query = submittedText((String) selectedQuery.get(descriptor));
-        TextView view = delegate.currentEditor();
-        if (query.isEmpty() || view == null) return null;
-        Coordinates center = delegate.mainlandCenter(view);
-        if (center == null ? !delegate.canAwaitCenter(view) : center.crs != Coordinates.Crs.WGS84) return null;
-        diagnostic("completion-query-armed");
-        return new Ticket(query, center, "TEXT_COMPLETION", System.identityHashCode(view), activitySession.get());
+    void clear() {
+        session.incrementAndGet();
+        Pending[] outstanding;
+        synchronized (pending) {
+            outstanding = pending.values().toArray(new Pending[0]);
+        }
+        for (Pending job : outstanding) job.cancel();
     }
 
     private final class Pending implements Completion {
-        final Flight flight;
-        final Object handle;
-        final Method originalStart;
-        final AtomicBoolean finished = new AtomicBoolean();
-        final Runnable timeout = this::fallback;
-        private Runnable cleanup; // Registered and invoked on the main thread.
+        final Object owner, callback, handle, request, listener;
+        final String text;
+        final int epoch;
+        final long started = SystemClock.uptimeMillis();
+        final Runnable tick = this::check;
+        boolean closed;  // All lifecycle operations below run on the main looper.
+        Runnable cleanup;
+        boolean hadDestination, lostDestination;
 
-        Pending(Flight flight, Object handle, Method originalStart) {
-            this.flight = flight;
+        Pending(Object owner, Object callback, Object handle, Object request, Object listener, String text, int epoch) {
+            this.owner = owner;
+            this.callback = callback;
             this.handle = handle;
-            this.originalStart = originalStart;
+            this.request = request;
+            this.listener = listener;
+            this.text = text;
+            this.epoch = epoch;
+        }
+
+        boolean destinationLost() throws ReflectiveOperationException {
+            // The native request listener owns the activity's presentation registry. Sample
+            // its current destination on the main looper. Only a positive request identity
+            // establishes ownership. A loading destination can legitimately be replaced by another
+            // instance that binds the same request.
+            if (lostDestination) return true;
+            Object activity = presentationActivity.get(listener);
+            Object top = activity == null ? null : primaryFragment.invoke(activity, primarySlot);
+            Object holder = loadingRequestRef.getDeclaringClass().isInstance(top) ? loadingRequestRef.get(top) : null;
+            // The public holder getter waits for readiness. Read its verified backing value
+            // under the same monitor without waiting for a pending fragment transaction.
+            Object bound = null;
+            if (holder != null) synchronized (holder) { bound = heldRequestValue.get(holder); }
+            if (bound == request) {
+                hadDestination = true;
+            } else if (hadDestination) {
+                lostDestination = true;
+            }
+            return lostDestination;
+        }
+
+        boolean current() throws ReflectiveOperationException {
+            return activeHandle.get(owner) == handle && activeRequest.get(owner) == request
+                    && requestListener.get(request) == listener && !terminal(handle) && !destinationLost();
         }
 
         void begin() {
-            if (finished.get()) return;
+            if (closed) return;
+            check();
+            if (closed) return;
             try {
-                synchronized (flight.owner) {
-                    if (!isCurrent() || activitySession.get() != flight.ticket.session) {
-                        diagnostic("stale-before-provider" + ids(flight, handle)
-                                + " activeReq=" + id(activeRequest.get(flight.owner))
-                                + " activeHandle=" + id(activeHandle.get(flight.owner)));
-                        cancel();
-                        return;
-                    }
-                }
-                diagnostic("provider-begin" + ids(flight, handle));
-                main.postDelayed(timeout, 16_000);
-                if (!delegate.start(flight.ticket.query, flight.ticket.center, this)) fallback();
-            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                Activity activity = (Activity) presentationActivity.get(listener);
+                // The hardware-key coalescing interval counts toward the 2.5 s location budget.
+                if (!delegate.start(activity, text, started + 2500, this)) fallback();
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
                 fallback();
             }
         }
 
-        private boolean isCurrent() throws IllegalAccessException {
-            return activeRequest.get(flight.owner) == flight.request && activeHandle.get(flight.owner) == handle;
-        }
-
-        @Override public void success(Object response) { finish(response, false); }
-        @Override public void fallback() { finish(null, false); }
-        @Override public void cancel() { finish(null, true); }
-        @Override public void onFinished(Runnable action) {
-            if (finished.get()) action.run(); else cleanup = action;
-        }
-
-        private void finish(Object response, boolean cancel) {
-            if (!finished.compareAndSet(false, true)) return;
-            pendingRequests.remove(this);
-            main.removeCallbacks(timeout);
-            main.post(() -> {
-                if (cleanup != null) {
-                    Runnable action = cleanup;
-                    cleanup = null;
-                    action.run();
-                }
-                synchronized (flight.owner) {
-                    try {
-                        if (!isCurrent()) {
-                            diagnostic("stale-after-provider" + ids(flight, handle));
-                            return; // Back, cancellation or a more recent host request.
-                        }
-                        if (cancel || activitySession.get() != flight.ticket.session) {
-                            cancelRequest.invoke(flight.owner, flight.request);
-                            diagnostic("native-canceled");
-                        } else if (responseClass.isInstance(response)) {
-                            // Null status is success in this controller. The response itself is
-                            // delivered by the same path that clears the handle and notifies Maps.
-                            deliver(response);
-                        } else {
-                            // Outside execute() so the hook proceeds normally, exactly once.
-                            originalStart.invoke(handle);
-                            diagnostic("google-resumed");
-                        }
-                    } catch (ReflectiveOperationException | RuntimeException incompatible) {
-                        diagnostic("host-completion-failed");
-                    }
-                }
-            });
-        }
-
-        private void deliver(Object response) throws ReflectiveOperationException {
+        void check() {
+            if (closed) return;
             try {
-                complete.invoke(flight.owner, response, null, false);
-                diagnostic("provider-delivered");
-            } catch (InvocationTargetException failure) {
-                // The native controller clears its handle *before* decoding the response. If
-                // the decoder rejected a row, the old handle is now canceled. Re-enter the
-                // controller to create a fresh native handle, but only before anyone has
-                // replaced/canceled this request or received a completion notification.
-                Throwable cause = failure.getCause();
-                boolean decoderFailed = false;
-                if (cause instanceof RuntimeException) {
-                    for (StackTraceElement frame : cause.getStackTrace()) {
-                        if (decodeResponse.getDeclaringClass().getName().equals(frame.getClassName())
-                                && decodeResponse.getName().equals(frame.getMethodName())) {
-                            decoderFailed = true;
-                            break;
+                synchronized (owner) {
+                    if (!current() || epoch != session.get() || (boolean)canceled.invoke(request)) {
+                        cancel();
+                        return;
+                    }
+                }
+                if (SystemClock.uptimeMillis() - started >= 16_000) fallback();
+                else main.postDelayed(tick, 200);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                fallback();
+            }
+        }
+
+        @Override public void whileCurrent(Runnable action) {
+            if (closed) return;
+            synchronized (owner) {
+                try {
+                    if (epoch != session.get() || !current() || (boolean)canceled.invoke(request)) {
+                        cancel();
+                        return;
+                    }
+                    if (!mayGoOnline(handle)) {
+                        fallback();
+                        return;
+                    }
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
+                    fallback();
+                    return;
+                }
+                action.run();
+            }
+        }
+
+        @Override public void onFinished(Runnable action) {
+            if (closed) action.run();
+            else cleanup = action;
+        }
+
+        @Override public void cancel() { finish(null, true); }
+        @Override public void fallback() { finish(null, false); }
+        @Override public void success(Object response) { finish(response, false); }
+
+        void finish(Object response, boolean cancelOnly) {
+            if (closed) return;
+            closed = true;
+            synchronized (pending) { pending.remove(handle); }
+            main.removeCallbacks(tick);
+            if (cleanup != null) {
+                try {
+                    cleanup.run();
+                } catch (RuntimeException failure) {
+                    log("transport-cleanup-failed " + failure.getClass().getSimpleName());
+                }
+            }
+            synchronized (owner) {
+                try {
+                    // Even if the owner has not yet cleared both slots, qM() may have
+                    // notified the request listener already. Do not send a second cancellation.
+                    boolean pair = activeHandle.get(owner) == handle && activeRequest.get(owner) == request;
+                    Object liveListener = requestListener.get(request);
+                    boolean sameListener = liveListener == listener;
+                    boolean dead = terminal(handle);
+                    boolean requestCanceled = (boolean)canceled.invoke(request);
+                    if (!pair || dead || requestCanceled || liveListener == null || lostDestination) {
+                        log("transport-stale-discard");
+                        return;
+                    }
+                    if (!sameListener) {
+                        // A still-current job was adopted by a new listener. Resume native
+                        // processing without delivering the previous conversion or canceling the adopter.
+                        if (epoch == session.get()) resumeNative();
+                        return;
+                    }
+                    boolean deliverable;
+                    try {
+                        if (destinationLost()) {
+                            log("transport-stale-discard");
+                            return;
+                        }
+                        deliverable = responseType.isInstance(response) && mayGoOnline(handle);
+                    } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                        // A lost policy or presentation accessor must not strand a still-owned,
+                        // deferred request. Only Maps can complete it safely now.
+                        deliverable = false;
+                    }
+                    if (cancelOnly || epoch != session.get()) {
+                        cancel.invoke(owner, request);
+                        log("transport-canceled");
+                    } else if (deliverable) {
+                        // Claim the same latch as native success while owning both the active
+                        // request and this unstarted handle. Release the handle BEFORE the callback.
+                        synchronized (handle) {
+                            if (stopped.getBoolean(handle)) return;
+                            stopped.setBoolean(handle, true);
+                        }
+                        deliver(response);
+                    } else {
+                        resumeNative();
+                    }
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                    log("transport-finish-failed " + failure.getClass().getSimpleName());
+                }
+            }
+        }
+
+        void resumeNative() throws ReflectiveOperationException {
+            synchronized (handle) {
+                if (stopped.getBoolean(handle)) return;
+                replay(handle, start, handle);
+            }
+            log("transport-google-resumed");
+        }
+
+        void deliver(Object response) throws ReflectiveOperationException {
+            try {
+                receive.invoke(callback, response, null, false);
+                log("transport-provider-delivered");
+            } catch (InvocationTargetException failed) {
+                Throwable cause = failed.getCause();
+                if (cause instanceof RuntimeException && activeRequest.get(owner) == null
+                        && activeHandle.get(owner) == null && !(boolean)canceled.invoke(request)) {
+                    for (StackTraceElement f : cause.getStackTrace()) {
+                        if (decoder.getDeclaringClass().getName().equals(f.getClassName()) && decoder.getName().equals(f.getMethodName())) {
+                            // The host cleared its native handle before decoding. Reissue the
+                            // same request with interception bypassed through its new handle.
+                            replay(request, execute, owner, request);
+                            log("transport-decoder-google-resumed");
+                            return;
                         }
                     }
                 }
-                if (!decoderFailed || activeRequest.get(flight.owner) != null || activeHandle.get(flight.owner) != null
-                        || Boolean.TRUE.equals(canceled.invoke(flight.request)) || next.get() != null) throw failure;
-                execute.invoke(flight.owner, flight.request);
-                diagnostic("decoder-google-resumed");
+                throw failed;
             }
         }
     }
 
-    private static void diagnostic(String stage) {
-        if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, stage);
+    private void replay(Object identity, Method method, Object receiver, Object... args)
+            throws ReflectiveOperationException {
+        Object previous = originalOnly.get();
+        originalOnly.set(identity);
+        try {
+            method.invoke(receiver, args);
+        } finally {
+            if (previous == null) originalOnly.remove();
+            else originalOnly.set(previous);
+        }
     }
 
-    private static String id(Object o) { return Integer.toHexString(System.identityHashCode(o)); }
-
-    private static String ids(Flight f, Object handle) {
-        return " manager=" + id(f.owner) + " req=" + id(f.request) + " handle=" + id(handle);
+    private static void log(String stage) {
+        if (Log.isLoggable("MapsBridgeQuery", Log.DEBUG)) Log.d("MapsBridgeQuery", stage);
     }
 }

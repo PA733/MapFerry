@@ -32,12 +32,12 @@ import java.util.zip.ZipFile;
 final class HostDiscovery {
     private static final String TAG = "MapsBridgeLocator";
 
-    static JSONObject fastVerified(Context host, long versionCode, String modulePath) {
+    static JSONObject fastVerified(ApplicationInfo app, long versionCode, String modulePath) {
         try (ZipFile module = new ZipFile(modulePath)) {
             JSONObject verified = packagedProfile(module, versionCode);
             if (verified == null) return null;
             JSONArray identities = verified.optJSONArray("apkInstallIdentity");
-            List<String> apks = installedPaths(host.getApplicationInfo());
+            List<String> apks = installedPaths(app);
             if (identities == null || identities.length() != apks.size()
                     || verified.getJSONArray("apkSha256").length() != apks.size()) return null;
             List<String> expected = new ArrayList<>(apks.size());

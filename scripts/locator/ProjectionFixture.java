@@ -6,6 +6,7 @@ import dalvik.system.PathClassLoader;
 import org.json.JSONObject;
 
 import cn.mapsbridge.ipc.SearchClient;
+import cn.mapsbridge.ipc.PlaceAliasStore;
 
 import java.io.FileInputStream;
 import java.lang.reflect.Constructor;
@@ -56,8 +57,13 @@ public final class ProjectionFixture {
             digests.add(hex.toString());
         }
         List<String> expected = new ArrayList<>();
-        org.json.JSONArray entries = profile.getJSONObject("target").getJSONArray("apks");
-        for (int i = 0; i < entries.length(); i++) expected.add(entries.getJSONObject(i).getString("sha256"));
+        if (profile.has("apkSha256")) {
+            org.json.JSONArray hashes = profile.getJSONArray("apkSha256");
+            for (int i = 0; i < hashes.length(); i++) expected.add(hashes.getString(i));
+        } else {
+            org.json.JSONArray entries = profile.getJSONObject("target").getJSONArray("apks");
+            for (int i = 0; i < entries.length(); i++) expected.add(entries.getJSONObject(i).getString("sha256"));
+        }
         Collections.sort(expected);
         Collections.sort(digests);
         if (!expected.equals(digests)) throw new IllegalArgumentException("APK set differs from static report");
@@ -77,6 +83,7 @@ public final class ProjectionFixture {
             inspectPayload(symbols);
             return;
         }
+        verifyPublication(host, symbols);
         Class<?> encoder = symbols.type("cndb");
         System.out.println("Coordinate encoder has (double,double,int)=" + constructorExists(encoder, double.class, double.class, int.class)
                 + ", (double,double)=" + constructorExists(encoder, double.class, double.class));
@@ -84,7 +91,7 @@ public final class ProjectionFixture {
         HostProjectionCheck.verifySuggestions(symbols, sample);
         System.out.println("PASS independent native suggestion text, display title, icon and search modes");
         verify(host, profile);
-        System.out.println("PASS native response row, title, address, latitude/longitude, end-of-list, submit modes and suggestion fields");
+        System.out.println("PASS native response row, title, address, latitude/longitude and end-of-list");
         bindAdapters(symbols);
         System.out.println("PASS query, suggestion, pin renderer, map coordinate, pin selection adapters constructed");
         verifyCard(symbols);
@@ -112,6 +119,33 @@ public final class ProjectionFixture {
     }
 
     /** Decode each rendered row with the same waypoint factory used by the native picker. */
+    // A shell process has no initialized Maps Application. Instantiate only
+    // the host's capture, and exercise the ordinary lookup without a lifecycle.
+    private static void verifyPublication(ClassLoader loader, HostSymbols s) throws Exception {
+        String details = s.type("atlo").getName();
+        if (!"atlo".equals(details) && !"atiz".equals(details)) return;
+        boolean reference = "atlo".equals(details);
+        Class<?> app = loader.loadClass("com.google.android.apps.gmm.base.app.GoogleMapsApplication");
+        Class<?> unsafe = Class.forName("sun.misc.Unsafe");
+        Field instance = unsafe.getDeclaredField("theUnsafe");
+        instance.setAccessible(true);
+        Object application = unsafe.getMethod("allocateInstance", Class.class).invoke(instance.get(null), app);
+        Class<?> capture = loader.loadClass(reference ? "oyd" : "oxt");
+        Constructor<?> constructor = capture.getDeclaredConstructor(loader.loadClass(reference ? "ncm" : "ncd"));
+        constructor.setAccessible(true);
+        Object holder = constructor.newInstance(application);
+        Class<?> publisher = loader.loadClass(reference ? "bfny" : "bflm");
+        @SuppressWarnings("unchecked")
+        var slot = (java.util.concurrent.atomic.AtomicReference<Object>) publisher.getField("a").get(null);
+        if (!slot.compareAndSet(null, holder)) throw new AssertionError("Expected an empty fixture publisher");
+        try {
+            if (MapsApplication.published(loader, reference) != application) throw new AssertionError("Wrong Application");
+        } finally {
+            slot.compareAndSet(holder, null);
+        }
+        System.out.println("PASS process application capture read without platform lookup");
+    }
+
     private static void verifyRouteSuggestions(HostSymbols symbols) throws ReflectiveOperationException {
         Class<?> payloadType = symbols.type("crbw");
         String waypointClass = switch (payloadType.getName()) {
@@ -128,37 +162,54 @@ public final class ProjectionFixture {
                 new SearchClient.Result("fixture-a", "广州塔（甲入口）", "阅江西路", 23.106, 113.325, Double.NaN),
                 new SearchClient.Result("fixture-b", "广州塔（乙入口）", "阅江西路", 23.108, 113.328, Double.NaN));
         NativeSuggestionsModel suggestions = new NativeSuggestionsModel(symbols);
-        Field rowPayload = symbols.field(symbols.type("ayqj"), "c");
-        if ("crbw".equals(payloadType.getName())) {
-            HostSymbols baseline = new HostSymbols(payloadType.getClassLoader());
-            new NativePinCard(baseline);
-            SearchClient.Result selected = samples.get(0);
-            String id = "0x6d617073ffff0001:0xffffffffffffffff";
-            Object row = suggestions.row(selected, false, id);
-            Object payload = rowPayload.get(row);
-            Object detail = payloadType.getField("h").get(payload);
-            Class<?> template = detail.getClass();
-            Object location = template.getField("h").get(detail);
-            if ((payloadType.getField("b").getInt(payload) & 32) == 0
-                    || !id.equals(template.getField("d").get(detail))
-                    || !selected.name.equals(template.getField("g").get(detail))
-                    || location == null || location.getClass().getField("c").getDouble(location) != selected.longitude
-                    || location.getClass().getField("d").getDouble(location) != selected.latitude) {
-                throw new AssertionError("Selected home row lacks its native feature reference or WGS84 anchor");
+        Field detailField = HostSymbols.mutableField(payloadType, symbols.type("cfts"));
+        Field anchor = HostSymbols.mutableField(detailField.getType(), symbols.type("cefu"));
+        Object home = suggestions.build(false, samples);
+        List<Object> owned = new ArrayList<>();
+        suggestions.coordinatePoints(home, samples, owned::add);
+        List<?> homeRows = suggestions.candidates(home);
+        for (int i = 0; i < samples.size(); i++) {
+            Object detail = detailField.get(homeRows.get(i)), location = anchor.get(detail);
+            if (location == null || location != owned.get(i) || !samples.get(i).name.equals(detail.getClass().getField("g").get(detail))
+                    || location.getClass().getField("c").getDouble(location) != samples.get(i).longitude
+                    || location.getClass().getField("d").getDouble(location) != samples.get(i).latitude) {
+                throw new AssertionError("Unidentified home row lost its native title or coordinate");
             }
-            System.out.println("PASS home selection template and current-list pin selection adapter");
         }
-        for (String mode : Arrays.asList("START_LOCATION", "END_LOCATION")) {
-            Object source = symbols.enumValue("aypz", mode);
-            NativeSuggestionsModel.Page page = suggestions.build(source, "广州塔", samples);
-            Object response = page.response;
-            List<?> rows = (List<?>) response.getClass().getField("c").get(response);
-            if (response.getClass().getField("a").get(response) != source || rows.size() != samples.size()) {
-                throw new AssertionError(mode + " returned the wrong suggestion page");
+        System.out.println("PASS both coordinate-only home rows retain title and WGS84 anchor");
+        Constructor<PlaceAliasStore.Alias> alias = PlaceAliasStore.Alias.class.getDeclaredConstructor(long.class, long.class);
+        alias.setAccessible(true);
+        Constructor<SearchClient.Result> row = SearchClient.Result.class.getDeclaredConstructor(String.class, String.class,
+                String.class, double.class, double.class, double.class, PlaceAliasStore.Alias.class);
+        row.setAccessible(true);
+        List<SearchClient.Result> identified = new ArrayList<>();
+        for (SearchClient.Result item : samples) {
+            identified.add(row.newInstance(item.id, item.name, item.address, item.latitude, item.longitude, Double.NaN,
+                    alias.newInstance(0xfff123456789abcdL, -1L - identified.size())));
+        }
+        List<?> encoded = suggestions.candidates(suggestions.build(false, identified));
+        for (int i = 0; i < identified.size(); i++) {
+            Object payload = encoded.get(i), detail = detailField.get(payload), location = anchor.get(detail);
+            SearchClient.Result item = identified.get(i);
+            String id = NativePlaceResponse.featureId(item.alias);
+            Object ref = detail.getClass().getField("f").get(detail);
+            Object keys = ref.getClass().getField("c").get(ref);
+            if ((payloadType.getField("b").getInt(payload) & 32) == 0
+                    || !id.equals(detail.getClass().getField("d").get(detail)) || !id.equals(keys.getClass().getField("c").get(keys))
+                    || !item.name.equals(detail.getClass().getField("g").get(detail))
+                    || location == null || location.getClass().getField("c").getDouble(location) != item.longitude
+                    || location.getClass().getField("d").getDouble(location) != item.latitude) {
+                throw new AssertionError("Home template lost its native feature reference or WGS84 anchor");
             }
+        }
+        System.out.println("PASS full home response contains matching root and nested IDs in both templates");
+        for (String mode : Arrays.asList("START_LOCATION", "END_LOCATION")) {
+            Enum<?> source = (Enum<?>) symbols.enumValue("aypz", mode);
+            Object response = suggestions.build(NativeSuggestionsModel.isRouteEndpoint(source), samples);
+            List<?> rows = suggestions.candidates(response);
+            if (rows.size() != samples.size()) throw new AssertionError(mode + " candidate count");
             for (int i = 0; i < rows.size(); i++) {
-                // A WGS84 place waypoint needs no Context. Maps uses it for "My location".
-                Object parsed = decode.invoke(null, rowPayload.get(rows.get(i)), null);
+                Object parsed = decode.invoke(null, rows.get(i), null);
                 Object coordinates = point.invoke(parsed);
                 SearchClient.Result sample = samples.get(i);
                 if (!sample.name.equals(title.invoke(parsed)) || coordinates == null
@@ -179,7 +230,6 @@ public final class ProjectionFixture {
         construct(NativeResultPins.class, symbols, null);
         bindSelectedPin(symbols);
         construct(NativeMapCoordinates.class, symbols, java.util.function.Consumer.class);
-        construct(NativePinSelection.class, symbols, NativePinSelection.Opener.class);
     }
 
     private static void bindSelectedPin(HostSymbols symbols) throws ReflectiveOperationException {
@@ -189,11 +239,11 @@ public final class ProjectionFixture {
         selected.newInstance(symbols, null, null);
     }
 
-    private static void construct(Class<?> type, HostSymbols symbols, Class<?> delegateType) throws ReflectiveOperationException {
+    private static Object construct(Class<?> type, HostSymbols symbols, Class<?> delegateType) throws ReflectiveOperationException {
         Class<?>[] types = delegateType == null ? new Class<?>[]{HostSymbols.class} : new Class<?>[]{HostSymbols.class, delegateType};
         Constructor<?> constructor = type.getDeclaredConstructor(types);
         constructor.setAccessible(true);
-        constructor.newInstance(delegateType == null ? new Object[]{symbols} : new Object[]{symbols, null});
+        return constructor.newInstance(delegateType == null ? new Object[]{symbols} : new Object[]{symbols, null});
     }
 
     private static void verifyCard(HostSymbols symbols) throws ReflectiveOperationException {

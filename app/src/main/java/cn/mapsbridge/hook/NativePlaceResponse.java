@@ -47,7 +47,7 @@ final class NativePlaceResponse {
                     || place.name == null || place.name.isEmpty()) {
                 throw new IllegalArgumentException("Incomplete search result");
             }
-            if (featureId(place.alias) != null) {
+            if (hasDetailId(place)) {
                 locationKeys.add(null);
                 continue;
             }
@@ -79,13 +79,13 @@ final class NativePlaceResponse {
             // results unkeyed so that selecting one cannot open a different merchant.
             String key = locationKeys.get(i);
             String featureId = featureId(place.alias);
+            if (!hasDetailId(place)) {
+                // This row already contains all available information. Do not let
+                // a coordinate lookup replace its known name with a numeric label.
+                row.integer(16, 1);
+            }
             if (featureId != null || !ambiguous.contains(key)) {
-                Wire identifier = new Wire();
-                if (featureId != null) identifier.text(1, featureId);
-                else identifier.text(5, key); // ccnl.g: normalized coordinate-only lookup
-                Wire reference = new Wire();
-                reference.message(1, identifier); // ckxw.c
-                row.message(162, reference); // cqyu.h
+                row.message(162, reference(featureId, ambiguous.contains(key) ? null : key));
             }
             response.message(1, row);
         }
@@ -101,6 +101,21 @@ final class NativePlaceResponse {
         query.message(3, fragment);
         response.message(6, query);
         return parse.invoke(null, defaultResponse, response.toByteArray());
+    }
+
+    private static boolean hasDetailId(SearchClient.Result place) {
+        return place.id != null && !place.id.isEmpty() && featureId(place.alias) != null;
+    }
+
+    static Wire featureReference(String featureId) { return reference(featureId, null); }
+
+    private static Wire reference(String featureId, String coordinate) {
+        Wire identifier = new Wire();
+        if (featureId != null) identifier.text(1, featureId);
+        if (coordinate != null) identifier.text(5, coordinate);
+        Wire reference = new Wire();
+        reference.message(1, identifier); // ckxw.c
+        return reference;
     }
 
     static String featureId(PlaceAliasStore.Alias alias) {

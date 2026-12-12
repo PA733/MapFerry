@@ -10,9 +10,12 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 import dev.mapsbridge.core.Coordinates;
@@ -24,27 +27,29 @@ final class NativeMapCoordinates {
     private volatile WeakReference<Activity> alreadyResumed = new WeakReference<>(null);
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Consumer<Activity> redraw;
-    private final Method resume, pause, changed, activeLayers, current, mapView;
-    private final Field holder, activity, source, controller, latitude, longitude;
+    private final Method activeLayers, current, subscribe, unsubscribe, mapView;
+    private final Field registry, controllers, source, latitude, longitude;
+    private final Class<?> observer;
+    private final Map<Activity, Subscription> subscriptions = new WeakHashMap<>();
+    private record Subscription(Object state, Object listener) {}
     private final Constructor<?> point;
     private final Object satellite, terrain, unknown;
 
-    private NativeMapCoordinates(HostSymbols symbols, Consumer<Activity> redraw)
+    NativeMapCoordinates(HostSymbols symbols, Consumer<Activity> redraw)
             throws ReflectiveOperationException {
         this.redraw = redraw;
         Class<?> layers = symbols.type("ajnt");
-        Class<?> updates = symbols.type("ajns");
-        resume = symbols.method(layers, "mV");
-        pause = symbols.method(layers, "c");
-        changed = symbols.method(updates, "a", Set.class, Set.class, boolean.class);
-        controller = symbols.declaredField(updates, "a");
-        controller.setAccessible(true);
+        Class<?> directory = symbols.type("ajjd");
+        registry = HostSymbols.mutableField(symbols.type("myb"), directory);
+        controllers = HostSymbols.finalField(directory, ConcurrentMap.class);
         source = symbols.field(layers, "f");
         activeLayers = symbols.method(symbols.type("ajny"), "b");
-        current = symbols.method(symbols.type("bntn"), "c");
-        holder = symbols.declaredField(layers, "z");
-        holder.setAccessible(true);
-        activity = symbols.field(symbols.type("ouj"), "a");
+        Class<?> state = symbols.type("bntn");
+        current = symbols.method(state, "c");
+        observer = symbols.type("bntu");
+        subscribe = symbols.method(state, "d", observer, Executor.class);
+        unsubscribe = symbols.method(state, "h", observer);
+        if (!observer.isInterface() || activeLayers.getReturnType() != state) throw new NoSuchMethodException("Map layer state");
         Class<?> layerKind = symbols.type("ajnv");
         satellite = symbols.field(layerKind, "d").get(null);
         terrain = symbols.field(layerKind, "e").get(null);
@@ -56,54 +61,94 @@ final class NativeMapCoordinates {
         point = symbols.constructor(coordinates, double.class, double.class);
     }
 
-    static NativeMapCoordinates install(HostHooks hooks, HostSymbols symbols, Consumer<Activity> redraw)
-            throws ReflectiveOperationException {
-        NativeMapCoordinates geometry = new NativeMapCoordinates(symbols, redraw);
-        hooks.add(geometry.resume, "place-map-coordinates-resume", chain -> {
-            Object result = chain.proceed();
-            try {
-                Object layers = chain.getThisObject();
-                Object state = geometry.activeLayers.invoke(geometry.source.get(layers));
-                geometry.record(geometry.owner(layers), (Set<?>) geometry.current.invoke(state), true);
-            } catch (ReflectiveOperationException | RuntimeException incompatible) {
-                // An unrecognized map instance keeps geographic coordinates.
-            }
-            return result;
-        });
-        hooks.add(geometry.changed, "place-map-coordinates-change", chain -> {
-            Object result = chain.proceed();
-            try {
-                // ajns receives both the changed layers and the complete new active set.
-                geometry.record(geometry.owner(geometry.controller.get(chain.getThisObject())),
-                        (Set<?>) chain.getArg(1), false);
-            } catch (ReflectiveOperationException | RuntimeException incompatible) {
-                // This is an observer. A failed lookup must not interrupt a layer change.
-            }
-            return result;
-        });
-        hooks.add(geometry.pause, "place-map-coordinates-pause", chain -> {
-            try {
-                synchronized (geometry.roadMaps) {
-                    Activity owner = geometry.owner(chain.getThisObject());
-                    geometry.roadMaps.remove(owner);
-                    if (geometry.alreadyResumed.get() == owner) geometry.alreadyResumed.clear();
+    // The activity already publishes instantiated controllers. Read this map only:
+    // asking its factory to create the layers controller would change Maps' startup.
+    void resume(Activity owner) {
+        alreadyResumed = new WeakReference<>(owner);
+        attach(alreadyResumed, 0);
+    }
+
+    private void attach(WeakReference<Activity> resumed, int attempt) {
+        Activity owner = resumed.get();
+        if (owner == null || resumed != alreadyResumed) return;
+        try {
+            Object directory = registry.get(owner);
+            if (directory != null) {
+                Object layers = null;
+                for (Object item : ((Map<?, ?>) controllers.get(directory)).values()) {
+                    if (!source.getDeclaringClass().isInstance(item)) continue;
+                    if (layers != null && layers != item) return;
+                    layers = item;
                 }
-            } catch (ReflectiveOperationException | RuntimeException incompatible) {
-                // A released activity is also weakly held by the map.
+                if (layers != null) {
+                    Object state = activeLayers.invoke(source.get(layers));
+                    if (state != null) {
+                        observe(owner, state);
+                        return;
+                    }
+                }
             }
-            return chain.proceed();
-        });
-        return geometry;
+            // onActivityResumed can run inside the host's super.onResume(). Bound
+            // retries to the same foreground activity and a single startup interval.
+            if (attempt < 5) main.postDelayed(() -> attach(resumed, attempt + 1), 50L << attempt);
+            else Log.w(TAG, "Map layer controller unavailable");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            Log.w(TAG, "Map layer state unavailable");
+        }
     }
 
-    private Activity owner(Object layers) throws IllegalAccessException {
-        return (Activity) activity.get(holder.get(layers));
+    // Subscribe to the existing observable set instead of intercepting each controller
+    // change and pause. The layer owner and callbacks run on the main looper.
+    private void observe(Activity owner, Object state) throws ReflectiveOperationException {
+        if (owner == null || state == null) return;
+        Subscription previous = subscriptions.get(owner);
+        if (previous != null && previous.state == state) {
+            read(owner, state);
+            return;
+        }
+        pause(owner);
+        WeakReference<Activity> ref = new WeakReference<>(owner);
+        Object listener = Proxy.newProxyInstance(observer.getClassLoader(), new Class<?>[]{observer},
+                (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "equals": return proxy == args[0];
+                        case "hashCode": return System.identityHashCode(proxy);
+                        case "toString": return "Place map layer observer";
+                        default:
+                            Activity live = ref.get();
+                            Subscription active = subscriptions.get(live);
+                            if (live != null && active != null && active.listener == proxy) {
+                                try { read(live, active.state); }
+                                catch (ReflectiveOperationException | RuntimeException unavailable) {
+                                    Log.w(TAG, "Could not read the active map layers");
+                                }
+                            }
+                            return null;
+                    }
+                });
+        read(owner, state);
+        subscribe.invoke(state, listener, (Executor) main::post);
+        subscriptions.put(owner, new Subscription(state, listener));
     }
 
-    private void record(Activity owner, Set<?> layers, boolean resumed) {
+    void pause(Activity owner) {
+        Subscription old = subscriptions.remove(owner);
+        if (old != null) {
+            try { unsubscribe.invoke(old.state, old.listener); }
+            catch (ReflectiveOperationException | RuntimeException unavailable) {
+                // The detached listener holds only a weak activity reference.
+            }
+        }
+        synchronized (roadMaps) {
+            roadMaps.remove(owner);
+            if (alreadyResumed.get() == owner) alreadyResumed.clear();
+        }
+    }
+
+    private void read(Activity owner, Object state) throws ReflectiveOperationException {
+        Set<?> layers = (Set<?>) current.invoke(state);
         boolean road = !layers.contains(satellite) && !layers.contains(terrain) && !layers.contains(unknown);
         synchronized (roadMaps) {
-            if (!resumed && !roadMaps.containsKey(owner) && alreadyResumed.get() != owner) return;
             if (alreadyResumed.get() == owner) alreadyResumed.clear();
             if (Boolean.valueOf(road).equals(roadMaps.put(owner, road))) return;
         }
@@ -114,12 +159,6 @@ final class NativeMapCoordinates {
             }
             if (!owner.isDestroyed() && !owner.isFinishing()) redraw.accept(owner);
         });
-    }
-
-    void attachedAfterResume(Activity owner) {
-        synchronized (roadMaps) {
-            if (!roadMaps.containsKey(owner)) alreadyResumed = new WeakReference<>(owner);
-        }
     }
 
     boolean awaitingMapMode(Activity owner) {

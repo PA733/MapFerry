@@ -65,7 +65,7 @@ public final class NativeTripTranslationFixture {
             Object trip = routes.getClass().getMethod("x", int.class).invoke(routes, 0);
             Object directions = field(routes, "b");
             if ((boolean) trip.getClass().getMethod("aa").invoke(trip)) throw new AssertionError("Unexpected upgrade data");
-            if (!((Enum<?>) trip.getClass().getMethod("w").invoke(trip)).name().equals("TURN_BY_TURN_STEPS")) {
+            if (!((Enum<?>) trip.getClass().getMethod("w").invoke(trip)).name().equals("TURN_BY_TURN")) {
                 throw new AssertionError("Unexpected trip level");
             }
 

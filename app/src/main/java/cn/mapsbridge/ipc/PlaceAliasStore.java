@@ -1,5 +1,6 @@
 package cn.mapsbridge.ipc;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.DatabaseErrorHandler;
@@ -72,8 +73,12 @@ public final class PlaceAliasStore implements AutoCloseable {
     PlaceAliasStore(File file) {
         int flags = SQLiteDatabase.CREATE_IF_NECESSARY | SQLiteDatabase.NO_LOCALIZED_COLLATORS;
         if (Build.VERSION.SDK_INT >= 28) {
-            db = SQLiteDatabase.openDatabase(file, new SQLiteDatabase.OpenParams.Builder()
-                    .setOpenFlags(flags).setSynchronousMode("FULL").setErrorHandler(ON_CORRUPTION).build());
+            // The API 33 constant inlines to "FULL", already supported by OpenParams on API 28.
+            @SuppressLint("InlinedApi")
+            SQLiteDatabase.OpenParams params = new SQLiteDatabase.OpenParams.Builder()
+                    .setOpenFlags(flags).setSynchronousMode(SQLiteDatabase.SYNC_MODE_FULL)
+                    .setErrorHandler(ON_CORRUPTION).build();
+            db = SQLiteDatabase.openDatabase(file, params);
         } else {
             db = SQLiteDatabase.openDatabase(file.getPath(), null, flags, ON_CORRUPTION);
         }
@@ -124,33 +129,94 @@ public final class PlaceAliasStore implements AutoCloseable {
         return getOrCreate(provider, poiId, null);
     }
 
+    /** A read-only lookup must not overwrite a selected label just because a suggestion was shown. */
+    Alias existing(Provider provider, String poiId) {
+        try (Cursor row = db.rawQuery("SELECT low FROM aliases WHERE provider=? AND poi_id=?",
+                new String[]{provider.name(), poiId})) {
+            return row.moveToFirst() ? new Alias(high, row.getLong(0)) : null;
+        }
+    }
+
+    private long nextLow() {
+        return DatabaseUtils.longForQuery(db, "SELECT next_low FROM installation WHERE singleton=1", null);
+    }
+
+    // Only a counter moves when reserving a batch. No POI, text or coordinates
+    // are stored. A crash or a discarded page can leave gaps but never recycle IDs.
+    static final class Reservation {
+        private final long high, end;
+        private long next;
+
+        private Reservation(long high, long next, long end) {
+            this.high = high;
+            this.next = next;
+            this.end = end;
+        }
+
+        Alias take(PlaceAliasStore store) {
+            return high == store.high && next != end ? new Alias(high, next--) : null;
+        }
+    }
+
+    Reservation reserveSuggestions() {
+        db.beginTransaction();
+        try {
+            long first = nextLow();
+            if (first == 0) throw new SQLiteException("Place alias ID space exhausted");
+            long end = Long.compareUnsigned(first, 256L) < 0 ? 0 : first - 256L;
+            advance(end);
+            db.setTransactionSuccessful();
+            return new Reservation(high, first, end);
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    private void advance(long next) {
+        // Subtract in Java. SQL subtraction at MIN_VALUE would change the value to a float.
+        db.execSQL("UPDATE installation SET next_low=? WHERE singleton=1", new Object[]{next});
+    }
+
+    /** Unclaimed numbers in our previously issued interval must never go to Google. */
+    boolean issued(Alias alias) {
+        return alias.high == high && alias.low != 0 && Long.compareUnsigned(alias.low, nextLow()) > 0;
+    }
+
     public Alias getOrCreate(Provider provider, String poiId, String displayName) {
+        return bind(provider, poiId, displayName, null);
+    }
+
+    // Only a verified in-memory ticket can supply a reservation. Never bind
+    // a number taken straight from a host request or a Messenger message.
+    Alias bind(Provider provider, String poiId, String displayName, Alias reservation) {
         if ((provider != Provider.AMAP && provider != Provider.BAIDU)
                 || poiId == null || poiId.trim().isEmpty()) {
             throw new IllegalArgumentException("An online provider and a POI ID are required");
         }
         db.beginTransaction();
         try {
-            long low;
-            try (Cursor row = db.rawQuery("SELECT low FROM aliases WHERE provider=? AND poi_id=?",
-                    new String[]{provider.name(), poiId})) {
-                low = row.moveToFirst() ? row.getLong(0) : 0;
-            }
-            if (low == 0) {
-                low = DatabaseUtils.longForQuery(db, "SELECT next_low FROM installation WHERE singleton=1", null);
-                if (low == 0) throw new SQLiteException("Place alias ID space exhausted");
+            Alias result = existing(provider, poiId);
+            if (result == null) {
+                if (reservation == null) {
+                    long low = nextLow();
+                    if (low == 0) throw new SQLiteException("Place alias ID space exhausted");
+                    result = new Alias(high, low);
+                } else {
+                    if (!issued(reservation)) throw new SQLiteException("Stale place reservation");
+                    result = reservation;
+                }
                 db.execSQL("INSERT INTO aliases(low,provider,poi_id,display_name) VALUES(?,?,?,?)",
-                        new Object[]{low, provider.name(), poiId, SearchWire.completeDisplayName(displayName)});
-                // Decrement the unsigned 64-bit pattern in Java. MIN_VALUE - 1 gives MAX_VALUE.
-                // SQL subtraction at that boundary would promote the value to a floating-point number.
-                db.execSQL("UPDATE installation SET next_low=? WHERE singleton=1", new Object[]{low - 1L});
+                        new Object[]{result.low, provider.name(), poiId, SearchWire.completeDisplayName(displayName)});
+                if (reservation == null) advance(result.low - 1L);
             } else {
-                rememberDisplayName(new Alias(high, low), displayName);
+                if (reservation != null && (reservation.high != high || result.low != reservation.low)) {
+                    throw new SQLiteException("Place was bound elsewhere");
+                }
+                rememberDisplayName(result, displayName);
             }
             db.setTransactionSuccessful();
-            return new Alias(high, low);
+            return result;
         } finally {
-            // The caller only receives a newly allocated pair after this commit succeeds.
             db.endTransaction();
         }
     }

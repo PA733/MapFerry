@@ -32,9 +32,9 @@ def install_named_observation(hooks, transport):
         replace_once(request, "private static String waypointText(", "static String waypointText(")
     decision = "navigationModes = allowed;"
     replace_once(transport, decision, decision + "\n                NamedObservation.eligibility(request.origin, request.destination, delegate.navigationModes().contains(RoutePlan.Mode.DRIVING), navigationModes.contains(RoutePlan.Mode.DRIVING));")
-    anchor = "RouteWaypointNames names = waypointNames;\n            if (names != null)"
+    anchor = "try {\n                String existing = NativeRouteRequest.waypointTitle(request.destinationWaypoint);"
     replace_once(transport, anchor, "NamedRequestObservation.Capture nameCapture = NamedRequestObservation.capture(payload, request, ticket);\n            " + anchor)
-    anchor = "Attempt job = new Attempt(owner, argument, worker, result, epoch, previewEpoch, request, ticket);"
+    anchor = "Attempt job = new Attempt(call, epoch, previewEpoch, request, ticket);"
     replace_once(transport, anchor, anchor + "\n            job.nameCapture = nameCapture;\n"
                  "            if (nameCapture != null) job.restored = NamedRequestObservation.wire(request, nameCapture.expected());")
     anchor = "Set<RoutePlan.Mode> navigationModes = Collections.emptySet();\n"
@@ -91,14 +91,17 @@ def main():
         if args.named_observe:
             install_named_observation(hooks, transport)
             install += "\n            NamedObservation.install(this, routeSymbols);"
-        anchor = "NativeTransitStopCount.install(hooks, routeSymbols);"
+        anchor = "NativeRouteTransport transport = NativeRouteTransport.install(hooks, routeSymbols, routeDelegate, waypoints);"
         replace_once(entry, anchor, anchor + install)
         area = "(origin, goal) -> RoutePlanner.isMainlandEndpoint(origin) && RoutePlanner.isMainlandEndpoint(goal)"
         if args.reroute:
             shutil.copyfile(HERE / "RerouteTrial.java", hooks / "RerouteTrial.java")
-            replace_once(entry, area + ",\n                        false);", "NavigationTrialArea::allowsReroute, true);")
-            replace_once(entry, "routes.enableRerouting(owner);",
-                         "routes.enableRerouting(owner);\n                RerouteTrial.traceDispatch(this, routeSymbols, owner);")
+            shutil.copyfile(HERE / "RerouteObservation.java", hooks / "RerouteObservation.java")
+            replace_once(entry, area, "NavigationTrialArea::allowsReroute")
+            replace_once(entry, "transport.enableRerouting(owner);",
+                         "RerouteObservation probe = RerouteObservation.install(routeHooks, routeSymbols, owner);\n"
+                         "                    transport.enableRerouting(probe);\n"
+                         "                    RerouteTrial.traceDispatch(this, routeSymbols, probe);")
         else:
             replace_once(entry, area, "(origin, goal) -> false")
         offline.build(stage, output)

@@ -7,7 +7,7 @@ import java.util.function.Supplier;
 import cn.mapsbridge.ipc.PlaceAliasStore;
 import cn.mapsbridge.ipc.SearchClient;
 
-/** Request identity boundary for the Maps 26.49 cfts detail protocol. */
+/** Request identity boundary for the verified cfts detail protocol. */
 final class NativeDetailIdentity {
     interface Lookup {
         Runnable fetch(long high, long low, SearchClient.DetailListener listener);
@@ -28,7 +28,11 @@ final class NativeDetailIdentity {
     private final Field highBits, lowBits;
 
     NativeDetailIdentity(ClassLoader host) throws ReflectiveOperationException {
-        requestType = host.loadClass("cfts");
+        this(new HostSymbols(host));
+    }
+
+    NativeDetailIdentity(HostSymbols symbols) throws ReflectiveOperationException {
+        requestType = symbols.type("cfts");
         requestBits = requestType.getField("b");
         rootId = requestType.getField("d");
         reference = requestType.getField("f");
@@ -36,10 +40,10 @@ final class NativeDetailIdentity {
         identifier = reference.getType().getField("c");
         identifierBits = identifier.getType().getField("b");
         nestedId = identifier.getType().getField("c");
-        Class<?> feature = host.loadClass("bkal");
-        parse = feature.getMethod("f", String.class);
-        highBits = feature.getField("b");
-        lowBits = feature.getField("c");
+        Class<?> feature = symbols.type("bkal");
+        parse = symbols.method(feature, "f", String.class);
+        highBits = symbols.field(feature, "b");
+        lowBits = symbols.field(feature, "c");
         if (requestBits.getType() != int.class || referenceBits.getType() != int.class
                 || identifierBits.getType() != int.class
                 || rootId.getType() != String.class || nestedId.getType() != String.class

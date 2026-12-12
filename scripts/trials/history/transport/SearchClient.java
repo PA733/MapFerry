@@ -31,5 +31,9 @@ public class SearchClient {
         return () -> call.cancelled()[0] = true;
     }
     public static Runnable resolveAlias(Context c, long h, long l, AliasListener cb) { return register(h, l, cb, null); }
-    public static Runnable fetchAliasDetails(Context c, long h, long l, DetailListener cb) { return register(h, l, null, cb); }
+    public static boolean fromSuggestion;
+    public static Runnable fetchAliasDetails(Context c, long h, long l, boolean opened, DetailListener cb) {
+        fromSuggestion = opened;
+        return register(h, l, null, cb);
+    }
 }

@@ -122,8 +122,7 @@ public final class SearchService extends Service {
             routeQueries.enqueue(client, new Request(reply, request, "", msg.getData(), msg.what));
             return true;
         }
-        if (msg.what == SearchWire.RESOLVE_ALIAS || msg.what == SearchWire.FETCH_ALIAS_DETAILS
-                || msg.what == SearchWire.SELECT_SUGGESTION) {
+        if (msg.what == SearchWire.RESOLVE_ALIAS || msg.what == SearchWire.FETCH_ALIAS_DETAILS) {
             RequestQueue queue = msg.what == SearchWire.FETCH_ALIAS_DETAILS ? placeDetails : aliasLookups;
             queue.enqueue(client, new Request(reply, request, "", msg.getData(), msg.what));
             return true;
@@ -217,10 +216,6 @@ public final class SearchService extends Service {
             planRoute(job);
             return;
         }
-        if (job.kind == SearchWire.SELECT_SUGGESTION) {
-            registerSuggestion(job);
-            return;
-        }
         if (job.kind == SearchWire.RESOLVE_ALIAS || job.kind == SearchWire.FETCH_ALIAS_DETAILS) {
             PlaceAliasStore.Alias alias = SearchWire.readAlias(input);
             if (alias == null) {
@@ -229,7 +224,23 @@ public final class SearchService extends Service {
             }
             PlaceAliasStore.PlaceRef ref;
             try (PlaceAliasStore store = new PlaceAliasStore(this)) {
-                ref = store.resolve(alias.high, alias.low);
+                boolean openedSuggestion = job.kind == SearchWire.FETCH_ALIAS_DETAILS
+                        && input.getBoolean(SearchWire.OPENED_SUGGESTION);
+                if (openedSuggestion && store.issued(alias)) {
+                    SearchSettings current = new SearchSettings(this);
+                    if (job.stopped()) return;
+                    ref = current.suggestionsEnabled() && job.settingsAtSubmit == settingsVersion.get()
+                            ? suggestionTickets.select(store, alias, current.defaultProvider(), job.settingsAtSubmit)
+                            : null;
+                } else {
+                    ref = store.resolve(alias.high, alias.low);
+                }
+                // Missing, expired or unselected reservations cannot be handed to Google.
+                // A foreign namespace or genuinely unissued pair is still a native miss.
+                if (ref == null && store.issued(alias)) {
+                    send(reply, request, SearchWire.ERROR, new Bundle());
+                    return;
+                }
             }
             if (job.stopped()) return;
             if (job.kind == SearchWire.RESOLVE_ALIAS) {
@@ -321,19 +332,25 @@ public final class SearchService extends Service {
             if (job.stopped()) return;
             ArrayList<Bundle> rows = new ArrayList<>();
             List<Place> page = places.subList(0, Math.min(10, places.size()));
-            boolean wantAliases = !suggesting && !query.isEmpty()
-                    && (provider == Provider.AMAP || provider == Provider.BAIDU)
-                    && input.getBoolean(SearchWire.WANT_ALIASES);
-            boolean needStore = wantAliases && page.stream().anyMatch(p -> SearchWire.completeId(p.id));
+            boolean wantAliases = !query.isEmpty() && (provider == Provider.AMAP || provider == Provider.BAIDU)
+                    && input.getBoolean(suggesting ? SearchWire.WANT_SUGGESTION_ALIASES : SearchWire.WANT_ALIASES);
+            boolean needStore = wantAliases && !page.isEmpty();
             try (PlaceAliasStore store = openResultAliases(needStore)) {
+                SearchWire.AliasIssuer issuer = store == null ? null : (source, id, label) -> suggesting
+                        ? suggestionTickets.issue(store, source, id, label, job.settingsAtSubmit)
+                        : suggestionTickets.searchResult(store, source, id, label, job.settingsAtSubmit);
                 for (Place place : page) {
-                    if (job.stopped()) return;
+                    if (job.stopped() || suggesting && job.settingsAtSubmit != settingsVersion.get()) return;
                     Bundle row = placeRow(place);
                     SearchWire.putPlaceId(row, place.provider, wantAliases && !SearchWire.completeId(place.id) ? "" : place.id,
-                            place.name, store);
-                    if (suggesting && input.getBoolean(SearchWire.WANT_SUGGESTION_TICKETS)) {
-                        row.putLong(SearchWire.SUGGESTION_TICKET,
-                                suggestionTickets.issue(place.provider, place.id, place.name, job.settingsAtSubmit));
+                            place.name, issuer);
+                    if (!suggesting && store != null && SearchWire.readAlias(row) == null) {
+                        try {
+                            SearchWire.putAlias(row, suggestionTickets.reserve(store));
+                            row.putString(SearchWire.ID, "");
+                        } catch (SQLiteException unavailable) {
+                            // The coordinate and display name are still usable.
+                        }
                     }
                     rows.add(row);
                 }
@@ -485,27 +502,6 @@ public final class SearchService extends Service {
         }
     }
 
-    private void registerSuggestion(Request job) {
-        long ticket = job.input.getLong(SearchWire.SUGGESTION_TICKET);
-        PlaceAliasStore.PlaceRef selected = suggestionTickets.resolve(ticket, settingsVersion.get());
-        SearchSettings settings = new SearchSettings(this);
-        if (selected == null || !settings.suggestionsEnabled() || settings.defaultProvider() != selected.provider) {
-            send(job.reply, job.id, SearchWire.ERROR, new Bundle());
-            return;
-        }
-        try (PlaceAliasStore store = new PlaceAliasStore(this)) {
-            if (job.stopped()) return;
-            if (settingsVersion.get() != job.settingsAtSubmit) {
-                send(job.reply, job.id, SearchWire.ERROR, new Bundle());
-                return;
-            }
-            Bundle result = new Bundle();
-            result.putLong(SearchWire.SUGGESTION_TICKET, ticket);
-            SearchWire.putAlias(result, store.getOrCreate(selected.provider, selected.poiId, selected.displayName));
-            if (!job.stopped()) send(job.reply, job.id, SearchWire.SUGGESTION_ALIAS, result);
-        }
-    }
-
     private void fetchDetails(Request job, PlaceAliasStore.Alias alias, PlaceAliasStore.PlaceRef ref) {
         SearchSettings settings = new SearchSettings(this);
         try {
@@ -519,7 +515,8 @@ public final class SearchService extends Service {
             if (job.stopped()) return;
             // Forgetting this source while HTTPS is in flight must also stop delivery.
             SearchSettings.Profile current = settings.load(ref.provider);
-            if (current == null || !profile.key.equals(current.key) || !profile.signingKey.equals(current.signingKey)
+            if ((job.input.getBoolean(SearchWire.OPENED_SUGGESTION) && job.settingsAtSubmit != settingsVersion.get())
+                    || current == null || !profile.key.equals(current.key) || !profile.signingKey.equals(current.signingKey)
                     || place.provider != ref.provider || !ref.poiId.equals(place.id)) {
                 send(job.reply, job.id, SearchWire.ERROR, new Bundle());
                 return;

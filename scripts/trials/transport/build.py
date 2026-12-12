@@ -2,8 +2,6 @@
 """Build an isolated API 102 transport experiment using the normal SDK builder and debug identity."""
 import argparse
 import importlib.util
-import json
-import re
 from pathlib import Path
 import shutil
 import sys
@@ -18,66 +16,6 @@ def replace_once(source, old, new):
     if source.count(old) != 1:
         raise ValueError("Review transport overlay for changed source: " + old[:80])
     return source.replace(old, new)
-
-
-def add_transport_policy(main):
-    """Augment the copied profile with the exact backend policy members from its DEX."""
-    reference = json.loads((HERE / "bindings/1068916962.json").read_text())
-
-    def member(value):
-        owner, _, name = value.partition(";->")
-        return owner[1:].replace("/", "."), name
-
-    for path in (main / "assets/locator/verified").glob("*.json"):
-        report = HERE / "bindings" / path.name
-        if not report.is_file():
-            path.unlink()  # Only in the temporary build. No transport proof for this version.
-            continue
-        target = json.loads(report.read_text())
-        profile = json.loads(path.read_text())
-        if target["apkSha256"] != profile["apkSha256"] or member(target["standardStart"])[0] != profile["classes"]["awnt"]:
-            raise ValueError("Mismatched Maps transport evidence")
-        roles = ("modeField", "stoppedField", "listenerField", "onlineGateField", "onlineGateMethod",
-                 "presentationActivity", "primarySlot", "primaryFragment", "loadingRequestRef", "heldRequestValue")
-        for role in roles:
-            owner, ref = member(reference[role])
-            actual, resolved = member(target[role])
-            if profile["classes"].setdefault(owner, actual) != actual:
-                raise ValueError("Conflicting transport class mapping")
-            if "(" in ref:
-                name, args = ref.split("(", 1)
-                descriptors = args.split(")")[0]
-                params = re.findall(r"L([^;]+);", descriptors)
-                if "".join("L" + t + ";" for t in params) != descriptors:
-                    raise ValueError("Unexpected transport method signature")
-                key = owner + "#" + name + "(" + ",".join(t.replace("/", ".") for t in params) + ")"
-                profile["methods"][key] = resolved.split("(")[0]
-            else:
-                profile["fields"][owner + "#" + ref.split(":")[0]] = resolved.split(":")[0]
-        path.write_text(json.dumps(profile, indent=2, sort_keys=True) + "\n")
-
-
-def guard_native_ownership(entry, ipc):
-    # Both the asynchronous location wait and Messenger's later service connection /
-    # optional center exchange may outlive the request. Hold the owner lock for dispatch.
-    for name in ("query", "waitingQuery"):
-        call = "search(" + name + ", center)"
-        entry = replace_once(entry, "\n                " + call + ";\n",
-                             "\n                completion.whileCurrent(() -> " + call + ");\n")
-    anchor = "        @Override public void onResults(String searched"
-    entry = replace_once(entry, anchor,
-            "        @Override public void whileCurrent(Runnable send) { completion.whileCurrent(send); }\n\n" + anchor)
-
-    client = ipc.read_text()
-    anchor = "    public interface Listener {"
-    client = replace_once(client, anchor,
-            anchor + "\n        default void whileCurrent(Runnable send) { send.run(); }")
-    anchor = "    private void send(int kind, boolean sendCenter) {"
-    client = replace_once(client, anchor, anchor
-            + "\n        listener.whileCurrent(() -> sendCurrent(kind, sendCenter));\n    }\n"
-            + "\n    private void sendCurrent(int kind, boolean sendCenter) {")
-    ipc.write_text(client)
-    return entry
 
 
 def main():
@@ -127,30 +65,17 @@ def main():
         copied = work / "main"
         shutil.copytree(sdk.MAIN, copied)
         sdk.MAIN = copied
-        add_transport_policy(copied)
+        # Exercise the release transport and the same packaged mappings. Suppress
+        # unrelated integrations in this temporary build, without a second adapter.
         hook = copied / "java/cn/mapsbridge/hook"
-        for source in ("NativeQueryExecution.java", "KeywordRequestShape.java"):
-            shutil.copyfile(HERE / source, hook / source)
-        # All input suggestion hooks are omitted. Optional presentation hooks for
-        # already-delivered provider rows are a separate, explicitly comparable build.
         entry = hook / "MapsSearchEntry.java"
-        code = entry.read_text()
-        # Keep the production detail APK check while omitting the unrelated route hooks.
-        code = replace_once(code, "                if (verifiedReferenceApk) installRoutes(host);\n", "")
-        start = '            try {\n                pins = NativeResultPins.install' if args.native_renderer else (
-                '            try {\n                suggestions = NativeSuggestions.install')
-        end = '            execution = query;'
-        if code.count(start) != 1 or code.count(end) != 1:
-            raise ValueError("Review adapter installation for this version of MapsSearchEntry")
-        left = code.index(start)
-        right = code.index(end, left)
-        code = code[:left] + code[right:]
-        # The conversion does not depend on the editor resource or suggestions schema.
-        gate = ('            editorId = activity.getResources().getIdentifier("search_omnibox_edit_text", "id", MAPS);\n'
-                '            if (editorId == 0) return;\n')
-        if code.count(gate) != 1:
-            raise ValueError("Review host editor gate")
-        code = guard_native_ownership(code.replace(gate, ""), copied / "java/cn/mapsbridge/ipc/SearchClient.java")
+        code = replace_once(entry.read_text(), "boolean allowed = SourceAccess.routesEnabled(context);",
+                            "boolean allowed = false;")
+        code = replace_once(code, "boolean allowed = SourceAccess.suggestionsEnabled(context);",
+                            "boolean allowed = false;")
+        if args.native_renderer:
+            code = replace_once(code, """            hooks.optional("Provider map markers", group ->
+                    pins = NativeResultPins.install(group, symbols));""", "")
         if args.native_renderer and not args.frame_results:
             code = replace_once(code, "int viewportWidth = pins != null && pins.awaitingMapMode(owner) ? 0 : width;",
                                 "int viewportWidth = 0; // The pure trial observes no map mode; let Maps select the viewport.")
@@ -167,7 +92,7 @@ def main():
                     "            if (detailTransport != null) client.searchWithAliases(query, center);\n            else client.search(query, center);",
                     "            client.search(query, center);")
             if args.detail_transport is None:
-                code = replace_once(code, "            if (verifiedReferenceApk && symbols.isReferenceBuild()) installDetails(activity, symbols);", "")
+                code = replace_once(code, "            installDetails(activity, symbols);", "")
             entry.write_text(code)
         if args.fixture_pois is not None:
             detail_path = HERE.parent / "history/live/detail_overlay.py"
@@ -180,8 +105,6 @@ def main():
             fixture_spec.loader.exec_module(fixture)
             fixture.install(copied, replace_once, user_serial=args.fixture_pois)
             details.install_fixture_host(hook, replace_once)
-        preflight = hook / "HostProjectionCheck.java"
-        preflight.write_text(replace_once(preflight.read_text(), "        verifySuggestions(symbols, sample);", ""))
         if args.exercise:
             from service_fixture import install
             install(copied)

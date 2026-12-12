@@ -1,0 +1,455 @@
+{
+  "schema": 1,
+  "device": "Pixel 11 Pro XL",
+  "androidApi": 37,
+  "mapsVersion": "26.49.00.1032234246",
+  "mapsVersionCode": 1068916962,
+  "mapsBaseSha256": "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b",
+  "module": {
+    "versionName": "0.13.1",
+    "versionCode": 26,
+    "build": "sdkDebug",
+    "apkSha256": "dfe597a35b34f6a9bab807a967d39b025e8af664ea2bd2787f55092995790671",
+    "installedApkHashMatched": true,
+    "gradleDebugSha256": "39759454008992674e70cf674d02a12f116356fd51eff939bf29c8ce55508441",
+    "api": 102,
+    "staticScope": [
+      "com.google.android.apps.maps"
+    ]
+  },
+  "registrationAudit": {
+    "versionTotals": {
+      "0.12.0": 43,
+      "0.13.0": 21,
+      "0.13.1": 7
+    },
+    "network": [
+      "awnt.c",
+      "atlo.c",
+      "ayqc.c",
+      "caud.aq"
+    ],
+    "roadMapProjection": [
+      "alwk.Z",
+      "asnx.bE"
+    ],
+    "onIncompleteTransitStopsOnly": [
+      "aaoj.bz"
+    ],
+    "startup": 0,
+    "offOnOffOnThenPublicSearch": [
+      2,
+      4,
+      2,
+      4,
+      6
+    ],
+    "publishedApplicationColdStarts": 4,
+    "archived26.48Maximum": 5
+  },
+  "foreground": {
+    "provider": "AMAP",
+    "query": "广州塔",
+    "homeSuggestion": {
+      "title": "广州塔",
+      "cardHeader": true,
+      "exactTitle": true,
+      "originalQuery": true,
+      "detail": true
+    },
+    "keyboard": {
+      "nativeList": true,
+      "visibleTitles": 8,
+      "responseRows": [
+        10
+      ],
+      "markers": [
+        10,
+        10
+      ],
+      "delivered": 1
+    },
+    "searchList": {
+      "title": "广州塔地下停车场",
+      "cardHeader": true,
+      "exactTitle": true,
+      "originalQuery": true,
+      "detail": true
+    },
+    "twoPans": {
+      "layerHandles": [
+        10,
+        10
+      ],
+      "redRegions": [
+        8,
+        8,
+        8
+      ],
+      "followPan": 7,
+      "followBothPans": 7,
+      "fixedDuringBoth": 1,
+      "fixedAfterBack": 1,
+      "movedStillVisible": [
+        0,
+        0
+      ],
+      "listGone": true,
+      "cardGone": true
+    },
+    "anonymousNearbySuggestionAndDirections": {
+      "suggestionShown": true,
+      "beforePickDetailResponses": 0,
+      "cardHeaderMatches": true,
+      "searchBoxMatches": true,
+      "detailDeliveries": 1,
+      "summaries": 1,
+      "plansBeforeClick": 0,
+      "routeOpened": true,
+      "plansAfterClick": 1,
+      "deliveries": 1,
+      "itineraries": {
+        "driving": 3,
+        "transit": 2,
+        "walking": 3
+      }
+    },
+    "routeEndpointSelections": {
+      "start": {
+        "title": "广州塔地下停车场",
+        "changedOneEndpointOnly": true,
+        "suggestions": 10
+      },
+      "end": {
+        "title": "天河体育中心体育场",
+        "changedOneEndpointOnly": true,
+        "suggestions": 10
+      }
+    },
+    "fixedRoute": {
+      "city": "广州",
+      "swap": [
+        "provider-request-[DRIVING, TRANSIT, WALKING]",
+        "provider-response-[DRIVING, TRANSIT, WALKING]"
+      ],
+      "tabsCompleted": true,
+      "additionalRequestsOnModeChange": 0,
+      "transitPage": {
+        "state": "results",
+        "rows": 3,
+        "blank": false
+      },
+      "transit": {
+        "details": true,
+        "ride": true,
+        "access": true,
+        "error": false,
+        "backToList": true
+      },
+      "preview": {
+        "opened": true,
+        "stepChanges": true,
+        "backToFirst": true
+      }
+    },
+    "fillThenSubmit": [
+      {
+        "original": "广州塔",
+        "chosen": "广州塔地下停车场",
+        "editorExact": true,
+        "formalBeforeEnter": 0,
+        "detailsBeforeEnter": 0,
+        "afterEnterCount": 1,
+        "rows": 8,
+        "searchBoxMatches": true
+      },
+      {
+        "original": "天河体育中心",
+        "chosen": "天河体育中心体育场",
+        "editorExact": true,
+        "formalBeforeEnter": 0,
+        "detailsBeforeEnter": 0,
+        "afterEnterCount": 1,
+        "rows": 10,
+        "searchBoxMatches": true
+      }
+    ],
+    "selectedSuggestion": {
+      "suggest": 0,
+      "detail": 1,
+      "rows": [],
+      "formal": 0,
+      "choice": "广州塔地下停车场",
+      "header": true,
+      "searchBoxMatches": true
+    },
+    "restartedRecentPlace": {
+      "suggest": 0,
+      "detail": 1,
+      "rows": [],
+      "formal": 0,
+      "choice": "广州塔广场",
+      "header": true,
+      "searchBoxMatches": true
+    },
+    "recentText": {
+      "suggest": 0,
+      "detail": 1,
+      "rows": [
+        10
+      ],
+      "formal": 1,
+      "listVisible": true,
+      "query": "天河体育中心"
+    }
+  },
+  "deviceControls": {
+    "placeDirections": {
+      "sameAnonymousCandidate": true,
+      "bothTitlesAndEditorsMatched": true,
+      "prefetchResponsePresentOnBoth": true,
+      "samePacketAndSelectionAtReadback": true,
+      "readbackDelayMs": 3650,
+      "cases": [
+        {
+          "cacheLevel": "MIXED",
+          "providerPlansBeforeClick": 0,
+          "providerPlansAfterClick": 0,
+          "providerDeliveriesAfterClick": 0,
+          "nativePageOpened": true
+        },
+        {
+          "cacheLevel": "SUMMARY",
+          "providerPlansBeforeClick": 0,
+          "providerPlansAfterClick": 1,
+          "providerDeliveriesAfterClick": 1,
+          "nativePageOpened": true
+        }
+      ]
+    },
+    "publicCardsWithoutPrefetch": {
+      "nativeAssemblerReturnedNoPair": true,
+      "treatedAsCacheHits": false
+    },
+    "homeSuggestion": {
+      "returned": 10,
+      "withNativeTemplatesAndAliases": 10,
+      "createdBindingsBeforeTap": 0,
+      "providerDetailsBeforeTap": 0,
+      "bindingsOnTap": 1,
+      "lookupsOnTap": 1,
+      "detailResponsesOnTap": 1,
+      "coldRecentPlaceTitleMatched": true
+    },
+    "coordinateOnlyAndMixedNativeLayers": {
+      "coordinateOnlyHandles": 10,
+      "mixedHandles": 10,
+      "mapMarkerOpenedMatchingTitleOnBoth": true
+    },
+    "roadPin": {
+      "publicPlace": "广州塔地下停车场",
+      "selectedMinusListMetres": {
+        "withoutCorrection": {
+          "east": -553.26,
+          "north": 290.45
+        },
+        "withCorrection": {
+          "east": -0.01,
+          "north": -0.01
+        }
+      },
+      "canonicalUnchanged": true
+    },
+    "transitCount": {
+      "stopCount": 9,
+      "durationMinutes": 10,
+      "locatedIntermediateStations": 0,
+      "nativeCountWithoutAdapter": 1,
+      "adapterCount": 9,
+      "countWithEightEmptyRows": 9,
+      "liveTripsAcceptsEmptyStationRows": false,
+      "liveTripsAcceptsMissingRideBlock": false
+    },
+    "routeProviderFailure": {
+      "artificialDelayMs": 650,
+      "originalRequestResumed": 1,
+      "nativePreviewOpened": true
+    },
+    "simulatedSearchControls": {
+      "outsideOrBoundary": "Google",
+      "noFix": "Google after location wait",
+      "locationWaitBudgetMs": 2500,
+      "failureOriginalResumes": 1,
+      "lateDeliveryAfterBack": false,
+      "apkMismatchRegistrations": 0,
+      "moduleDetachRegistrations": 0
+    },
+    "singleResult": {
+      "setup": "Kept one named row of a live response. Omitted its provider ID in the second case.",
+      "cases": [
+        {
+          "suggest": 0,
+          "detail": 1,
+          "rows": [
+            1
+          ],
+          "formal": 1,
+          "query": "广州塔",
+          "title": "广州塔地下停车场",
+          "withProviderId": true,
+          "card": true,
+          "titleMatches": true,
+          "searchBoxMatches": true
+        },
+        {
+          "suggest": 0,
+          "detail": 0,
+          "rows": [
+            1
+          ],
+          "formal": 1,
+          "query": "天河体育中心",
+          "title": "天河体育中心体育场",
+          "withProviderId": false,
+          "card": true,
+          "titleMatches": true,
+          "searchBoxMatches": true
+        }
+      ]
+    }
+  },
+  "isolatedArt": {
+    "details": [
+      {
+        "mapsVersionCode": 1068905304,
+        "nativeSuccessfulDecodes": 2,
+        "nativeCallbacks": 2,
+        "duplicateDeliveries": 0,
+        "backendLegsStarted": 0,
+        "twoTitlesAddressPointFullAliasAndLoadedFlagMatch": true,
+        "weeklyAndOvernightHoursVerified": false,
+        "nativeResponsePath": [
+          "NativeDetailTransport.detailResponse",
+          "atix.a",
+          "atiz.b",
+          "atiz.a",
+          "bvxv.e",
+          "atja.b",
+          "asqv.a"
+        ]
+      },
+      {
+        "mapsVersionCode": 1068916962,
+        "nativeSuccessfulDecodes": 2,
+        "nativeCallbacks": 2,
+        "duplicateDeliveries": 0,
+        "backendLegsStarted": 0,
+        "twoTitlesAddressPointFullAliasAndLoadedFlagMatch": true,
+        "weeklyAndOvernightHoursVerified": true,
+        "nativeResponsePath": [
+          "NativeDetailTransport.detailResponse",
+          "atlm.a",
+          "atlo.b",
+          "atlo.a",
+          "bvzz.e",
+          "atlq.b",
+          "asto.a"
+        ]
+      }
+    ],
+    "suggestionMessenger": {
+      "onlySelectedTicketRedeemed": true,
+      "inputPermissionChecked": true,
+      "detailRequestCarriesSelectedPair": true,
+      "displayWritesNoPlaceRows": true,
+      "unselectedIdNotReusedAfterRestart": true,
+      "selectedPairSurvivesRestart": true
+    },
+    "nativeRequestRouterCases": 20,
+    "prefetch": {
+      "originalCacheUsableInBoth": true,
+      "responseSummaryOnly": "MIXED",
+      "responseSummaryOnlyAction": "vyw",
+      "networkDispatchDowngrade": "SUMMARY",
+      "networkDispatchAction": "vyy",
+      "requestUnchanged": true,
+      "tokenUnchanged": true
+    },
+    "routes": {
+      "nativeAvailabilityPolicyVerified": true,
+      "cancelEntryPoints": 2,
+      "duplicateDeliverySuppressed": true,
+      "rerouteOwnerChecked": true,
+      "replay": [
+        "driving",
+        "walking",
+        "transit"
+      ],
+      "mixedTransitSelectedIndices": {
+        "AMAP": [
+          0,
+          1,
+          2
+        ],
+        "BAIDU": [
+          0,
+          1,
+          2
+        ]
+      }
+    }
+  },
+  "locator": {
+    "1068916962": {
+      "desktopMatched": 197,
+      "total": 197,
+      "scannerUnique": 197,
+      "scannerMissing": 0,
+      "scannerAmbiguous": 0
+    },
+    "1068905304": {
+      "desktopMatched": 197,
+      "total": 197,
+      "scannerUnique": 183,
+      "scannerMissing": 7,
+      "scannerAmbiguous": 7
+    },
+    "1068892692": {
+      "desktopMatched": 184,
+      "total": 197,
+      "scannerUnique": 162,
+      "scannerMissing": 28,
+      "scannerAmbiguous": 7
+    },
+    "1068880506": {
+      "desktopMatched": 183,
+      "total": 197,
+      "scannerUnique": 156,
+      "scannerMissing": 30,
+      "scannerAmbiguous": 11
+    }
+  },
+  "hostChecks": {
+    "locator": 70,
+    "routeTools": 10,
+    "keywordActions": 42,
+    "textTransport": 26,
+    "suggestionTransport": 16,
+    "detailTransport": 20,
+    "requestRouter": 20,
+    "gradle": [
+      ":core:check",
+      ":app:assembleDebug",
+      ":app:lintDebug"
+    ],
+    "lintErrors": 0,
+    "lintWarnings": 12
+  },
+  "limits": [
+    "26.48 was loaded in an isolated ART process only.",
+    "26.46 and 26.47 were checked statically.",
+    "No live Baidu credentials were used in this round.",
+    "No actual driving or transit journey.",
+    "Location, host identity and module disable controls used test builds. System settings were unchanged."
+  ]
+}

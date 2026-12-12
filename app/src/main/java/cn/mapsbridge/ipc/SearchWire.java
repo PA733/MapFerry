@@ -33,8 +33,6 @@ final class SearchWire {
     static final int PLAN_GUIDED_ROUTES = 20;
     static final int REROUTE_AMAP_NON_DRIVING = 21;
     static final int REROUTE_BAIDU_NON_DRIVING = 22;
-    static final int SELECT_SUGGESTION = 23;
-    static final int SUGGESTION_ALIAS = 24;
 
     static boolean isRouteRequest(int kind) {
         return kind == PLAN_ROUTE || kind == PLAN_NAVIGATION || kind == PLAN_GUIDED_ROUTES || rerouteProvider(kind) != null;
@@ -65,6 +63,7 @@ final class SearchWire {
     static final String PROVIDER_ARRIVAL_ROUTES = "routesV6";
     static final String GUIDED_ROUTES = "routesV7";
     static final String TRANSFER_POINT_ROUTES = "routesV8";
+    static final String SPARSE_STATION_ROUTES = "routesV9";
     static final int ROUTE_TIMEOUT_MS = 30_000;
     static final String MODULE = "cn.mapsbridge";
     static final String SERVICE = "cn.mapsbridge.ipc.SearchService";
@@ -78,8 +77,8 @@ final class SearchWire {
     private static final String CARD_DETAILS = "placeCardDetails";
     static final String ID = "id";
     static final String WANT_ALIASES = "wantPlaceAliases";
-    static final String WANT_SUGGESTION_TICKETS = "wantSuggestionTickets";
-    static final String SUGGESTION_TICKET = "suggestionTicket";
+    static final String WANT_SUGGESTION_ALIASES = "wantSuggestionAliases";
+    static final String OPENED_SUGGESTION = "openedSuggestion";
     static final String ALIAS_HIGH = "placeAliasHigh";
     static final String ALIAS_LOW = "placeAliasLow";
     static final String ALIAS_DISPLAY_NAME = "alias_display_name";
@@ -124,9 +123,13 @@ final class SearchWire {
                 card.getInt("reviewCount", -1), photos == null ? Collections.emptyList() : photos);
     }
 
-    static void putPlaceId(Bundle data, Provider provider, String id, String displayName, PlaceAliasStore store) {
+    interface AliasIssuer {
+        PlaceAliasStore.Alias issue(Provider provider, String id, String displayName);
+    }
+
+    static void putPlaceId(Bundle data, Provider provider, String id, String displayName, AliasIssuer issuer) {
         if (id == null) id = "";
-        if (store == null) {
+        if (issuer == null) {
             data.putString(ID, id.substring(0, Math.min(id.length(), MAX_ID_CHARS)));
         } else if (!completeId(id)) {
             // A prefix is not an identity. Keep unrepresentable rows available by name and coordinates.
@@ -134,9 +137,9 @@ final class SearchWire {
         } else {
             data.putString(ID, id);
             try {
-                putAlias(data, store.getOrCreate(provider, id, displayName));
+                putAlias(data, issuer.issue(provider, id, displayName));
             } catch (SQLiteException unavailable) {
-                // Preserve the usable provider result when its durable identity cannot be committed.
+                // Preserve the named coordinate even when a local ID is unavailable.
             }
         }
     }

@@ -83,6 +83,11 @@ class Index:
                 patterns = [(0x1b, struct.pack("<I", idx))]
                 if idx <= 65535:
                     patterns.append((0x1a, struct.pack("<H", idx)))
+            elif kind == "call":
+                if value not in dex.methods:
+                    continue
+                target = struct.pack("<H", dex.methods.index(value))
+                patterns = [(op, target) for op in (*range(0x6e, 0x73), *range(0x74, 0x79))]
             else:
                 patterns = [(0x14, struct.pack("<I", value))]
             for opcode, operand in patterns:
@@ -114,7 +119,7 @@ def insns(method):
         elif 0x74 <= op <= 0x78:
             start = units[pc + 2]
             args = tuple(range(start, start + arg))
-        elif 0x52 <= op <= 0x5f or op in (1, 4, 7, 0x20, 0x21, 0x23) or 0x7b <= op <= 0x8f or 0xb0 <= op <= 0xd7:
+        elif 0x32 <= op <= 0x37 or 0x52 <= op <= 0x5f or op in (1, 4, 7, 0x20, 0x21, 0x23) or 0x7b <= op <= 0x8f or 0xb0 <= op <= 0xd7:
             args = (arg & 15, arg >> 4)
         elif op in (2, 5, 8):
             args = (arg, units[pc + 1])

@@ -1,5 +1,9 @@
 # 里程碑与验收
 
+## 0.13.2 的接入范围
+
+[逐项审查和真机记录](hook-audit.md)列出了每个注册点、移除实验和保留条件。正式搜索、输入联想、地点详情、路线规划及导航重算共用 4 个类型化网络入口。Maps 根据候选自带的详情模板打开卡片。地点卡路线预取只调整本次缓存的复用级别，不向供应商提交端点。公交中间站在[路线响应](routes.md#公交中间站的位置)中补齐，网络之外只保留两处道路图显示校正。26.48 单 APK 的地点详情与联想已通过隔离解码，路线仍只支持 26.49。下文保留各历史版本的实测范围。
+
 ## 地点搜索
 
 Maps 更新后的候选定位、固定地标对照实验及旧版兼容范围见[跨版本定位与实测](maps-discovery.md)。
@@ -29,7 +33,7 @@ Maps 更新后的候选定位、固定地标对照实验及旧版兼容范围见
 
 ## 普通地点卡
 
-0.12.0 适配 Maps 26.49.00.1032234246（`1068916962`）的普通地点详情请求。宿主启动详情请求（`atlo.c()`）时，模块从 `cfts` 取得地点标识，在本机按完整两段 ID 确认归属。已登记地点使用原来源的 POI ID 查详情，模块将名称、地址、WGS84 位置和原标识写入 `cftt`，由 Maps 的详情回调打开或更新当前卡片。用户返回或改点其他地点后，过期回包不能更新新卡片。26.48 保留坐标卡，未知版本沿用宿主流程。[请求身份](../app/src/main/java/cn/mapsbridge/hook/NativeDetailIdentity.java) · [原生请求与回调](../app/src/main/java/cn/mapsbridge/hook/NativeDetailTransport.java)
+0.12.0 适配 Maps 26.49.00.1032234246（`1068916962`）的普通地点详情请求。宿主启动详情请求（`atlo.c()`）时，模块从 `cfts` 取得地点标识，在本机按完整两段 ID 确认归属。已登记地点使用原来源的 POI ID 查详情，模块将名称、地址、WGS84 位置和原标识写入 `cftt`，由 Maps 的详情回调打开或更新当前卡片。用户返回或改点其他地点后，过期回包不能更新新卡片。当时 26.48 保留坐标卡。0.13.1 已为核验过的 26.48 单 APK 启用普通详情，基础字段通过独立 ART 验证。未知版本沿用宿主流程。[请求身份](../app/src/main/java/cn/mapsbridge/hook/NativeDetailIdentity.java) · [原生请求与回调](../app/src/main/java/cn/mapsbridge/hook/NativeDetailTransport.java)
 
 高德按地点 ID 查询 `/v5/place/detail`，以 `show_fields=business,photos` 请求营业信息和图片地址。百度按 UID 查询 `/place/v3/detail`，使用 `scope=2` 取得详细信息，省略 `photo_show`，不请求百度图片。分类、电话、营业时间和评分受具体地点的公开数据与凭据权限影响。[高德 POI 搜索](https://lbs.amap.com/api/webservice/guide/api-advanced/newpoisearch) · [百度地点检索 v3](https://lbsyun.baidu.com/docs/webapi?title=placev3%2Fguide%2Fwebservice-placeapiV3%2FinterfaceDocumentV3)
 

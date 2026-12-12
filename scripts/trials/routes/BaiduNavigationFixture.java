@@ -58,7 +58,7 @@ final class BaiduNavigationFixture {
                     require(NativeRouteResponse.navigationTripProvider(issuedId) == null,
                             "Preview-only alternative acquired a navigation ID");
                     require(((Enum<?>) trip.getClass().getMethod("w").invoke(trip)).name()
-                            .equals("TURN_BY_TURN_STEPS"), "Candidate lost its step preview");
+                            .equals("TURN_BY_TURN"), "Candidate lost its step preview");
                     System.out.println("baiduSample=" + sample + " option=" + i + " meters=" + plan.distanceMeters
                             + " steps=" + plan.steps.size() + " navigationEligible=false previewAvailable=true");
                     continue;

@@ -6,6 +6,7 @@ import org.json.JSONObject;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
@@ -84,6 +85,30 @@ final class HostSymbols {
     Constructor<?> constructor(Class<?> owner, Class<?>... parameters) throws NoSuchMethodException {
         if (!"<init>".equals(methodName(owner, "<init>", parameters))) throw new NoSuchMethodException();
         return owner.getConstructor(parameters);
+    }
+
+    // For a unique typed edge on a verified build, field names add no evidence.
+    // Reject ambiguous declarations, including when an update introduces a second slot.
+    static Field finalField(Class<?> owner, Class<?> type) throws NoSuchFieldException {
+        return uniqueField(owner, type, true);
+    }
+
+    static Field mutableField(Class<?> owner, Class<?> type) throws NoSuchFieldException {
+        return uniqueField(owner, type, false);
+    }
+
+    private static Field uniqueField(Class<?> owner, Class<?> type, boolean immutable) throws NoSuchFieldException {
+        Field result = null;
+        for (Field field : owner.getDeclaredFields()) {
+            int flags = field.getModifiers();
+            if (Modifier.isStatic(flags) || Modifier.isFinal(flags) != immutable
+                    || !type.isAssignableFrom(field.getType())) continue;
+            if (result != null) throw new NoSuchFieldException("Ambiguous transport field");
+            result = field;
+        }
+        if (result == null) throw new NoSuchFieldException("Missing transport field");
+        result.setAccessible(true);
+        return result;
     }
 
     private String fieldName(Class<?> owner, String reference) throws NoSuchFieldException {

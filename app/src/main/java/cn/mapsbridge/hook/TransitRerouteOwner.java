@@ -4,6 +4,10 @@ import android.util.Log;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.Map;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReadWriteLock;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import dev.mapsbridge.core.Coordinates;
 import dev.mapsbridge.core.Provider;
@@ -12,26 +16,29 @@ import dev.mapsbridge.core.RoutePlan;
 /** Associates the Live Trips off-route callback with the selected transit trip and its exact online request. */
 final class TransitRerouteOwner implements NativeRouteTransport.Reroutes {
     private final Predicate<String> issued;
-    private final ThreadLocal<Object> tracker = new ThreadLocal<>();
-    private final Class<?> wrapperType, callbackType;
-    private final Field trackerService, trackerTrips, callbackField, callbackKind, callbackService, callbackModel,
-            callbackFix, packetCallback, packetBody, serviceNetwork, serviceTask, trip, lat, lng;
+    private final Method updates;
+    private final Field observerOwner, subscribers, subscriberLock;
+    private final Class<?> callbackType;
+    private final Field trackerService, trackerTrips, running, callbackKind, callbackService, callbackModel,
+            callbackFix, serviceNetwork, serviceTask, trip, lat, lng;
     private final Method selected, identifier, waypointCount, lastWaypoint, waypointPoint, fixPoint;
     private volatile Ticket latest;
 
     TransitRerouteOwner(HostSymbols s, Predicate<String> issued) throws ReflectiveOperationException {
         this.issued = issued;
-        wrapperType = s.type("xsj");
         callbackType = s.type("yam");
+        updates = s.method(s.type("yao"), "d");
+        observerOwner = HostSymbols.finalField(s.type("yar"), s.type("yat"));
+        Class<?> registry = s.type("bntp").getSuperclass();
+        subscribers = HostSymbols.finalField(registry, Map.class);
+        subscriberLock = HostSymbols.finalField(registry, ReadWriteLock.class);
         trackerService = field(s, "yat", "d");
         trackerTrips = field(s, "yat", "m");
-        callbackField = field(s, "xsj", "a");
+        running = field(s, "yat", "R");
         callbackKind = field(s, "yam", "$cid");
         callbackService = field(s, "yam", "d");
         callbackModel = field(s, "yam", "c");
         callbackFix = field(s, "yam", "a");
-        packetCallback = field(s, "xsi", "c");
-        packetBody = field(s, "xsi", "a");
         serviceNetwork = field(s, "yao", "i");
         serviceTask = field(s, "yao", "s");
         trip = field(s, "yij", "ac");
@@ -51,52 +58,54 @@ final class TransitRerouteOwner implements NativeRouteTransport.Reroutes {
         return f;
     }
 
-    static TransitRerouteOwner install(HostHooks hooks, HostSymbols s, Predicate<String> issued)
-            throws ReflectiveOperationException {
-        TransitRerouteOwner owner = new TransitRerouteOwner(s, issued);
-        hooks.add(s.declaredMethod(s.type("yat"), "x", s.type("apda"), s.type("chdp"), s.type("ajua")),
-                "live-transit-events", chain -> {
-            Object previous = owner.tracker.get();
-            owner.tracker.set(chain.getThisObject());
-            try {
-                return chain.proceed();
-            } finally {
-                if (previous == null) owner.tracker.remove();
-                else owner.tracker.set(previous);
+    // A running Live Trips session subscribes to the service's own route channel.
+    // Resolve that exact observer at dispatch. No retained controller from an
+    // earlier Start, and no blocking on a subscriber update under the service lock.
+    private Object tracker(Object service, Object model) throws ReflectiveOperationException {
+        Object channel = updates.invoke(service);
+        Lock read = ((ReadWriteLock) subscriberLock.get(channel)).readLock();
+        if (!read.tryLock()) return null;
+        try {
+            Object result = null;
+            for (Object observer : ((Map<?, ?>) subscribers.get(channel)).keySet()) {
+                if (!observerOwner.getDeclaringClass().isInstance(observer)) continue;
+                Object live = observerOwner.get(observer);
+                if (live == null || trackerService.get(live) != service || !selected(live, model)) continue;
+                if (result != null) return null;
+                result = live;
             }
-        });
-        hooks.add(s.declaredMethod(s.type("caud"), "aq", s.type("xsi")), "live-transit-reroute", chain -> {
-            Ticket ticket = owner.bind(owner.tracker.get(), chain.getThisObject(), chain.getArg(0));
-            if (ticket == null) return chain.proceed();
-            try {
-                Object handle = chain.proceed();
-                ticket.handle = new WeakReference<>(handle);
-                return handle;
-            } finally {
-                ticket.sending = false;
-            }
-        });
-        return owner;
+            return result;
+        } finally {
+            read.unlock();
+        }
     }
 
-    synchronized Ticket bind(Object owner, Object network, Object packet) {
-        if (owner == null) return null;
+    @Override public Consumer<Object> sending(Object network, Object callback, Object payload) {
+        Ticket ticket = bind(network, callback, payload);
+        if (ticket == null) return null;
+        return handle -> {
+            ticket.handle = new WeakReference<>(handle);
+            ticket.sending = false;
+        };
+    }
+
+    private synchronized Ticket bind(Object network, Object callback, Object payload) {
+        if (payload == null) return null;
         try {
-            Object wrapper = packetCallback.get(packet);
-            if (!wrapperType.isInstance(wrapper)) return null;
-            Object callback = callbackField.get(wrapper);
             // yam #0 is a trip update. Only yao.j constructs #1, for a route from the new position.
             if (!callbackType.isInstance(callback) || callbackKind.getInt(callback) != 1) return null;
             Object service = callbackService.get(callback), model = callbackModel.get(callback);
-            if (trackerService.get(owner) != service || serviceNetwork.get(service) != network
-                    || serviceTask.get(service) != null || !selected(owner, model)) return null;
+            if (service == null || !Thread.holdsLock(service) || serviceNetwork.get(service) != network
+                    || serviceTask.get(service) != null || model == null) return null;
             String id = (String) identifier.invoke(trip.get(model));
             if (NativeRouteResponse.navigationTripMode(id) != RoutePlan.Mode.TRANSIT || !issued.test(id)
                     || (int) waypointCount.invoke(model) != 2) return null;
+            Object owner = tracker(service, model);
+            if (owner == null) return null;
             Object end = lastWaypoint.invoke(model);
             Coordinates start = coordinates(fixPoint.invoke(callbackFix.get(callback)));
             Coordinates goal = coordinates(waypointPoint.invoke(end));
-            Ticket ticket = new Ticket(owner, service, model, end, packetBody.get(packet), id, start, goal);
+            Ticket ticket = new Ticket(owner, service, model, end, payload, id, start, goal);
             latest = ticket;
             if (Log.isLoggable("MapsBridgeRoute", Log.DEBUG)) Log.d("MapsBridgeRoute", "transit-reroute-envelope");
             return ticket;
@@ -107,7 +116,7 @@ final class TransitRerouteOwner implements NativeRouteTransport.Reroutes {
 
     private boolean selected(Object owner, Object model) throws ReflectiveOperationException {
         Object trips = trackerTrips.get(owner);
-        return model != null && trips != null && selected.invoke(trips) == model;
+        return running.getBoolean(owner) && model != null && trips != null && selected.invoke(trips) == model;
     }
 
     private Coordinates coordinates(Object point) throws IllegalAccessException {
@@ -172,11 +181,8 @@ final class TransitRerouteOwner implements NativeRouteTransport.Reroutes {
             }
             if (sending) return false;
             Object live = serviceTask.get(job), expected = handle.get();
-            // caud.aq returns its handle just before yao.j stores it. Synchronous
-            // dispatch inside the *same* tracker event may briefly see a null owner slot.
-            return expected == null || (live != expected && !(live == null && tracker.get() == session));
+            return expected == null || live != expected;
         }
 
-        @Override public void issued(String tripId, RoutePlan plan) { }
     }
 }

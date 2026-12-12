@@ -1,71 +1,66 @@
 package cn.mapsbridge.hook;
 
-import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.function.Consumer;
 
 import cn.mapsbridge.ipc.SearchClient;
 
-/** Projects provider suggestions into the 26.49.00 typed-suggest renderer. */
+/** Encodes the typed suggestion service's crbx response. Maps decodes it into its own rows. */
 final class NativeSuggestionsModel {
     final int placePin;
-
-    static final class Page {
-        final Object response;
-        final IdentityHashMap<Object, SearchClient.Result> places;
-        final boolean routeEndpoint;
-
-        Page(Object response, IdentityHashMap<Object, SearchClient.Result> places, boolean routeEndpoint) {
-            this.response = response;
-            this.places = places;
-            this.routeEndpoint = routeEndpoint;
-        }
-    }
-
-    private final Object emptyRow;
-    private final Method parseRow;
-    private final Method immutableCopy;
-    private final Constructor<?> update;
+    private final Object emptyResponse;
+    private final Method parse;
+    private final Field responsePage, candidates, detailTemplate, anchor;
 
     NativeSuggestionsModel(HostSymbols symbols) throws ReflectiveOperationException {
-        Class<?> row = symbols.type("ayqj");
         Class<?> message = symbols.type("cnrh");
-        Class<?> list = symbols.type("com.google.common.collect.ImmutableList");
         Object icon = symbols.enumValue("cooh", "PLACE_PIN");
         placePin = (int) symbols.method(symbols.type("cooh"), "getNumber").invoke(icon);
         if (placePin <= 0) throw new ReflectiveOperationException("Unsupported Maps suggestion icon");
-        emptyRow = symbols.field(row, "a").get(null);
-        parseRow = symbols.method(message, "parseFrom", message, byte[].class);
-        immutableCopy = symbols.method(list, "copyOf", Collection.class);
-        update = symbols.constructor(symbols.type("ayod"), symbols.type("aypz"), String.class,
-                list, symbols.type("aypx"), boolean.class, symbols.type("clbv"));
+        Class<?> response = symbols.type("crbx"), page = symbols.type("crbv");
+        emptyResponse = symbols.field(response, "a").get(null);
+        responsePage = symbols.field(response, "c");
+        candidates = symbols.field(page, "b");
+        detailTemplate = HostSymbols.mutableField(symbols.type("crbw"), symbols.type("cfts"));
+        anchor = HostSymbols.mutableField(detailTemplate.getType(), symbols.type("cefu"));
+        parse = symbols.method(message, "parseFrom", message, byte[].class);
     }
 
     static boolean isRouteEndpoint(Enum<?> source) {
         return "START_LOCATION".equals(source.name()) || "END_LOCATION".equals(source.name());
     }
 
-    Page build(Object source, String query, List<SearchClient.Result> suggestions)
-            throws ReflectiveOperationException {
-        List<Object> rows = new ArrayList<>(suggestions.size());
-        IdentityHashMap<Object, SearchClient.Result> places = new IdentityHashMap<>();
-        boolean routeEndpoint = isRouteEndpoint((Enum<?>) source);
-        for (SearchClient.Result item : suggestions) {
-            if (item.name == null || item.name.trim().isEmpty()) continue;
-            Object nativeRow = row(item, routeEndpoint, null);
-            rows.add(nativeRow);
-            places.put(nativeRow, item);
-        }
-        // Like Maps' own local updates, this is a completed page with no remote logging tokens.
-        Object response = update.newInstance(source, query, immutableCopy.invoke(null, rows), null, false, null);
-        return new Page(response, places, routeEndpoint);
+    Object build(boolean routeEndpoint, List<SearchClient.Result> places) throws ReflectiveOperationException {
+        NativePlaceResponse.Wire page = new NativePlaceResponse.Wire();
+        for (SearchClient.Result place : places) page.message(1, candidate(place, routeEndpoint));
+        NativePlaceResponse.Wire response = new NativePlaceResponse.Wire();
+        response.message(1, page);
+        Object result = parse.invoke(null, emptyResponse, response.toByteArray());
+        if (candidates(result).size() != places.size()) throw new ReflectiveOperationException("Missing suggestions");
+        return result;
     }
 
-    Object row(SearchClient.Result item, boolean routeEndpoint, String featureId)
-            throws ReflectiveOperationException {
+    List<?> candidates(Object response) throws IllegalAccessException {
+        return (List<?>) candidates.get(responsePage.get(response));
+    }
+
+    // A coordinate-only selection reuses the very same cefu object. Record it for
+    // the existing selected-pin renderer, without retaining the editor or row.
+    void coordinatePoints(Object response, List<SearchClient.Result> places, Consumer<Object> remember)
+            throws IllegalAccessException {
+        List<?> rows = candidates(response);
+        for (int i = 0; i < rows.size(); i++) {
+            if (NativePlaceResponse.featureId(places.get(i).alias) != null) continue;
+            Object point = anchor.get(detailTemplate.get(rows.get(i)));
+            if (point != null) remember.accept(point);
+        }
+    }
+
+    private NativePlaceResponse.Wire candidate(SearchClient.Result item, boolean routeEndpoint) {
+        if (item.name == null || item.name.trim().isEmpty() || !(item.latitude >= -90 && item.latitude <= 90
+                && item.longitude >= -180 && item.longitude <= 180)) throw new IllegalArgumentException("Invalid suggestion");
         NativePlaceResponse.Wire text = new NativePlaceResponse.Wire();
         text.text(1, item.name); // crgd.d: query text, also used by the native fill-in arrow
         text.text(2, item.name); // crgd.e: primary display text
@@ -73,21 +68,25 @@ final class NativeSuggestionsModel {
         text.integer(19, placePin);
         NativePlaceResponse.Wire suggestion = new NativePlaceResponse.Wire();
         suggestion.message(1, text);
-        if (routeEndpoint) suggestion.message(7, waypoint(item));
-        if (featureId != null) {
-            // aymr.au takes crbw.h as a native place-details template on an explicit tap.
+        if (routeEndpoint) {
+            suggestion.message(7, waypoint(item));
+        } else {
+            // Maps consumes the detail template when the user opens this row. With
+            // no usable POI ID the same template opens a named coordinate card.
             NativePlaceResponse.Wire point = new NativePlaceResponse.Wire();
             point.number(2, item.longitude);
             point.number(3, item.latitude);
             NativePlaceResponse.Wire detail = new NativePlaceResponse.Wire();
-            detail.text(1, featureId);
+            String id = NativePlaceResponse.featureId(item.alias);
+            if (id != null) {
+                detail.text(1, id);
+                detail.message(38, NativePlaceResponse.featureReference(id));
+            }
             detail.text(2, item.name);
             detail.message(10, point);
             suggestion.message(6, detail);
         }
-        NativePlaceResponse.Wire row = new NativePlaceResponse.Wire();
-        row.message(1, suggestion);
-        return parseRow.invoke(null, emptyRow, row.toByteArray());
+        return suggestion;
     }
 
     // The native route picker reads the WGS84 waypoint and owns the index being edited.

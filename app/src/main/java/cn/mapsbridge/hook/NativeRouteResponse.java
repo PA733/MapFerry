@@ -101,6 +101,12 @@ final class NativeRouteResponse {
                 selectedTab, navigationModes, null, guidedId);
     }
 
+    static byte[] buildPreview(List<RoutePlan> plans, NativeRouteRequest request,
+                               Set<RoutePlan.Mode> navigationModes, Consumer<String> guidedId) {
+        return build(plans, request.originWaypoint, request.origin, request.destinationWaypoint, request.destination,
+                request.tabModes, request.selectedTab, navigationModes, guidedId);
+    }
+
     static byte[] buildReroute(List<RoutePlan> alternatives, NativeRouteRequest request, BiConsumer<String, RoutePlan> issued) {
         // The user did not select an alternative for this new origin. Deliver the first complete
         // plan for the same mode in provider order so the host receives a single recommended replacement.
@@ -136,7 +142,7 @@ final class NativeRouteResponse {
     private static byte[] encode(List<RoutePlan> plans, byte[] originWaypoint, Coordinates origin,
                                  byte[] destinationWaypoint, Coordinates destination, List<Integer> tabModes,
                                  int selectedTab, Set<RoutePlan.Mode> navigationModes, BiConsumer<String, RoutePlan> issued,
-                                 Consumer<String> guidedId) {
+                                 Consumer<String> deliveredId) {
         if (plans.isEmpty()) {
             throw new IllegalArgumentException("Unexpected number of route alternatives");
         }
@@ -149,6 +155,10 @@ final class NativeRouteResponse {
         Wire group = new Wire();
         NativeRouteColors colors = new NativeRouteColors(plans);
         List<String> tripIds = new ArrayList<>(plans.size());
+        // Live Trips parses the whole transit tab, even when only one trip is eligible.
+        boolean liveTransit = navigationModes.contains(RoutePlan.Mode.TRANSIT)
+                && plans.stream().anyMatch(NativeRouteTransit::canGuide);
+        boolean fixedOrigin = NativeRouteRequest.fixedOrigin(originWaypoint);
         String queryId = UUID.randomUUID().toString();
         for (int i = 0; i < plans.size(); i++) {
             RoutePlan plan = plans.get(i);
@@ -162,9 +172,14 @@ final class NativeRouteResponse {
             directions.message(8, shape(plan, starts, ends));
             boolean authorized = navigationModes.contains(plan.mode);
             NativeRouteTrip.Guidance roadGuidance = authorized ? NativeRouteTrip.roadGuidance(plan) : null;
-            boolean transitGuidance = authorized && plan.mode == RoutePlan.Mode.TRANSIT && NativeRouteTransit.canGuide(plan);
+            boolean transitGuidance = liveTransit && NativeRouteTransit.canGuide(plan);
             boolean guided = roadGuidance != null || transitGuidance;
-            Wire trip = NativeRouteTrip.build(plan, starts, ends, i, colors, roadGuidance, transitGuidance);
+            Wire trip = NativeRouteTrip.build(plan, starts, ends, i, colors, roadGuidance, liveTransit);
+            // Maps opens the native step map for a complete fixed-origin drive without
+            // an upgrade RPC. Actual guidance still requires cues and a granted mode.
+            // Keep the ordinary Start/upgrade policy when starting at My location.
+            boolean stepMap = fixedOrigin && plan.mode == RoutePlan.Mode.DRIVING;
+            trip.integer(42, stepMap || roadGuidance != null ? 4 : 6); // TURN_BY_TURN / TURN_BY_TURN_STEPS
             if (!tabModes.isEmpty() || plan.mode == RoutePlan.Mode.DRIVING || guided) {
                 String id = queryId + "-" + i;
                 if (plan.mode == RoutePlan.Mode.DRIVING || guided) {
@@ -172,7 +187,7 @@ final class NativeRouteResponse {
                 }
                 if (!tabModes.isEmpty()) tripIds.add(id);
                 if (issued != null) issued.accept(id, plan);
-                if (guided && guidedId != null) guidedId.accept(id);
+                if (guided && deliveredId != null) deliveredId.accept(id);
                 trip.text(49, id); // cjty.H, local reference used by wys.c and wvq.b
             }
             directions.message(2, trip);

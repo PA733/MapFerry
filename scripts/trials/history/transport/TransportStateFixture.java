@@ -95,6 +95,23 @@ public class TransportStateFixture {
     }
 
     public static void main(String[] args) throws Exception {
+        // cfts.r (9) carries action 4 and the tapped home element 6986.
+        for (byte[] wire : new byte[][]{
+                {74, 7, 34, 3, 16, (byte) 202, 54, 96, 4},
+                {74, 7, 34, 3, 16, (byte) 202, 54, 96, 5},
+                {74, 7, 34, 3, 16, (byte) 203, 54, 96, 4},
+                {74, 9, 34, 3, 16, (byte) 202, 54, 96, 4, 56, 89},
+                {74, 9, 34}, {}}) {
+            TransportHarness.reset();
+            atlo selection = create(id(-5), new asyb(), "home");
+            selection.m.wire = wire;
+            var query = begin(selection, 0, true, -5);
+            check(SearchClient.fromSuggestion == (wire.length == 9 && wire[5] == (byte) 202 && wire[8] == 4),
+                    "only an exact native tap can redeem a home result");
+            query.found();
+            success(selection, -5);
+        }
+        passed("home selection distinguished from prefetch, unrelated action, history and malformed requests");
         TransportHarness.reset();
         atlo h = create(PUBLIC, null, null);
         h.c();

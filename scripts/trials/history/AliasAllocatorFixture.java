@@ -49,7 +49,51 @@ final class AliasAllocatorFixture {
         }
     }
 
+    private static void suggestions(File dir) {
+        File file = new File(dir, "reservations.db");
+        SuggestionTickets tickets = new SuggestionTickets();
+        try (PlaceAliasStore store = new PlaceAliasStore(file); SQLiteDatabase db = open(file)) {
+            var a = tickets.issue(store, Provider.AMAP, "one", "广州塔", 1);
+            var b = tickets.issue(store, Provider.BAIDU, "one", "广州塔广场", 1);
+            require(a.high == b.high && a.low != b.low && store.issued(a) && store.issued(b), "distinct local numbers");
+            require(store.resolve(a.high, a.low) == null && store.resolve(b.high, b.low) == null
+                    && scalar(db, "SELECT COUNT(*) FROM aliases") == 0, "suggestion display persisted places");
+            require(tickets.issue(store, Provider.AMAP, "one", "广州塔", 1).low == a.low, "unstable candidate");
+            require(tickets.select(store, new PlaceAliasStore.Alias(a.high ^ 1L, a.low), Provider.AMAP, 1) == null
+                    && tickets.select(store, b, Provider.AMAP, 1) == null
+                    && tickets.select(store, b, Provider.BAIDU, 2) == null, "wrong namespace, source or generation");
+            require("广州塔广场".equals(tickets.select(store, b, Provider.BAIDU, 1).displayName), "selected label");
+            require(scalar(db, "SELECT COUNT(*) FROM aliases") == 1 && store.resolve(a.high, a.low) == null,
+                    "unselected sibling was committed");
+            require(tickets.issue(store, Provider.BAIDU, "one", "另一候选名", 1).low == b.low
+                    && "广州塔广场".equals(store.resolve(b.high, b.low).displayName), "display renamed a saved place");
+            require(tickets.searchResult(store, Provider.AMAP, "one", "广州塔", 1).low == a.low,
+                    "formal submit broke reserved identity");
+            require(tickets.issue(store, Provider.AMAP, "", "测试", 1) == null
+                    && tickets.issue(store, Provider.BAIDU, "invalid|id", "测试", 1) == null, "incomplete id");
+            var revoked = tickets.issue(store, Provider.AMAP, "revoked", "测试", 1);
+            tickets.clear();
+            require(tickets.select(store, revoked, Provider.AMAP, 1) == null
+                    && store.resolve(revoked.high, revoked.low) == null && store.issued(revoked), "revoked selection");
+            var displaced = tickets.issue(store, Provider.BAIDU, "old", "测试", 2);
+            for (int i = 0; i < 100; i++) tickets.issue(store, Provider.AMAP, "fixed-" + i, "固定地点", 2);
+            require(tickets.select(store, displaced, Provider.BAIDU, 2) == null
+                    && scalar(db, "SELECT COUNT(*) FROM aliases") == 2, "evicted reservation or leaked response");
+            require(!store.issued(new PlaceAliasStore.Alias(a.high, -257)), "unissued pair classified as reserved");
+        }
+        File edge = new File(dir, "reservations-edges.db");
+        try (PlaceAliasStore store = new PlaceAliasStore(edge); SQLiteDatabase db = open(edge)) {
+            db.execSQL("UPDATE installation SET next_low=2");
+            var first = tickets.issue(store, Provider.BAIDU, "first", "甲", 3);
+            var last = tickets.issue(store, Provider.AMAP, "last", "乙", 3);
+            require(first.low == 2 && last.low == 1 && store.issued(last), "reservation crossed zero");
+            expectExhausted(store);
+            require(tickets.select(store, last, Provider.AMAP, 3) != null, "lost the last reserved ID");
+        }
+    }
+
     static void write(File dir) {
+        suggestions(dir);
         File edge = new File(dir, "allocator-edges.db");
         try (PlaceAliasStore store = new PlaceAliasStore(edge); SQLiteDatabase db = open(edge)) {
             require(db.getVersion() == 3, "expected v3 schema");
@@ -75,7 +119,7 @@ final class AliasAllocatorFixture {
             issue(store, "last", 1L);
             expectExhausted(store);
             Bundle withoutAlias = new Bundle();
-            SearchWire.putPlaceId(withoutAlias, Provider.BAIDU, "past-end", "固定地点", store);
+            SearchWire.putPlaceId(withoutAlias, Provider.BAIDU, "past-end", "固定地点", store::getOrCreate);
             require("past-end".equals(withoutAlias.getString(SearchWire.ID)) && SearchWire.readAlias(withoutAlias) == null,
                     "a failed alias allocation discarded the provider result");
         }
@@ -105,6 +149,13 @@ final class AliasAllocatorFixture {
     }
 
     static void read(File dir) {
+        try (PlaceAliasStore store = new PlaceAliasStore(new File(dir, "reservations.db"))) {
+            var a = store.existing(Provider.AMAP, "one");
+            var b = store.existing(Provider.BAIDU, "one");
+            require(a.low == -1 && b.low == -2 && a.high == b.high && store.existing(Provider.AMAP, "revoked") == null,
+                    "selection did not survive restart");
+            require(store.getOrCreate(Provider.AMAP, "fresh").low == -257, "process restart reused a reservation");
+        }
         File edge = new File(dir, "allocator-edges.db");
         try (PlaceAliasStore store = new PlaceAliasStore(edge); SQLiteDatabase db = open(edge)) {
             expectExhausted(store);
@@ -145,7 +196,7 @@ final class AliasAllocatorFixture {
                             && "v2-place".equals(old.poiId) && old.displayName == null,
                     "migration lost the v2 binding or invented a name");
             Bundle result = new Bundle();
-            SearchWire.putPlaceId(result, Provider.AMAP, "v2-place", "固定地点（东门）", store);
+            SearchWire.putPlaceId(result, Provider.AMAP, "v2-place", "固定地点（东门）", store::getOrCreate);
             PlaceAliasStore.Alias existing = SearchWire.readAlias(result);
             require(existing != null && existing.high == V2_HIGH && existing.low == -1L
                             && "固定地点（东门）".equals(store.resolve(existing.high, existing.low).displayName),

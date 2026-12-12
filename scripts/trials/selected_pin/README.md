@@ -18,7 +18,7 @@ python3 scripts/trials/selected_pin/build.py \
 adb logcat -v time -s MapsBridgePinAB:I '*:S'
 ```
 
-- `list` 从提交给渲染器的地点标记几何 `cikj.h.c` 解码 E7 经纬度，并在 `bpkl.k()` 成功显示该标记后登记。`listFromWgsE/N` 为标记相对地点模型的东、北米差。
+- `list` 只观察生产代码已核对的结果批次。试验包从 `blrh.e` 返回的句柄和对应的标记构建器取得 `cikj.h.c` 的 E7 几何。原生图层返回后按对象身份核对句柄集合，只登记仍在其中且与公开地标匹配的标记。`listFromWgsE/N` 是标记相对地点模型的东、北米差。
 - `select` 中 `path=asnf.b` 是选中标记的渲染入口，`path=bkaa.o` 是构建选中标记时的位置 setter。记录范围为同一次 `asnx.bE` 激活。`path=sheet-cache` 读取激活返回后的锚点缓存，只能证明缓存值。
 - `selMinusListE/N` 为观测锚点减列表标记的东、北米差。`wgsE/N` 为选中地点模型相对最初列表模型的米差，应与绘制偏移分开核对。`immutableSame` 对照地点协议对象中不可变坐标的引用身份，`modelPointSame` 对照原生模型缓存的坐标对象身份。`argIsModelPoint` 说明观察到的渲染参数或缓存是否就是该模型点。
 - `listRoad` 和 `selectedRoad` 是两次取点时宿主地图是否采用道路坐标。只有当两个模式一致，结果才适合判定该模式下的对齐。距离按球面半径 6,371,010 米的局部东、北分量计算。

@@ -50,22 +50,28 @@ final class SuggestionClientFixture extends ContextWrapper implements SearchClie
                 data.putString(SearchWire.PROVIDER, "AMAP");
             }
             case SearchWire.SUGGEST -> {
-                require(input.getBoolean(SearchWire.WANT_SUGGESTION_TICKETS) && !input.getBoolean(SearchWire.WANT_ALIASES));
+                require(input.getBoolean(SearchWire.WANT_SUGGESTION_ALIASES) && !input.getBoolean(SearchWire.WANT_ALIASES));
                 require(!input.containsKey(SearchWire.CENTER_LAT) && "公共地标".equals(input.getString(SearchWire.TEXT)));
                 kind = SearchWire.RESULTS;
                 ArrayList<Bundle> rows = new ArrayList<>();
                 for (long ticket : new long[]{71, 72}) {
                     Bundle row = new Bundle();
-                    row.putLong(SearchWire.SUGGESTION_TICKET, ticket);
+                    SearchWire.putAlias(row, new PlaceAliasStore.Alias(0xfff123456789abcdL, ticket));
                     rows.add(row);
                 }
                 data.putParcelableArrayList(SearchWire.ROWS, rows);
             }
-            case SearchWire.SELECT_SUGGESTION -> {
-                require(input.size() == 1 && input.getLong(SearchWire.SUGGESTION_TICKET) == 72);
-                kind = SearchWire.SUGGESTION_ALIAS;
-                data.putLong(SearchWire.SUGGESTION_TICKET, 72);
-                SearchWire.putAlias(data, new PlaceAliasStore.Alias(0xfff123456789abcdL, -1L));
+            case SearchWire.FETCH_ALIAS_DETAILS -> {
+                PlaceAliasStore.Alias alias = SearchWire.readAlias(input);
+                require(input.size() == 3 && input.getBoolean(SearchWire.OPENED_SUGGESTION));
+                require(alias != null && alias.high == 0xfff123456789abcdL && alias.low == 72);
+                kind = SearchWire.PLACE_DETAILS;
+                SearchWire.putAlias(data, alias);
+                data.putString(SearchWire.ID, "fixture");
+                data.putString(SearchWire.NAME, "公开地标");
+                data.putString(SearchWire.ADDRESS, "公开地址");
+                data.putDouble(SearchWire.LATITUDE, 23.106);
+                data.putDouble(SearchWire.LONGITUDE, 113.325);
             }
             default -> throw new AssertionError("Unexpected suggestion message");
         }
@@ -80,11 +86,16 @@ final class SuggestionClientFixture extends ContextWrapper implements SearchClie
     }
 
     @Override public void onResults(String query, String label, List<SearchClient.Result> results) {
-        require(results.size() == 2 && results.get(0).alias == null && results.get(1).hasSuggestionTicket());
+        require(results.size() == 2 && results.get(0).alias.low == 71 && results.get(1).alias.low == 72);
         client.close();
-        SearchClient.registerSuggestion(this, results.get(1), alias -> {
-            require(alias != null && alias.high == 0xfff123456789abcdL && alias.low == -1L && !completed);
-            completed = true;
+        PlaceAliasStore.Alias selected = results.get(1).alias;
+        SearchClient.fetchAliasDetails(this, selected.high, selected.low, true, new SearchClient.DetailListener() {
+            public void onMissing() { throw new AssertionError("Lost reserved ID"); }
+            public void onUnavailable() { throw new AssertionError("Missed selection"); }
+            public void onResult(SearchClient.Result row) {
+                require(row.alias.high == selected.high && row.alias.low == selected.low && !completed);
+                completed = true;
+            }
         });
     }
 

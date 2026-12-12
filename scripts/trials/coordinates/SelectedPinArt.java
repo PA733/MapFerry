@@ -6,6 +6,7 @@ import android.os.Looper;
 import android.view.View;
 import android.view.Window;
 
+import cn.mapsbridge.ipc.PlaceAliasStore;
 import cn.mapsbridge.ipc.SearchClient;
 import dalvik.system.PathClassLoader;
 import dev.mapsbridge.core.Coordinates;
@@ -92,6 +93,7 @@ public final class SelectedPinArt {
         geometry = construct(NativeMapCoordinates.class, new Class<?>[]{HostSymbols.class, Consumer.class},
                 symbols, (Consumer<Activity>) unused -> {});
         resultPins = construct(NativeResultPins.class, new Class<?>[]{HostSymbols.class}, symbols);
+        field(NativeResultPins.class, "geometry").set(resultPins, geometry);
         response = new NativePlaceResponse(symbols);
         selected = construct(NativeSelectedPin.class, new Class<?>[]{HostSymbols.class, NativeResultPins.class,
                 NativeMapCoordinates.class}, symbols, resultPins, geometry);
@@ -122,10 +124,25 @@ public final class SelectedPinArt {
     }
 
     private Object place(boolean owned) throws ReflectiveOperationException {
-        SearchClient.Result row = new SearchClient.Result("synthetic", "公开测试门店", "", geographic.latitude,
-                geographic.longitude, Double.NaN);
+        PlaceAliasStore.Alias alias = construct(PlaceAliasStore.Alias.class,
+                new Class<?>[]{long.class, long.class}, 0xfff0000000000001L, -1L);
+        SearchClient.Result row = construct(SearchClient.Result.class, new Class<?>[]{
+                String.class, String.class, String.class, double.class, double.class, double.class,
+                PlaceAliasStore.Alias.class}, "synthetic", "公开测试门店", "", geographic.latitude,
+                geographic.longitude, Double.NaN, alias);
         Object payload = response.build(row.name, Collections.singletonList(row), 0, 0, false);
-        if (owned) resultPins.remember(payload);
+        if (owned) {
+            resultPins.remember(payload);
+            SearchClient.Result anonymous = new SearchClient.Result("test", "坐标样例", "",
+                    geographic.latitude, geographic.longitude, Double.NaN);
+            List<SearchClient.Result> samePoint = java.util.Arrays.asList(row, anonymous);
+            Object mixed = response.build(row.name, samePoint, 0, 0, false);
+            resultPins.remember(mixed);
+            List<?> rows = (List<?>) type("crbs").getField("d").get(mixed);
+            Field loaded = type("cqyu").getField("S");
+            require(!loaded.getBoolean(rows.get(0)) && loaded.getBoolean(rows.get(1)),
+                    "A coordinate card must be complete without marking a provider sibling as loaded");
+        }
         Object proto = ((List<?>) type("crbs").getField("d").get(payload)).get(0);
         Object builder = type("ool").getConstructor().newInstance();
         type("ool").getMethod("N", type("cqyu")).invoke(builder, proto);
@@ -191,6 +208,40 @@ public final class SelectedPinArt {
         } catch (IllegalAccessException failure) { throw new AssertionError(failure); }
     }
 
+    private void verifyNativeLayer(Object model, Object other, Object wgs, Object road) throws Exception {
+        Method prepare = NativeResultPins.class.getDeclaredMethod("prepare", Object.class, List.class);
+        Method originals = NativeResultPins.class.getDeclaredMethod("originals", List.class);
+        prepare.setAccessible(true);
+        originals.setAccessible(true);
+        Object layer = blank(type("alwk")), renderer = blank(type("awnc"));
+        field(type("alwk"), "b").set(layer, renderer);
+        field(type("alwk"), "a").set(layer, new java.util.ArrayList<>());
+        field(type("awnc"), "a").set(renderer, engine);
+        Constructor<?> row = type("awnm").getConstructor(type("ooi"));
+        Object input = row.newInstance(model), foreign = row.newInstance(other);
+        List<?> rows = Collections.singletonList(input);
+        require(prepare.invoke(resultPins, layer, java.util.Arrays.asList(input, foreign)) == null,
+                "Equal coordinates or IDs let an unissued row enter the layer");
+        modes.put(owner, true);
+        List<?> shown = (List<?>) prepare.invoke(resultPins, layer, rows);
+        Object copy = field(type("awnm"), "a").get(shown.get(0));
+        Method point = type("ooi").getMethod("u");
+        require(copy != model && point.invoke(model) == wgs, "Projection mutated the canonical place");
+        require(numbers(point.invoke(copy)).distanceMetersTo(numbers(road)) < TOLERANCE, "Layer is off the road grid");
+        for (String getter : new String[]{"aQ", "t"}) {
+            Method read = type("ooi").getMethod(getter);
+            require(read.invoke(model).equals(read.invoke(copy)), "Layer lost title or ID");
+        }
+        List<?> again = (List<?>) prepare.invoke(resultPins, layer, shown);
+        require(again.get(0) == shown.get(0), "Projected the same road row twice");
+        List<?> restored = (List<?>) originals.invoke(resultPins, shown);
+        require(restored.get(0) == input, "Restored a different result");
+        modes.put(owner, false);
+        require(prepare.invoke(resultPins, layer, restored) == restored, "Satellite projected twice");
+        List<?> satellite = (List<?>) prepare.invoke(resultPins, layer, shown);
+        require(satellite.get(0) == input, "Satellite retained a projected road coordinate");
+    }
+
     private JSONObject run() throws Exception {
         Object model = place(true), foreign = place(false);
         Object wgs = type("ooi").getMethod("u").invoke(model);
@@ -198,6 +249,7 @@ public final class SelectedPinArt {
         Object road = geometry.forMarker(wgs, true); // Same production projection used by NativeResultPins.
         require(numbers(road).distanceMetersTo(Coordinates.wgs84(raw.latitude, raw.longitude)) <= TOLERANCE,
                 "Search pin does not match fixed provider coordinates");
+        verifyNativeLayer(model, foreign, wgs, road);
         use(model);
         modes.put(owner, true);
         require(geometry.usesRoadCoordinates(engine), "Simulated road owner does not match map view");
@@ -222,7 +274,8 @@ public final class SelectedPinArt {
         draw(); assertState("same-coordinate unowned replacement", foreignWgs, foreignWgs, true);
         return new JSONObject().put("cases", cases).put("uncorrectedRoadToResultPinMetres", uncorrected)
                 .put("nativeSelectedBuilder", "asnx.bE -> bkaa.o -> omo.g")
-                .put("canonicalUnchanged", true).put("networkRequests", 0);
+                .put("canonicalUnchanged", true).put("nativeResultIdentityPreserved", true)
+                .put("mixedBatchRejected", true).put("networkRequests", 0);
     }
 
     public static void main(String[] args) {

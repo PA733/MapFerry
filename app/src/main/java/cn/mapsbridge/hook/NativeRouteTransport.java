@@ -4,13 +4,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
-import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -29,7 +26,7 @@ import dev.mapsbridge.core.Coordinates;
 import dev.mapsbridge.core.Provider;
 import dev.mapsbridge.core.RoutePlan;
 
-/** Replaces the online GetDirections attempt's response future, before its RPC is sent. */
+/** Produces typed responses at the host's online GetDirections boundary. */
 final class NativeRouteTransport {
     interface Delegate {
         boolean enabled();
@@ -41,6 +38,7 @@ final class NativeRouteTransport {
             return () -> {};
         }
         Coordinates currentMainlandFix();
+        default Coordinates cachedMainlandFix() { return null; }
         Runnable plan(List<RoutePlan.Mode> modes, Coordinates origin, Coordinates destination,
                       SearchClient.RouteListener listener);
         default Runnable plan(List<RoutePlan.Mode> modes, Coordinates origin, Coordinates destination,
@@ -56,6 +54,8 @@ final class NativeRouteTransport {
 
     interface Reroutes {
         RerouteTicket take(Object payload);
+        default Consumer<Object> sending(Object network, Object callback, Object payload)
+                throws ReflectiveOperationException { return null; }
         default void clear() {}
     }
 
@@ -67,80 +67,51 @@ final class NativeRouteTransport {
         default Object activeDestinationWaypoint() { return null; }
         boolean isCurrent();
         default boolean hostFinished() { return false; }
-        void issued(String tripId, RoutePlan plan);
+        default void issued(String tripId, RoutePlan plan) {}
     }
 
     private static final String TAG = "MapsBridgeRoute";
     private final Delegate delegate;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Set<Attempt> pending = new HashSet<>(); // Main looper only.
-    private final ThreadLocal<Object> resuming = new ThreadLocal<>();
     private volatile int generation;
     private volatile int previewGeneration;
     private final List<Reroutes> reroutes = new CopyOnWriteArrayList<>();
-    private volatile RouteWaypointNames waypointNames;
-    // A settings change invalidates old trips. Keep only opaque, delivered navigation IDs.
-    private final LinkedHashSet<String> issuedNavigation = new LinkedHashSet<>();
-    private Runnable clearArrival;
+    private final RouteWaypointNames waypointNames;
+    // A settings change invalidates old trips. Keep only opaque IDs of delivered trips.
+    private final LinkedHashSet<String> issuedTrips = new LinkedHashSet<>();
+    private Runnable enableNavigation;
 
-    private final Class<?> requestType;
-    private final Field message, network, executor;
-    private final Method start, serialize, parse, listen, deliver, fail, relay;
-    private final Constructor<?> future;
+    private final RouteEnvelope envelope;
+    private final Method serialize, parse;
     private final Object defaultResponse;
 
-    private NativeRouteTransport(HostSymbols symbols, Delegate delegate) throws ReflectiveOperationException {
+    private NativeRouteTransport(HostSymbols symbols, Delegate delegate, RouteWaypointNames waypoints)
+            throws ReflectiveOperationException {
+        waypointNames = waypoints;
         this.delegate = delegate;
-        Class<?> attempt = symbols.type("azql");
-        Class<?> networkType = symbols.type("azqr");
+        envelope = new RouteEnvelope(symbols);
         Class<?> proto = symbols.type("cnrh");
-        Class<?> listenable = symbols.type("com.google.common.util.concurrent.ListenableFuture");
-        Class<?> settable = symbols.type("com.google.common.util.concurrent.SettableFuture");
-        requestType = symbols.type("cqzl");
-        message = symbols.declaredField(attempt, "d");
-        network = symbols.declaredField(attempt, "a");
-        executor = symbols.declaredField(networkType, "c");
-        start = symbols.declaredMethod(attempt, "a", Object.class);
         serialize = symbols.method(proto, "toByteArray");
         parse = symbols.method(proto, "parseFrom", proto, byte[].class);
         defaultResponse = symbols.field(symbols.type("cqzm"), "a").get(null);
-        future = settable.getConstructor();
-        listen = listenable.getMethod("addListener", Runnable.class, Executor.class);
-        deliver = settable.getMethod("m", Object.class);
-        fail = settable.getMethod("n", Throwable.class);
-        relay = settable.getMethod("o", listenable);
-        if (start.getReturnType() != listenable || !listenable.isAssignableFrom(settable)
-                || !Future.class.isAssignableFrom(listenable) || network.getType() != networkType
-                || !Executor.class.isAssignableFrom(executor.getType()) || !message.getType().isAssignableFrom(requestType)
-                || !proto.isAssignableFrom(requestType) || deliver.getReturnType() != boolean.class
-                || fail.getReturnType() != boolean.class || relay.getReturnType() != boolean.class) {
-            throw new NoSuchMethodException("Unsupported route transport");
-        }
-        for (Field field : new Field[]{message, network, executor}) field.setAccessible(true);
-        for (Method method : new Method[]{start, deliver, fail, relay}) method.setAccessible(true);
     }
 
-    static NativeRouteTransport install(HostHooks hooks, HostSymbols symbols, Delegate delegate)
-            throws ReflectiveOperationException {
-        NativeRouteTransport result = new NativeRouteTransport(symbols, delegate);
-        hooks.add(result.start, "mainland-route-transport", chain -> {
-            Future<?> deferred = result.intercept(chain.getThisObject(), chain.getArg(0));
-            return deferred == null ? chain.proceed() : deferred;
-        });
+    static NativeRouteTransport install(HostHooks hooks, HostSymbols symbols, Delegate delegate,
+                                        RouteWaypointNames waypoints) throws ReflectiveOperationException {
+        NativeRouteTransport result = new NativeRouteTransport(symbols, delegate, waypoints);
+        result.envelope.install(hooks, result);
         return result;
     }
 
-    private Future<?> intercept(Object owner, Object argument) {
+    Object intercept(Object network, Object packet, Object payload, RouteWaypointNames.Selection preview) {
         int epoch = generation;
         int previewEpoch = previewGeneration;
-        if (owner == resuming.get()) return null;
         boolean enabled = delegate.enabled();
         if (!enabled && reroutes.isEmpty()) return null;
         try {
-            Object payload = message.get(owner);
-            if (!requestType.isInstance(payload)) return null;
-            RerouteTicket ticket = takeReroute(payload);
-            if (ticket == null ? !enabled : !delegate.navigationModes().contains(ticket.mode())) {
+            RerouteTicket ticket = preview == null ? takeReroute(payload) : null;
+            if (ticket == null ? preview == null || !enabled : !delegate.navigationModes().contains(ticket.mode())) {
                 if (ticket != null) trace("route-reroute-reject-authorization");
                 return null;
             }
@@ -156,39 +127,53 @@ final class NativeRouteTransport {
                 trace("unsupported-request");
                 return null;
             }
-            RouteWaypointNames names = waypointNames;
-            if (names != null) {
-                try {
-                    String existing = NativeRouteRequest.waypointTitle(request.destinationWaypoint);
-                    if (names.syntheticTitle(existing, request.destinationWaypoint)) {
-                        request = request.withoutDestinationTitle();
-                        existing = null;
-                    }
-                    if (existing == null) {
-                        String feature = NativeRouteRequest.waypointFeature(request.destinationWaypoint);
-                        String name = ticket == null ? null : names.activeTitle(ticket.activeDestinationWaypoint(), feature);
-                        if (name == null) name = names.selectedTitle(payload);
-                        if (name != null) request = request.withDestinationName(name);
-                    }
-                } catch (ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
-                    // The original request still carries any name Maps serialized.
+            try {
+                String existing = NativeRouteRequest.waypointTitle(request.destinationWaypoint);
+                if (waypointNames.syntheticTitle(existing, request.destinationWaypoint)) {
+                    request = request.withoutDestinationTitle();
+                    existing = null;
                 }
+                if (existing == null) {
+                    String feature = NativeRouteRequest.waypointFeature(request.destinationWaypoint);
+                    String name = ticket == null ? waypointNames.selectedTitle(preview.destination(), request.destination, feature)
+                            : waypointNames.activeTitle(ticket.activeDestinationWaypoint(), feature);
+                    if (name != null) request = request.withDestinationName(name);
+                }
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
+                // The original request still carries any name Maps serialized.
             }
-            Executor worker = (Executor) executor.get(network.get(owner));
-            Future<?> result = (Future<?>) future.newInstance();
-            Attempt job = new Attempt(owner, argument, worker, result, epoch, previewEpoch, request, ticket);
-            // The host cancels its own future chain when a mode or route changes.
-            listen.invoke(result, (Runnable) () -> {
-                if (result.isCancelled()) {
-                    if (ticket != null) trace("route-reroute-cancel");
-                    main.post(job::cancelProvider);
-                }
-            }, (Executor) Runnable::run);
-            return main.post(job::begin) ? result : null;
+            RouteEnvelope.Call call = envelope.new Call(network, packet, payload);
+            Attempt job = new Attempt(call, epoch, previewEpoch, request, ticket);
+            call.result.whenComplete((ignored, error) -> {
+                if (call.result.isCancelled()) main.post(job::cancelProvider);
+            });
+            return main.post(job::begin) ? call.handle : null;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
             trace("transport-pass");
             return null;
         }
+    }
+
+    boolean observesDirections() {
+        return delegate.enabled() || !reroutes.isEmpty() && delegate.navigationSessionAllowed();
+    }
+
+    RouteWaypointNames.Selection preview(Object network, Object callback, Object payload)
+            throws ReflectiveOperationException {
+        int epoch = generation, page = previewGeneration;
+        if (!delegate.enabled()) return null;
+        return waypointNames.observe(network, callback, payload, () ->
+                epoch == generation && page == previewGeneration && delegate.enabled()
+                        ? delegate.cachedMainlandFix() : null);
+    }
+
+    Consumer<Object> sending(Object network, Object callback, Object payload) throws ReflectiveOperationException {
+        if (!delegate.navigationSessionAllowed()) return null;
+        for (Reroutes source : reroutes) {
+            Consumer<Object> publication = source.sending(network, callback, payload);
+            if (publication != null) return publication;
+        }
+        return null;
     }
 
     void enableRerouting(Reroutes owner) {
@@ -203,43 +188,33 @@ final class NativeRouteTransport {
         return null;
     }
 
-    void useWaypointNames(RouteWaypointNames names) {
-        waypointNames = names;
-    }
-
     synchronized boolean isIssuedNavigation(String tripId) {
-        return issuedNavigation.contains(tripId)
-                && delegate.navigationModes().contains(NativeRouteResponse.navigationTripMode(tripId));
+        if (!issuedTrips.contains(tripId)) return false;
+        RoutePlan.Mode mode = NativeRouteResponse.navigationTripMode(tripId);
+        return mode != null && delegate.navigationModes().contains(mode);
     }
 
     String activeDestinationTitle(Object waypoint) {
-        RouteWaypointNames names = waypointNames;
-        if (names == null) return null;
         try {
-            return names.activeTitle(waypoint, null);
+            return waypointNames.activeTitle(waypoint, null);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             return null;
         }
     }
 
-    void clearArrivalWith(Runnable clear) {
-        clearArrival = clear;
-    }
+    void onFirstPlan(Runnable enable) { enableNavigation = enable; }
 
     private synchronized void rememberIssued(List<String> ids) {
-        issuedNavigation.addAll(ids);
-        while (issuedNavigation.size() > 128) issuedNavigation.remove(issuedNavigation.iterator().next());
+        issuedTrips.addAll(ids);
+        while (issuedTrips.size() > 128) issuedTrips.remove(issuedTrips.iterator().next());
     }
 
     void clear() {
         synchronized (this) {
             generation++;
-            issuedNavigation.clear();
+            issuedTrips.clear();
         }
-        if (clearArrival != null) clearArrival.run();
         for (Reroutes source : reroutes) source.clear();
-        RouteWaypointNames names = waypointNames;
-        if (names != null) names.clear();
         for (Attempt job : pending.toArray(new Attempt[0])) job.restore();
     }
 
@@ -251,7 +226,7 @@ final class NativeRouteTransport {
     }
 
     private final class Attempt implements SearchClient.RouteListener {
-        final Object owner, argument;
+        final RouteEnvelope.Call call;
         final Executor worker;
         final Future<?> result;
         final int epoch;
@@ -261,17 +236,15 @@ final class NativeRouteTransport {
         Runnable cancel;
         Runnable cancelLookup;
         String issuedId;
-        final List<String> guidedIds = new ArrayList<>();
+        final List<String> deliveredIds = new ArrayList<>();
         Set<RoutePlan.Mode> navigationModes = Collections.emptySet();
         RoutePlan replacement;
         boolean closed;
 
-        Attempt(Object owner, Object argument, Executor worker, Future<?> result, int epoch,
-                int previewEpoch, NativeRouteRequest request, RerouteTicket ticket) {
-            this.owner = owner;
-            this.argument = argument;
-            this.worker = worker;
-            this.result = result;
+        Attempt(RouteEnvelope.Call call, int epoch, int previewEpoch, NativeRouteRequest request, RerouteTicket ticket) {
+            this.call = call;
+            this.worker = call.worker;
+            this.result = call.result;
             this.epoch = epoch;
             this.previewEpoch = previewEpoch;
             this.request = request;
@@ -279,7 +252,7 @@ final class NativeRouteTransport {
         }
 
         boolean current() {
-            if (closed || result.isDone() || epoch != generation) return false;
+            if (closed || result.isDone() || epoch != generation || !envelope.allowed(call.network, call.packet)) return false;
             if (ticket != null) return delegate.navigationModes().contains(ticket.mode()) && ticket.isCurrent();
             return previewEpoch == previewGeneration && delegate.enabled()
                     && delegate.navigationModes().containsAll(navigationModes);
@@ -299,6 +272,11 @@ final class NativeRouteTransport {
                         restore();
                         return;
                     }
+                }
+                if (ticket == null && enableNavigation != null) {
+                    Runnable enable = enableNavigation;
+                    enableNavigation = null;
+                    enable.run();
                 }
                 EnumSet<RoutePlan.Mode> allowed = EnumSet.copyOf(request.modes);
                 allowed.retainAll(delegate.navigationModes());
@@ -330,8 +308,7 @@ final class NativeRouteTransport {
             try {
                 if (NativeRouteRequest.waypointTitle(request.destinationWaypoint) == null) {
                     String name = aliasName == null ? NativeRouteRequest.waypointName(request.destinationWaypoint) : aliasName;
-                    RouteWaypointNames names = waypointNames;
-                    if (name != null && (names == null || !names.syntheticTitle(name, request.destinationWaypoint))) {
+                    if (name != null && !waypointNames.syntheticTitle(name, request.destinationWaypoint)) {
                         request = request.withDestinationName(name);
                     }
                 }
@@ -388,13 +365,11 @@ final class NativeRouteTransport {
                         if (plans.isEmpty()) {
                             bytes = NativeRouteResponse.noRoutes(request);
                         } else if (ticket == null) {
-                            bytes = NativeRouteResponse.build(plans, request.originWaypoint, request.origin,
-                                    request.destinationWaypoint, request.destination, request.tabModes, request.selectedTab,
-                                    navigationModes, guidedIds::add);
+                            bytes = NativeRouteResponse.buildPreview(plans, request, navigationModes, deliveredIds::add);
                         } else {
                             bytes = NativeRouteResponse.buildReroute(plans, request, (id, plan) -> {
                                 issuedId = id;
-                                guidedIds.add(id);
+                                deliveredIds.add(id);
                                 replacement = plan;
                             });
                         }
@@ -419,9 +394,9 @@ final class NativeRouteTransport {
             if (!current()) { restore(); return; }
             try {
                 if (ticket != null) ticket.issued(issuedId, replacement);
-                if (Boolean.TRUE.equals(deliver.invoke(result, response))) {
-                    if (epoch == generation && !guidedIds.isEmpty() && delegate.navigationSessionAllowed()) {
-                        rememberIssued(guidedIds);
+                if (call.success(response)) {
+                    if (epoch == generation && !deliveredIds.isEmpty()) {
+                        rememberIssued(deliveredIds);
                     }
                     trace(ticket == null ? "provider-response-" + request.modes : "route-reroute-response");
                     if (notice != null && epoch == generation && previewEpoch == previewGeneration && delegate.enabled()) {
@@ -429,7 +404,7 @@ final class NativeRouteTransport {
                     }
                 }
                 cancelProvider();
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            } catch (RuntimeException | LinkageError unavailable) {
                 restore();
             }
         }
@@ -466,30 +441,10 @@ final class NativeRouteTransport {
                         }
                         trace("route-reroute-restore");
                     }
-                    resuming.set(owner);
-                    try {
-                        // The same request, options and prepared headers stay within this host call.
-                        // setFuture forwards concurrent cancellation to the resumed attempt.
-                        Object original = start.invoke(owner, argument);
-                        relay.invoke(result, original);
-                    } catch (InvocationTargetException originalFailure) {
-                        failFuture(originalFailure.getCause());
-                    } catch (ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
-                        failFuture(incompatible);
-                    } finally {
-                        resuming.remove();
-                    }
+                    call.resume();
                 });
             } catch (RuntimeException rejected) {
-                failFuture(rejected);
-            }
-        }
-
-        void failFuture(Throwable cause) {
-            try {
-                fail.invoke(result, cause);
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
-                result.cancel(false);
+                call.fail(rejected);
             }
         }
     }

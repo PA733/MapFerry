@@ -9,7 +9,7 @@ import java.util.concurrent.Executor;
 final class RerouteTrial {
     private RerouteTrial() {}
 
-    static void traceDispatch(XposedModule module, HostSymbols symbols, RerouteOwner owner) {
+    static void traceDispatch(XposedModule module, HostSymbols symbols, RerouteObservation owner) {
         HostHooks trace = new HostHooks(module);
         try {
             Class<?> router = symbols.type("azqr");

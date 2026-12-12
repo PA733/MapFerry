@@ -207,8 +207,8 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
             if (scenario == Case.V3_REPLY) args.putInt(SearchWire.MAX_ROUTE_FORMAT, 3);
             RoutePayload.writeReply(data, scenario == Case.LEGACY_REPLY ? new Bundle() : args, payload);
             if (scenario == Case.TRUNCATED) {
-                byte[] bytes = data.getByteArray(SearchWire.TRANSFER_POINT_ROUTES);
-                data.putByteArray(SearchWire.TRANSFER_POINT_ROUTES, Arrays.copyOf(bytes, bytes.length - 1));
+                byte[] bytes = data.getByteArray(SearchWire.SPARSE_STATION_ROUTES);
+                data.putByteArray(SearchWire.SPARSE_STATION_ROUTES, Arrays.copyOf(bytes, bytes.length - 1));
             }
             reply.setData(roundTrip(data));
             if (cancelled()) cancel.run();
@@ -423,6 +423,47 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
                     throw new AssertionError("Invalid absolute arrival time accepted");
                 } catch (IOException expected) {
                     // Zero is the representation for an unknown time.
+                }
+            }
+        }
+    }
+
+    private static void partialStationPayload() throws IOException {
+        RoutePlan base = route(RoutePlan.Mode.TRANSIT);
+        RoutePlan.Step ride = base.steps.get(1);
+        List<RoutePlan.Stop> stops = List.of(new RoutePlan.Stop("East Gate", null),
+                new RoutePlan.Stop("", ride.viaStops.get(0).location), new RoutePlan.Stop("", null),
+                ride.viaStops.get(1));
+        RoutePlan.Step sparse = new RoutePlan.Step(ride.mode, ride.instruction, ride.geometry, ride.lineName,
+                ride.departureStop, ride.arrivalStop, ride.distanceMeters, ride.durationSeconds, ride.vehicle,
+                ride.lineColorRgb, ride.headsign, 6, ride.durationSeconds, stops);
+        RoutePlan plan = base.withSteps(List.of(sparse));
+        for (int format = 1; format <= RoutePayload.CURRENT_FORMAT; format++) {
+            Bundle request = new Bundle(), reply = new Bundle();
+            request.putInt(SearchWire.MAX_ROUTE_FORMAT, format);
+            RoutePayload.writeReply(reply, request, List.of(plan));
+            RoutePlan.Step decoded = RoutePayload.readReply(roundTrip(reply), List.of(plan.mode)).get(0).steps.get(0);
+            check(decoded.stopCount == (format == 1 ? -1 : 6));
+            if (format < 9) {
+                check(decoded.viaStops.isEmpty());
+            } else {
+                check(decoded.viaStops.size() == stops.size());
+                for (int i = 0; i < stops.size(); i++) {
+                    RoutePlan.Stop actual = decoded.viaStops.get(i), expected = stops.get(i);
+                    check(actual.name.equals(expected.name));
+                    check(expected.location == null ? actual.location == null
+                            : expected.location.distanceMetersTo(actual.location) < 0.02);
+                }
+                if (format == 9) {
+                    byte[] bytes = reply.getByteArray(SearchWire.SPARSE_STATION_ROUTES);
+                    String octets = new String(bytes, java.nio.charset.StandardCharsets.ISO_8859_1);
+                    int index = octets.indexOf("East Gate");
+                    check(index >= 0);
+                    int flag = index + "East Gate".length();
+                    check(bytes[flag] == 0);
+                    bytes[flag] = 2;
+                    reply.putByteArray(SearchWire.SPARSE_STATION_ROUTES, bytes);
+                    expectInvalidRoutes(reply, plan.mode);
                 }
             }
         }
@@ -643,6 +684,7 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
         arrivalPayload();
         walkingPayload();
         transitArrivalPayload();
+        partialStationPayload();
         transitAlternativesPayload();
         guidanceScopes();
         oversized();

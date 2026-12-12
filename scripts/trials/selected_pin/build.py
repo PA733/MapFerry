@@ -27,23 +27,27 @@ def apply_probe(main, public_titles_file=None):
     fix.write_text(once(fix.read_text(), "        if (!active.getBoolean(sheet)) return false;",
                         "        if (!SelectedPinProbe.FIX || !active.getBoolean(sheet)) return false;"))
     renderer = java / "NativeResultPins.java"
-    source = once(renderer.read_text(), "        if (pins.geometry != null) {", """        if (pins.geometry != null) {
+    anchor = "        pins.geometry = new NativeMapCoordinates(symbols, pins::mapModeChanged);"
+    source = once(renderer.read_text(), anchor, anchor + """
+        try {
+            SelectedPinProbe.install(hooks, symbols, pins.geometry);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            Log.i("MapsBridgePinAB", "probe-unavailable " + failure.getClass().getSimpleName());
+        }""")
+    anchor = "            Object result = projected == rows ? chain.proceed() : chain.proceed(new Object[]{projected});"
+    source = once(source, anchor, """            Map<Object, Object> previous = SelectedPinProbe.begin();
+            Map<Object, Object> captured;
+            Object result;
             try {
-                SelectedPinProbe.install(hooks, symbols, pins.geometry);
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
-                Log.i("MapsBridgePinAB", "probe-unavailable " + failure.getClass().getSimpleName());
-            }""")
-    source = once(source, "                    Object marker = factory.build", """                    SelectedPinProbe.Sample sample = SelectedPinProbe.list(mapEngine, place, wgs, coordinate,
-                            road, factory.rowTitle, row);
-                    Object marker = factory.build""")
-    source = once(source, '(String) address.get(0), pickable);', '(String) address.get(0), pickable, sample);')
-    source = once(source, "                    factory.show.invoke(marker);",
-                  "                    factory.show.invoke(marker);\n                    SelectedPinProbe.shown(sample);")
-    source = once(source, "Object coordinate, Object row, String address, boolean pickable)",
-                  "Object coordinate, Object row, String address, boolean pickable, SelectedPinProbe.Sample sample)")
-    source = once(source, "            return finish.invoke(marker);",
-                  """            if (sample != null) SelectedPinProbe.packed(sample, builderValue.get(featureBuilder));
-            return finish.invoke(marker);""")
+                result = projected == rows ? chain.proceed() : chain.proceed(new Object[]{projected});
+            } finally {
+                captured = SelectedPinProbe.end(previous);
+            }
+            try {
+                Object renderer = controller.get(layer);
+                SelectedPinProbe.shown(captured, map.get(renderer), model, originals(rows), projected,
+                        (List<?>) handles.get(renderer));
+            } catch (ReflectiveOperationException | RuntimeException ignored) {}""")
     renderer.write_text(source)
 
 

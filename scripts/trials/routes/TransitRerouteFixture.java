@@ -4,7 +4,6 @@ import android.content.Context;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
-import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import dev.mapsbridge.core.Coordinates;
@@ -86,6 +85,7 @@ final class TransitRerouteFixture {
         Object tracker = allocate("yat");
         field(type("yat"), "d").set(tracker, service);
         field(type("yat"), "m").set(tracker, active);
+        field(type("yat"), "R").setBoolean(tracker, true);
 
         NativePlaceResponse.Wire mode = new NativePlaceResponse.Wire(), options = new NativePlaceResponse.Wire();
         mode.integer(1, 3);
@@ -108,12 +108,28 @@ final class TransitRerouteFixture {
         String id = (String) call(field(type("yij"), "ac").get(model), "M");
         boolean[] authorized = {true};
         TransitRerouteOwner owner = new TransitRerouteOwner(new HostSymbols(host), k -> authorized[0] && id.equals(k));
-        if (owner.bind(tracker, network, envelope(service, fix, model, update, 0)) != null) throw new AssertionError("Refresh claimed");
+        RouteEnvelope transport = new RouteEnvelope(new HostSymbols(host));
+        Object refreshPacket = envelope(service, fix, model, update, 0);
         Object packet = envelope(service, fix, model, request, 1);
-        if (owner.bind(null, network, packet) != null || owner.bind(tracker, allocate("caud"), packet) != null)
-            throw new AssertionError("Foreign request claimed");
-        NativeRouteTransport.RerouteTicket ticket = owner.bind(tracker, network, packet);
-        if (ticket == null || owner.take(request) != ticket || owner.take(request) != null || !ticket.isCurrent()
+        Object sink = transport.subscriber(packet);
+        if (owner.sending(network, sink, request) != null) throw new AssertionError("Unbound request claimed");
+        Object channel = call(service, "d");
+        Object observer = newInstance("yar", new Class<?>[]{type("yat")}, tracker);
+        Method subscribe = type("bntn").getMethod("f", type("bntu"), java.util.concurrent.Executor.class);
+        java.util.concurrent.Executor idle = ignored -> {};
+        java.util.function.Consumer<Object> publish;
+        synchronized (service) {
+            if (owner.sending(network, sink, request) != null) throw new AssertionError("No live subscriber");
+            subscribe.invoke(channel, observer, idle);
+            if (owner.sending(network, transport.subscriber(refreshPacket), update) != null) throw new AssertionError("Refresh claimed");
+            if (owner.sending(allocate("caud"), sink, request) != null) throw new AssertionError("Foreign request claimed");
+            field(type("yat"), "R").setBoolean(tracker, false);
+            if (owner.sending(network, sink, request) != null) throw new AssertionError("Stopped tracker claimed");
+            field(type("yat"), "R").setBoolean(tracker, true);
+            publish = owner.sending(network, sink, transport.body(packet));
+        }
+        NativeRouteTransport.RerouteTicket ticket = owner.take(request);
+        if (publish == null || ticket == null || owner.take(request) != null || !ticket.isCurrent()
                 || ticket.provider() != plan.provider || ticket.mode() != RoutePlan.Mode.TRANSIT
                 || ticket.origin().distanceMetersTo(start) > 1 || ticket.destination().distanceMetersTo(goal) > 1)
             throw new AssertionError("Transit callback did not match actual request");
@@ -128,21 +144,21 @@ final class TransitRerouteFixture {
             throw new AssertionError("Reroute/refresh or endpoint identity mixed");
         String[] newId = {null};
         byte[] bytes = NativeRouteResponse.buildReroute(List.of(replacement), decoded, (key, route) -> newId[0] = key);
-        Object handle = Proxy.newProxyInstance(host, new Class<?>[]{type("azyb")}, (p, method, args) -> false);
-        field(ticket.getClass(), "handle").set(ticket, new WeakReference<>(handle));
-        field(ticket.getClass(), "sending").setBoolean(ticket, false);
+        field(type("caud"), "a").set(network, (java.util.concurrent.Executor) Runnable::run);
+        RouteEnvelope.Call exchange = transport.new Call(network, packet, request);
+        Object handle = exchange.handle;
+        publish.accept(handle);
         field(type("yao"), "s").set(service, handle);
-        if (!ticket.isCurrent() || owner.bind(tracker, network, packet) != null)
-            throw new AssertionError("Concurrent Live Trips task replaced active request");
-        Object callback = field(type("xsj"), "a").get(field(type("xsi"), "c").get(packet));
-        Object reply = allocate("azyn");
-        field(type("azyn"), "a").set(reply, request);
-        Method deliver = type("yam").getMethod("qX", type("azyn"), Object.class);
-        // This is the request's actual callback. It publishes the replacement candidate into yao's state.
-        deliver.invoke(callback, reply, RouteResponseArt.parseRoutes(host, bytes));
+        synchronized (service) {
+            if (!ticket.isCurrent() || owner.sending(network, sink, request) != null)
+                throw new AssertionError("Concurrent Live Trips task replaced active request");
+        }
+        // Send the real network response through xsj and the Live Trips callback.
+        Object response = prototype("cqzm", bytes);
+        if (!exchange.success(response) || exchange.success(response)) throw new AssertionError("Duplicate response");
         Object candidate = null;
-        for (String channel : new String[]{"n", "o"}) {
-            Object state = field(type("yao"), channel).get(service);
+        for (String fieldName : new String[]{"n", "o"}) {
+            Object state = field(type("yao"), fieldName).get(service);
             Object value = call(field(type("bntq"), "a").get(state), "c");
             if (value != null)candidate = value;
         }
@@ -166,8 +182,18 @@ final class TransitRerouteFixture {
         field(type("yat"), "m").set(tracker, active);
         owner.clear();
         if (ticket.isCurrent()) throw new AssertionError("Stale ticket reused");
-        authorized[0] = false;
-        if (owner.bind(tracker, network, packet) != null) throw new AssertionError("Revoked request claimed");
+        field(type("yao"), "s").set(service, null);
+        synchronized (service) {
+            authorized[0] = false;
+            if (owner.sending(network, sink, request) != null) throw new AssertionError("Revoked request claimed");
+            authorized[0] = true;
+            Object other = newInstance("yar", new Class<?>[]{type("yat")}, tracker);
+            subscribe.invoke(channel, other, idle);
+            if (owner.sending(network, sink, request) != null) throw new AssertionError("Ambiguous observers claimed");
+            type("bntn").getMethod("h", type("bntu")).invoke(channel, observer);
+            type("bntn").getMethod("h", type("bntu")).invoke(channel, other);
+            if (owner.sending(network, sink, request) != null) throw new AssertionError("Detached observer claimed");
+        }
     }
 
     private void verifyGuider(Object original, Object group, Object fix) throws Exception {

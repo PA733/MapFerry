@@ -46,6 +46,14 @@ final class TransitGuidanceFixture {
                 TransitRerouteFixture.verify(host, context, model, plan, a, goal);
                 continue;
             }
+            var incomplete = new RoutePlan.Step(RoutePlan.Mode.TRANSIT, "乘车", ride.geometry,
+                    "", "", "", ride.distanceMeters, -1, RoutePlan.Vehicle.UNKNOWN, -1, "", -1);
+            var partialSteps = new ArrayList<>(steps);
+            partialSteps.set(1, incomplete);
+            var partial = new RoutePlan(provider, plan.mode, meters, seconds, partialSteps);
+            RoutePlan offHours = plan.withEstimatedArrival(0);
+            mixed(host, context, List.of(offHours, plan, partial), a, goal);
+            mixed(host, context, List.of(plan, offHours, plan), a, goal);
             byte[] noZone = TransitRequiredFieldsFixture.withoutRouteTimezone(bytes);
             Object oldModel = TransitEligibilityFixture.model(host, context, RouteResponseArt.parseRoutes(host, noZone), a, goal);
             List<Long> before = TransitBoardingFixture.verifyClock(host, context, oldModel, plan, "Z");
@@ -58,6 +66,7 @@ final class TransitGuidanceFixture {
                     RouteResponseArt.parseRoutes(host, preview), a, goal);
             TransitEligibilityFixture.verify(host, model, previewModel, plan.estimatedArrivalEpochSeconds);
             if (replay(host, model, plan) > 40) throw new AssertionError("Ended before final walking approach");
+            verifySparseRide(host, context, plan, a, goal);
             if (provider == Provider.AMAP) {
                 TransitRequiredFieldsFixture.verify(host, context, a, goal, bytes);
                 RoutePlan.Step transfer = new RoutePlan.Step(RoutePlan.Mode.WALKING, "走到换乘点", List.of(c.toGcj02()), 1, 1);
@@ -73,6 +82,50 @@ final class TransitGuidanceFixture {
                 if (replay(host, live, changed) > 40) throw new AssertionError("Incomplete point-transfer trip");
             }
         }
+    }
+
+    private static void verifySparseRide(ClassLoader host, Context context, RoutePlan plan,
+                                         Coordinates start, Coordinates goal) throws Exception {
+        List<RoutePlan.Step> steps = new ArrayList<>(plan.steps);
+        RoutePlan.Step ride = steps.get(1);
+        // The first provider supplies only a count. The second retains a named intermediate
+        // and a known point between two gaps. Neither case changes the real ride geometry.
+        List<RoutePlan.Stop> rows = plan.provider == Provider.AMAP ? List.of() : List.of(
+                new RoutePlan.Stop("东桥", null), new RoutePlan.Stop("中途站", ride.geometry.get(1)),
+                new RoutePlan.Stop("西桥", null));
+        int count = rows.isEmpty() ? 9 : 4;
+        steps.set(1, new RoutePlan.Step(ride.mode, ride.instruction, ride.geometry, ride.lineName, ride.departureStop,
+                ride.arrivalStop, ride.distanceMeters, ride.durationSeconds, ride.vehicle, ride.lineColorRgb,
+                ride.headsign, count, ride.durationSeconds, rows));
+        RoutePlan sparse = plan.withSteps(steps);
+        byte[] bytes = NativeRouteResponse.build(List.of(sparse), RouteResponseArt.waypoint(start), start,
+                RouteResponseArt.waypoint(goal), goal, List.of(), -1, Set.of(RoutePlan.Mode.TRANSIT), null);
+        Object routes = RouteResponseArt.parseRoutes(host, bytes);
+        Object trip = routes.getClass().getMethod("x", int.class).invoke(routes, 0);
+        TransitProjectionFixture.verify(call(trip, "A"), sparse);
+        Object live = TransitEligibilityFixture.model(host, context, routes, start, goal);
+        TransitBoardingFixture.verify(host, context, live, sparse);
+        Progress estimated = progress(host, List.of(live), 0, sparse);
+        // A short final interval may be inside Maps' alighting radius. Compare the real
+        // transition with a fully positioned control instead of requiring one event per stop.
+        List<RoutePlan.Stop> control = new ArrayList<>();
+        for (RoutePlan.Stop stop : TransitStopPositions.project(steps.get(1))) {
+            control.add(new RoutePlan.Stop("样例站" + (control.size() + 1), stop.location));
+        }
+        steps.set(1, new RoutePlan.Step(ride.mode, ride.instruction, ride.geometry, ride.lineName, ride.departureStop,
+                ride.arrivalStop, ride.distanceMeters, ride.durationSeconds, ride.vehicle, ride.lineColorRgb,
+                ride.headsign, count, ride.durationSeconds, control));
+        RoutePlan complete = plan.withSteps(steps);
+        byte[] answer = NativeRouteResponse.build(List.of(complete), RouteResponseArt.waypoint(start), start,
+                RouteResponseArt.waypoint(goal), goal, List.of(), -1, Set.of(RoutePlan.Mode.TRANSIT), null);
+        Object baseline = TransitEligibilityFixture.model(host, context, RouteResponseArt.parseRoutes(host, answer), start, goal);
+        Progress known = progress(host, List.of(baseline), 0, complete);
+        if (!estimated.equals(known) || !Double.isFinite(known.afterRide) || known.endGap > 40
+                || !known.stations.contains("1/" + (count - 2))) {
+            throw new AssertionError("Sparse ride " + estimated + " vs control " + known);
+        }
+        System.out.println("verifiedSparseRide=" + plan.provider + " stops=" + count
+                + " controlMatches=true transitionMetres=" + Math.round(known.afterRide));
     }
 
     static void publicSamples(ClassLoader host, Context context) throws Exception {
@@ -106,50 +159,42 @@ final class TransitGuidanceFixture {
         List<Object> models = new ArrayList<>();
         for (int i = 0; i < plans.size(); i++) models.add(TransitEligibilityFixture.model(host, context, routes, origin, goal, i));
         Class<?> groupType = host.loadClass("yiq");
-        Set<String> issued = new LinkedHashSet<>();
-        for (Object model : models) {
-            Object trip = model.getClass().getField("ac").get(model);
-            String id = (String) call(trip, "M");
-            if (NativeRouteResponse.navigationTripMode(id) == RoutePlan.Mode.TRANSIT) issued.add(id);
+        int active = -1;
+        for (int i = 0; i < plans.size(); i++) {
+            Object model = models.get(i);
+            String id = (String) call(model.getClass().getField("ac").get(model), "M");
+            boolean guideable = NativeRouteTransit.canGuide(plans.get(i));
+            if (guideable != (NativeRouteResponse.navigationTripMode(id) == RoutePlan.Mode.TRANSIT))
+                throw new AssertionError("Incorrect eligibility for a mixed transit candidate");
+            if (guideable) active = i;
         }
-        NativeTransitCandidates adapter = new NativeTransitCandidates(host, issued::contains);
+        if (active < 0) return;
         for (int i = 0; i < plans.size(); i++) {
             Object group = groupType.getMethod("h", int.class, List.class).invoke(null, i, models);
-            Object filtered = adapter.filter(group);
+            if (groupType.getMethod("f").invoke(group) != models.get(i)
+                    || !groupType.getMethod("b").invoke(group).equals(models)) {
+                throw new AssertionError("Native transit order changed");
+            }
             if (!NativeRouteTransit.canGuide(plans.get(i))) {
-                if (filtered != group) throw new AssertionError("A selected preview was changed");
+                TransitEligibilityFixture.verify(host, models.get(active), models.get(i),
+                        plans.get(active).estimatedArrivalEpochSeconds);
+                TransitBoardingFixture.verify(host, context, models.get(i), plans.get(i));
                 continue;
             }
-            if (groupType.getMethod("f").invoke(filtered) != models.get(i)) throw new AssertionError("Wrong active transit trip");
-            if (((List<?>) groupType.getMethod("b").invoke(group)).size() != plans.size()) {
-                throw new AssertionError("Filtering changed the original directions list");
-            }
-            if (new NativeTransitCandidates(host, ignored -> false).filter(group) != group) {
-                throw new AssertionError("Unissued selected trip changed candidates");
-            }
-            List<?> retained = (List<?>) groupType.getMethod("b").invoke(filtered);
             for (int j = 0; j < plans.size(); j++) {
-                int mapped = adapter.sessionIndex(filtered, j);
-                if (mapped < 0) {
-                    if (NativeRouteTransit.canGuide(plans.get(j))) throw new AssertionError("Lost a navigable alternative");
-                } else {
-                    Object changedSelection = groupType.getMethod("k", int.class).invoke(filtered, mapped);
-                    if (groupType.getMethod("f").invoke(changedSelection) != models.get(j)
-                            || adapter.sessionIndex(changedSelection, i) != retained.indexOf(models.get(i))) {
-                        throw new AssertionError("Wrong selection on a subsequent Live Trips update");
-                    }
-                }
+                Object updated = groupType.getMethod("k", int.class).invoke(group, j);
+                if (groupType.getMethod("f").invoke(updated) != models.get(j))
+                    throw new AssertionError("Live Trips native selection changed index");
             }
-            int mappedIndex = adapter.sessionIndex(filtered, i);
-            if (retained.get(mappedIndex) != models.get(i) || !accepts(host, new ArrayList<>(retained), mappedIndex))
-                throw new AssertionError("Mixed transit group cannot start its actual selected trip");
             List<Object> reordered = new ArrayList<>(models);
-            reordered.add(0, reordered.remove(i)); // wyh.j adds the currently selected candidate first
-            boolean original = accepts(host, models, i), reorderedGroup = accepts(host, reordered, 0);
-            boolean single = accepts(host, List.of(models.get(i)), 0);
+            reordered.add(0, reordered.remove(i)); // wyh.j puts the selected candidate first
+            if (!accepts(host, models, i) || !accepts(host, reordered, 0)
+                    || !accepts(host, List.of(models.get(i)), 0)) {
+                throw new AssertionError("Live Trips rejected mixed alternatives, selected=" + i);
+            }
+            if (replay(host, models, i, plans.get(i)) > 40) throw new AssertionError("Mixed approach ended early");
             System.out.println(plans.get(i).provider + " selected=" + i + " candidates=" + models.size()
-                    + " original=" + original + " selectedFirst=" + reorderedGroup + " selectedAlone=" + single
-                    + " retained=" + retained.size() + " remappedTo=" + mappedIndex);
+                    + " original=true selectedFirst=true selectedAlone=true");
         }
     }
 
@@ -180,10 +225,20 @@ final class TransitGuidanceFixture {
     }
 
     static double replay(ClassLoader host, Object model, RoutePlan plan) throws Exception {
+        return replay(host, List.of(model), 0, plan);
+    }
+
+    private static double replay(ClassLoader host, List<Object> models, int selected, RoutePlan plan) throws Exception {
+        return progress(host, models, selected, plan).endGap;
+    }
+
+    private record Progress(List<String> stations, double afterRide, double endGap) {}
+
+    private static Progress progress(ClassLoader host, List<Object> models, int selected, RoutePlan plan) throws Exception {
         Class<?> type = host.loadClass("com.google.android.apps.gmm.directions.livetrips.jni.LiveTripsGuiderJni");
         Object engine = type.getConstructor().newInstance();
         long ptr = (long) call(engine, "e");
-        byte[] trips = (byte[]) host.loadClass("yzq").getMethod("aC", Iterable.class).invoke(null, List.of(model));
+        byte[] trips = (byte[]) host.loadClass("yzq").getMethod("aC", Iterable.class).invoke(null, models);
         Method start = type.getMethod("nativeStartGuiding", long.class, byte[].class, byte[].class, int.class,
                 int.class, byte[].class);
         Method update = type.getMethod("nativeOnLocationUpdate", long.class, double.class, double.class,
@@ -199,7 +254,7 @@ final class TransitGuidanceFixture {
             location.getClass().getMethod("s", double.class, double.class).invoke(location, origin.latitude, origin.longitude);
             location.getClass().getMethod("m", float.class).invoke(location, 4f);
             Object fix = host.loadClass("yzq").getMethod("az", host.loadClass("ajua")).invoke(null, call(location, "a"));
-            boolean ok = (boolean) start.invoke(engine, ptr, trips, (byte[]) call(fix, "toByteArray"), 0, 3, new byte[0]);
+            boolean ok = (boolean) start.invoke(engine, ptr, trips, (byte[]) call(fix, "toByteArray"), selected, 3, new byte[0]);
             if (!ok) throw new AssertionError("Transit candidate rejected by nativeStartGuiding");
             byte[] pressed = (byte[]) type.getMethod("nativeForceStartSession", long.class).invoke(engine, ptr);
             Class<?> base = host.loadClass("cnrh");
@@ -209,7 +264,7 @@ final class TransitGuidanceFixture {
             if (((List<?>) started.getClass().getField("c").get(started)).isEmpty()) throw new AssertionError("No session event");
             long time = System.currentTimeMillis();
             Set<Integer> groups = new LinkedHashSet<>(), matched = new LinkedHashSet<>();
-            double endGap = Double.NaN;
+            double endGap = Double.NaN, afterRide = Double.NaN;
             int endGroup = -1;
             Set<String> stopProgress = new LinkedHashSet<>();
             Method stopPosition = host.loadClass("zhi").getDeclaredMethod("o", host.loadClass("chdh"));
@@ -245,7 +300,10 @@ final class TransitGuidanceFixture {
                             Object body = event.getClass().getField("c").get(event);
                             if (kind == 13) {
                                 int group = body.getClass().getField("f").getInt(body);
-                                groups.add(group);
+                                if (groups.add(group) && group == 2 && plan.steps.size() > 1) {
+                                    List<Coordinates> shape = plan.steps.get(1).geometry;
+                                    afterRide = point.distanceMetersTo(shape.get(shape.size() - 1).toWgs84());
+                                }
                                 Object ride = body.getClass().getField("j").get(body);
                                 if (ride != null) {
                                     float position = (float) stopPosition.invoke(null, ride);
@@ -265,7 +323,7 @@ final class TransitGuidanceFixture {
             }
             System.out.println("provider=" + plan.provider + " LiveTrips nativeStartGuiding=true groups=" + groups
                     + " matchedManeuvers=" + matched + " stopProgress=" + stopProgress + " sessionEndedMetersFromGoal=" + Math.round(endGap));
-            return endGap;
+            return new Progress(new ArrayList<>(stopProgress), afterRide, endGap);
         } finally {
             type.getMethod("nativeStopGuiding", long.class).invoke(engine, ptr);
             call(engine, "c");

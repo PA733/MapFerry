@@ -1,7 +1,9 @@
+import hashlib
 import json
 import unittest
 
-from publish import assemble, bind_install_identities, HERE, PHASES, ROLES, role_descriptor
+from publish import (assemble, bind_install_identities, ASSETS, HERE, PHASES, ROLES, read_report,
+                     role_descriptor, runtime_bindings)
 
 
 class ProfileTest(unittest.TestCase):
@@ -51,6 +53,44 @@ class ProfileTest(unittest.TestCase):
     def test_output_binds_installed_split_set_and_evidence(self):
         self.assertEqual(self.pack()["apkSha256"], self.relations["apk_sha256"])
         self.assertEqual(self.pack()["evidenceSha256"], self.digests)
+
+    def test_editor_observation_is_not_a_runtime_dependency(self):
+        packaged = self.pack()
+        self.assertIn("awnt#c()", packaged["methods"])
+        self.assertIn("ayqc#c()", packaged["methods"])
+        self.assertIn("crbo#w", packaged["fields"])
+        self.assertNotIn("aymz", packaged["classes"])
+        self.assertNotIn("aymz#b(ayps,bdor)", packaged["methods"])
+        self.assertNotIn("ayyp#i", packaged["fields"])
+
+    def test_relocated_transport_matches_its_evidence_and_existing_controls(self):
+        directory = HERE.parents[1] / "docs/verification/1068905304"
+        asset, _ = read_report(ASSETS / "1068905304.json")
+        current, digest = read_report(directory / "transport-bindings.json")
+        previous, original = read_report(directory / "static.json")
+        self.assertEqual(asset["evidenceSha256"]["transport"], digest)
+        self.assertEqual(asset["evidenceSha256"]["profile"], original)
+        self.assertFalse(current["unresolved"])
+        checks = {}
+        for field, filename in (("relations", "feature-relations.json"), ("selectedPin", "selected-pin.json"),
+                                ("observation", "observation.json")):
+            raw = (directory / filename).read_bytes()
+            self.assertEqual(asset["evidenceSha256"][field], hashlib.sha256(raw).hexdigest())
+            checks[field] = json.loads(raw)
+        self.assertEqual(checks["observation"]["profileSha256"], original)
+        self.assertTrue(checks["observation"]["passed"])
+        for role, (chain, key, signature) in ROLES.items():
+            evidence = checks["selectedPin" if chain == "selected_pin" else "relations"]
+            actual = role_descriptor(key, signature, current)
+            self.assertEqual(evidence["roles"][role], actual, role)
+            self.assertIn(actual, evidence["chain"] if chain == "selected_pin" else evidence["chains"][chain])
+        for report in (previous, current):
+            self.assertEqual(asset["apkSha256"], sorted(p["sha256"] for p in report["target"]["apks"]))
+        for kind, bindings in runtime_bindings(current).items():
+            self.assertEqual(set(current[kind]), set(self.contract[kind]))
+            self.assertEqual(asset[kind], bindings)
+            for key in previous[kind].keys() & current[kind].keys():
+                self.assertEqual(previous[kind][key], current[kind][key], key)
 
     def test_fast_binding_requires_same_whole_files_and_all_signing_blocks(self):
         asset = self.pack()

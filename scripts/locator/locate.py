@@ -13,14 +13,14 @@ import zipfile
 if __package__:
     from .class_anchors import discover
     from .dex import apk_paths, iter_classes
-    from .member_anchors import suggest
+    from .member_anchors import result_layer, suggest
     from .plain_request import request_predicate
     from .resources import resource_names
     from .utility_roles import locate_utilities
 else:
     from class_anchors import discover
     from dex import apk_paths, iter_classes
-    from member_anchors import suggest
+    from member_anchors import result_layer, suggest
     from plain_request import request_predicate
     from resources import resource_names
     from utility_roles import locate_utilities
@@ -301,6 +301,12 @@ def align_consumers(programs, bodies, wanted_types, required_fields):
     # Anchored consumers often identify tiny request/response classes whose
     # declarations alone are shared by dozens of generated message types.
     while fresh := names.keys() - done:
+        if ("Lalwk;" in wanted_types and "Lalwk;" not in names and "Lawnc;" in names and "Lcqwn;" in names
+                and {"Lawnc;", "Lcqwn;"} & fresh):
+            layer = result_layer(target, names["Lawnc;"], names["Lcqwn;"])
+            if layer and layer not in names.values():
+                names["Lalwk;"] = layer
+                proof["Lalwk;"] = "unique layer storing the paired renderer, limit and a fresh row list"
         for owner in fresh:
             dst = names[owner]
             parent, new_parent = base[owner].superclass, target[dst].superclass
@@ -363,12 +369,107 @@ def utility_bindings(programs, bodies, names, proof, required_methods):
     return accepted
 
 
+def suggestion_callback(program, names):
+    """Intersect the published sink with the handle's sink and verify the response signature."""
+    required = ("Laymw;", "Layqc;", "Laync;", "Lcrbx;")
+    if any(names.get(owner) not in program for owner in required):
+        return None
+    manager, handle, model, response = (names[owner] for owner in required)
+    active = {f.type for f in program[manager].fields if not f.access & (0x8 | 0x10)}
+    retained = {f.type for f in program[handle].fields if f.access & 0x10 and not f.access & 0x8}
+    params = (response, "Lio/grpc/Status$Code;", "Z", "Ljava/util/List;")
+    matches = []
+    for owner in (active & retained) & program.keys():
+        sink = program[owner]
+        backrefs = [f.type for f in sink.fields if f.access & 0x10 and not f.access & 0x8]
+        if backrefs.count(manager) != 1 or backrefs.count(model) != 1:
+            continue
+        if sum(m.params == params and m.returns == "V" and not m.access & 0x8 for m in sink.methods) == 1:
+            matches.append(owner)
+    return matches[0] if len(matches) == 1 else None
+
+
+def suggestion_transports(program, names):
+    """Recover a changed transport from both sides of the typed request and reply."""
+    required = ("Laxma;", "Laxkb;", "Laync;", "Lcnrh;", "Lcrbx;", "Laymw;")
+    if any(names.get(owner) not in program for owner in required):
+        return
+    interface, network, model, proto, response, _ = (names[key] for key in required)
+
+    def final_types(cls):
+        return {f.type for f in cls.fields if f.access & 0x18 == 0x10}
+
+    # Two distinct request models share a manager. Only one retains the exact
+    # generated message sent by this online handle.
+    messages = [(cls.name, ty) for cls in program.values() if cls.superclass == model
+                for ty in final_types(cls) if ty in program and program[ty].superclass == proto]
+    for handle in program.values():
+        if interface not in handle.interfaces or network not in final_types(handle):
+            continue
+        sink = suggestion_callback(program, {**names, "Layqc;": handle.name})
+        if not sink:
+            continue
+        params = (response, "Lio/grpc/Status$Code;", "Z", "Ljava/util/List;")
+        # The response page is read in both the handle and its manager callback.
+        reads = [{ref for m in methods for op, kind, ref in m.instructions()
+                  if kind == "field" and op == 0x54 and ref[0] == response}
+                 for methods in (handle.methods, [m for m in program[sink].methods if m.params == params])]
+        for query, packet in messages:
+            if packet not in final_types(handle):
+                continue
+            for _, _, page in reads[0] & reads[1]:
+                if page not in program or program[page].superclass != proto:
+                    continue
+                mapping = {"Laymv;": sink, "Layqc;": handle.name, "Laymt;": query,
+                           "Lcrbz;": packet, "Lcrbv;": page}
+                if all(names.get(k, v) == v for k, v in mapping.items()):
+                    yield mapping
+
+
+def detail_callback_fields(program, names):
+    """The merged callback has three Object slots. Identify decoder and receiver by consumption."""
+    required = ("Lbvzz;", "Latlq;", "Lcftt;", "Looi;")
+    if any(names.get(key) not in program for key in required):
+        return {}
+    owner, decoder, response, place = [names[key] for key in required]
+    code = "Lio/grpc/Status$Code;"
+    callbacks = [m for m in program[owner].methods if m.params == (response, code, "Z") and m.returns == "V"]
+    if len(callbacks) != 1:
+        return {}
+    reads = list(callbacks[0].instruction_offsets())
+    units = callbacks[0].code_units()[2]
+    decoders, successes, errors = set(), set(), set()
+    for i, (pc, op, _, ref) in enumerate(reads[:-1]):
+        if op != 0x54 or ref[0] != owner or ref[2] != "Ljava/lang/Object;":
+            continue
+        dest = (units[pc] >> 8) & 15
+        at, opcode, _, value = reads[i + 1]
+        if opcode == 0x1f and value == decoder and units[at] >> 8 == dest:
+            decoders.add(ref)
+        if opcode == 0x72 and units[at + 2] & 15 == dest and value[3] == "V":
+            if value[2] == (place,):
+                successes.add(ref)
+            elif value[2] == (place, code):
+                errors.add(ref)
+    if len(decoders) != 1 or len(successes) != 1 or successes != errors or decoders & successes:
+        return {}
+    return {("Lbvzz;", "b", "Ljava/lang/Object;"): next(iter(successes)),
+            ("Lbvzz;", "c", "Ljava/lang/Object;"): next(iter(decoders))}
+
+
 def locate(programs, contract, bodies):
     base, target = programs
     wanted = {descriptor(k) for k in contract["classes"]}
     wanted_types, required_fields, required_methods = contract_declarations(base, wanted, contract)
     names, proof, alternatives, known_methods, known_fields, calls = align_consumers(
         programs, bodies, wanted_types, required_fields)
+    if "Laymv;" in wanted:
+        bindings = list(suggestion_transports(target, names))
+        if len(bindings) == 1:
+            for owner, target_name in bindings[0].items():
+                if owner not in names and target_name not in names.values():
+                    names[owner] = target_name
+                    proof[owner] = "paired suggestion payload, manager callback and response page"
     accepted = utility_bindings(programs, bodies, names, proof, required_methods)
     classes = {java(k): java(v) for k, v in names.items() if k in wanted}
     result = {"classes": classes, "methods": {}, "fields": {}, "unresolved": {},
@@ -385,6 +486,7 @@ def locate(programs, contract, bodies):
                                         required_fields - unique_pairs(known_fields).keys(),
                                         required_methods - unique_pairs(calls).keys())
     field_refs = unique_pairs(known_fields | set(other_fields.items()))
+    field_refs.update(detail_callback_fields(target, names))
     call_refs = unique_pairs(calls | set(other_calls.items()) | set(accepted.items()))
 
     def compatible(ty, other):
@@ -420,6 +522,11 @@ def locate(programs, contract, bodies):
                                   if shape(m, category) == shape(obj, category)
                                   and compatible(obj.returns, m.returns)
                                   and all(compatible(x, y) for x, y in zip(obj.params, m.params))]
+                    if key == "ayqc#c()":
+                        policy = (names.get("Laxkb;"), result[kind].get("axkb#q()"), (), "Z")
+                        candidates = [m for m in candidates if any(
+                            role == "call" and ref == policy for _, role, ref in m.instructions())]
+                        reason = "suggestion transport entry checks the online policy"
                     if key == "awmp#h()":
                         # d() is resolved first. Require the same proto getter in
                         # the candidate's non-text flags and all four guard clauses.

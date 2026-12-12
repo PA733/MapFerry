@@ -35,7 +35,7 @@ def build(work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
-    parser.add_argument("--profile", required=True, type=Path, help="static report for the supplied archive")
+    parser.add_argument("--profile", required=True, type=Path, help="static report or installed adapter profile for the supplied archive")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--payload-only", action="store_const", const="--payload-only", dest="scope",
                        help="read two unmodified host place models and marker keys")

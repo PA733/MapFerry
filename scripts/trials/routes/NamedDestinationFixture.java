@@ -159,7 +159,68 @@ final class NamedDestinationFixture {
         return new Initial(goalWaypoint, alternatives[0], alternatives.length == 2 ? alternatives[1] : null);
     }
 
-    /** Late place details can replace the original published placemark in the arrival dashboard. */
+    // Use the transport's asto interface, actual per-request callback and the same
+    // subscription graph as the host. No Activity is created in this ART process.
+    private static Object detail(ClassLoader host, ArrivalDetails adapter, Object snapshot, Object storage,
+                                 Object incoming, boolean transit, Runnable change) throws Exception {
+        Class<?> keyType = host.loadClass("ayej"), subscriber = host.loadClass("ayei");
+        Object binding = keyType.getConstructors()[0].newInstance(null, incoming, true, false);
+        Class<?> type = host.loadClass(transit ? "ybr" : "aoeq");
+        Class<?> unsafe = Class.forName("sun.misc.Unsafe");
+        var instance = unsafe.getDeclaredField("theUnsafe");
+        instance.setAccessible(true);
+        Object owner = unsafe.getMethod("allocateInstance", Class.class).invoke(instance.get(null), type);
+        type.getField(transit ? "e" : "ak").set(owner, snapshot);
+        type.getField(transit ? "ai" : "am").set(owner, binding);
+        Object observer = transit ? host.loadClass("aavp").getConstructor(Object.class, int.class).newInstance(owner, 0) : owner;
+        java.util.concurrent.Executor idle = ignored -> {};
+        var subscribe = keyType.getDeclaredMethod("d", subscriber, java.util.concurrent.Executor.class, boolean.class);
+        subscribe.setAccessible(true);
+        subscribe.invoke(binding, observer, idle, false);
+
+        Class<?> callback = host.loadClass("asto"), transport = host.loadClass("bvzz"), req = host.loadClass("cfts");
+        Object[] received = {null};
+        Object handler = java.lang.reflect.Proxy.newProxyInstance(host, new Class<?>[]{callback}, (p, method, args) -> {
+            if (!"a".equals(method.getName()) || received[0] != null) throw new AssertionError("Unexpected detail callback");
+            received[0] = args[0];
+            return null;
+        });
+        Object request = req.getField("a").get(null);
+        if (!transit) {
+            Object element = host.loadClass("byhx").getField("Ef").get(null);
+            Class<?> message = host.loadClass("cnrh");
+            var parse = message.getMethod("parseFrom", message, byte[].class);
+            Class<?> context = host.loadClass("cjbm");
+            Object headerBuilder = message.getMethod("createBuilder").invoke(context.getField("a").get(null));
+            var instanceField = host.loadClass("cnqz").getDeclaredField("instance");
+            instanceField.setAccessible(true);
+            Object source = instanceField.get(headerBuilder);
+            context.getField("b").setInt(source, 64);
+            context.getField("h").setInt(source, element.getClass().getField("b").getInt(element));
+            if (context.getField("h").getInt(source) != 0xecd4) throw new AssertionError("Arrival source marker");
+            Object requestBuilder = message.getMethod("createBuilder").invoke(request);
+            request = instanceField.get(requestBuilder);
+            req.getField("r").set(request, headerBuilder.getClass().getMethod("build").invoke(headerBuilder));
+            req.getField("b").setInt(request, 32768);
+            Object original = requestBuilder.getClass().getMethod("build").invoke(requestBuilder);
+            request = parse.invoke(null, req.getField("a").get(null), message.getMethod("toByteArray").invoke(original));
+        }
+        Object response = transport.getConstructor(Object.class, Object.class, Object.class, byte[].class)
+                .newInstance(null, handler, incoming, null);
+        var saved = host.loadClass("cbah").getField("f");
+        Object previous = saved.get(null);
+        saved.set(null, storage);
+        try {
+            adapter.attach(response, request, binding);
+            if (change != null) change.run();
+            callback.getMethod("a", host.loadClass("ooi")).invoke(transport.getField("b").get(response), incoming);
+            if (received[0] == null) throw new AssertionError("Missing detail result");
+            return received[0];
+        } finally {
+            saved.set(null, previous);
+        }
+    }
+
     private static void verifyPlaceUpdate(ClassLoader host, Context context, NativeRerouteFixture reroute,
                                           Object drive, Object anotherDrive, Object alternate, Object external,
                                           Object single, Object otherSingle, String expected, RouteWaypointNames names)
@@ -170,129 +231,72 @@ final class NamedDestinationFixture {
             try { return names.activeTitle(selected, null); }
             catch (ReflectiveOperationException e) { throw new AssertionError(e); }
         };
-        Object snapshot = drive.getClass().getMethod("p", java.util.Map.class).invoke(drive, (Object) null);
-        Object alternateSnapshot = alternate.getClass().getMethod("p", java.util.Map.class).invoke(alternate, (Object) null);
-        Object otherSnapshot = anotherDrive.getClass().getMethod("p", java.util.Map.class).invoke(anotherDrive, (Object) null);
+        var live = drive.getClass().getMethod("p", java.util.Map.class);
+        Object snapshot = live.invoke(drive, (Object) null);
+        Object alternateSnapshot = live.invoke(alternate, (Object) null);
+        Object otherSnapshot = live.invoke(anotherDrive, (Object) null);
         Object origin = drive.getClass().getMethod("w").invoke(drive);
         Object packet = reroute.serializeRequest(origin);
-        Restored restoredSnapshot = restoredSnapshot(host, context, drive, packet, 0);
-        Restored restoredAlternate = restoredSnapshot(host, context, drive, packet, 1);
-        Restored missingSelection = restoredSnapshot(host, context, drive, packet, -1);
+        Restored first = restoredSnapshot(host, context, drive, packet, 0);
+        Restored second = restoredSnapshot(host, context, drive, packet, 1);
+        Restored missing = restoredSnapshot(host, context, drive, packet, -1);
         Restored singleRestored = restoredSnapshot(host, context, single, packet, 0);
         Restored otherSingleRestored = restoredSnapshot(host, context, otherSingle, packet, 0);
-
-
         Class<?> builderType = host.loadClass("ool");
         Object builder = builderType.getConstructor().newInstance();
         builderType.getMethod("S", host.loadClass("yjm")).invoke(builder, origin);
         Object original = builderType.getMethod("a").invoke(builder);
+        var labelOf = original.getClass().getMethod("bA");
+        var mutable = original.getClass().getMethod("m");
         for (String label : List.of(DMS, "39.913000,116.403000", "示例路8号", "39.912000,116.403000")) {
-            NativeArrivalPlace adapter = new NativeArrivalPlace(new HostSymbols(host), id::equals, activeTitle);
-            Object mutable = original.getClass().getMethod("m").invoke(original);
-            builderType.getMethod("P", String.class).invoke(mutable, label);
-            Object incoming = builderType.getMethod("a").invoke(mutable);
-            if (!label.equals(incoming.getClass().getMethod("bA").invoke(incoming)))
-                throw new AssertionError("Host did not publish the late primary label");
-            if (adapter.forSnapshot(snapshot, incoming) != incoming)
-                throw new AssertionError("Unmatched arrival adopted an incoming place");
-            if (label.equals(DMS)) {
-                NativeArrivalPlace nonModule = new NativeArrivalPlace(new HostSymbols(host), ignored -> true, activeTitle);
-                nonModule.remember(external);
-                Object outsiderSnapshot = external.getClass().getMethod("p", java.util.Map.class).invoke(external, (Object) null);
-                if (nonModule.forSnapshot(outsiderSnapshot, incoming) != incoming)
-                    throw new AssertionError("Non-module route changed a dashboard placemark");
+            boolean[] enabled = {true};
+            var adapter = new ArrivalDetails(new HostSymbols(host), key -> enabled[0] && id.equals(key), activeTitle);
+            Object copy = mutable.invoke(original);
+            builderType.getMethod("P", String.class).invoke(copy, label);
+            Object incoming = builderType.getMethod("a").invoke(copy);
+            if (!label.equals(labelOf.invoke(incoming))) throw new AssertionError("Missing input title");
+            for (Object other : List.of(alternateSnapshot, otherSnapshot, live.invoke(external, (Object) null))) {
+                if (detail(host, adapter, other, null, incoming, false, null) != incoming)
+                    throw new AssertionError("Another candidate or non-module trip reused this title");
             }
-            adapter.remember(drive);
-            if (adapter.forSnapshot(alternateSnapshot, incoming) != incoming)
-                throw new AssertionError("Another alternative in the same response reused this arrival");
-            if (adapter.forSnapshot(otherSnapshot, incoming) != incoming)
-                throw new AssertionError("Another trip at the same endpoint inherited a late title");
-            if (label.equals(DMS)) {
-                verifyStoredSelection(host, context, drive, alternate, activeTitle, incoming, expected, restoredSnapshot, restoredAlternate);
-                Object other = incoming.getClass().getMethod("m").invoke(incoming);
-                Class<?> feature = host.loadClass("bkal");
-                Object otherId = feature.getMethod("e", String.class).invoke(null, "0x1:0x222");
-                if (otherId == null) throw new AssertionError("The second feature ID was not parsed");
-                builderType.getMethod("m", feature).invoke(other, otherId);
-                Object otherPlace = builderType.getMethod("a").invoke(other);
-                if (adapter.forSnapshot(snapshot, otherPlace) != otherPlace)
-                    throw new AssertionError("A different feature received the arrival title");
-            }
-            if (adapter.forSnapshot(missingSelection.snapshot(), incoming) != incoming)
-                throw new AssertionError("A saved route with an omitted selection borrowed the primary route");
-            if (adapter.forSnapshot(restoredAlternate.snapshot(), incoming) != incoming)
-                throw new AssertionError("Another saved alternative inherited the active title");
-            Object replacement = adapter.forSnapshot(snapshot, incoming);
-            boolean shouldRestore = label.equals(DMS) || label.equals("39.913000,116.403000");
-            if (shouldRestore != (replacement != incoming)
-                    || !(shouldRestore ? expected : label).equals(replacement.getClass().getMethod("bA").invoke(replacement))
-                    || !label.equals(incoming.getClass().getMethod("bA").invoke(incoming)))
-                throw new AssertionError("Late native placemark title was restored for the wrong update: " + label);
-            if (shouldRestore) {
-                if (adapter.forSnapshot(restoredSnapshot.snapshot(), incoming) != incoming)
-                    throw new AssertionError("A restored multi-candidate route has no active selection map");
-                Object singleTrip = single.getClass().getField("ac").get(single);
-                String singleId = (String) singleTrip.getClass().getMethod("M").invoke(singleTrip);
-                NativeArrivalPlace only = new NativeArrivalPlace(new HostSymbols(host), singleId::equals, activeTitle);
-                only.remember(single);
-                Object restoredSelection = only.forSnapshot(singleRestored.snapshot(), incoming);
-                if (restoredSelection == incoming || !expected.equals(restoredSelection.getClass().getMethod("bA").invoke(restoredSelection)))
-                    throw new AssertionError("Restoring a single candidate from real route storage lost its title");
-                if (only.forSnapshot(otherSingleRestored.snapshot(), incoming) != incoming)
-                    throw new AssertionError("Unrelated single-candidate storage reused a title");
-                // Changing only the primary title back must recover the entire original place-details proto.
-                Object reverted = replacement.getClass().getMethod("m").invoke(replacement);
+            for (boolean transit : new boolean[]{false, true}) {
+                Object replacement = detail(host, adapter, snapshot, null, incoming, transit, null);
+                boolean restore = label.equals(DMS) || label.equals("39.913000,116.403000");
+                if (restore != (replacement != incoming) || !(restore ? expected : label).equals(labelOf.invoke(replacement))
+                        || !label.equals(labelOf.invoke(incoming)))
+                    throw new AssertionError("Unexpected late response title, transit=" + transit + " restore=" + restore);
+                Object reverted = mutable.invoke(replacement);
                 builderType.getMethod("P", String.class).invoke(reverted, label);
-                Object restored = builderType.getMethod("a").invoke(reverted);
-                if (!Arrays.equals(placeBytes(restored), placeBytes(incoming)))
-                    throw new AssertionError("Updating the arrival title also changed other place details");
+                if (!Arrays.equals(placeBytes(builderType.getMethod("a").invoke(reverted)), placeBytes(incoming)))
+                    throw new AssertionError("Non-title details changed");
             }
-            adapter.remember(anotherDrive); // This trip has no issued title in the fixture.
-            if (adapter.forSnapshot(snapshot, incoming) != incoming)
-                throw new AssertionError("An unowned trip retained the previous arrival");
-        }
-    }
-
-    private static void verifyStoredSelection(ClassLoader host, Context context, Object drive, Object alternate,
-                                              java.util.function.Function<Object, String> activeTitle,
-                                              Object incoming, String name, Restored first, Restored second) throws Exception {
-        Object id0 = drive.getClass().getField("ac").get(drive);
-        Object id1 = alternate.getClass().getField("ac").get(alternate);
-        List<?> ids = Arrays.asList(id0.getClass().getMethod("M").invoke(id0), id1.getClass().getMethod("M").invoke(id1));
-        Class<?> storage = host.loadClass("yla");
-        java.lang.reflect.Method restore = host.loadClass("yzq").getMethod("F", storage, Context.class);
-        Object unobserved = restore.invoke(null, first.storage(), context);
-        Object copy = first.storage().getClass().getMethod("toBuilder").invoke(first.storage());
-        copy.getClass().getMethod("copyOnWrite").invoke(copy);
-        java.lang.reflect.Field mutable = host.loadClass("cnqz").getDeclaredField("instance");
-        mutable.setAccessible(true);
-        Object fields = mutable.get(copy);
-        java.lang.reflect.Field presence = storage.getField("b");
-        presence.setInt(fields, presence.getInt(fields) & ~0x40); // Omit only the proto2 presence bit for selected index 0.
-        Object noIndex = copy.getClass().getMethod("build").invoke(copy);
-        Object ambiguous = restore.invoke(null, noIndex, context);
-        if (storage.getField("d").get(first.storage()) != storage.getField("d").get(noIndex)
-                || storage.getField("c").get(first.storage()) != storage.getField("c").get(noIndex))
-            throw new AssertionError("Control did not share a request and response with the explicit selection");
-        Object routesA = first.snapshot().getClass().getField("a").get(first.snapshot());
-        Object routesB = ambiguous.getClass().getField("a").get(ambiguous);
-        if (routesA.getClass().getField("a").get(routesA) != routesB.getClass().getField("a").get(routesB))
-            throw new AssertionError("Restored responses unexpectedly differ");
-        for (int index = 0; index < 2; index++) {
-            NativeArrivalPlace owner = new NativeArrivalPlace(new HostSymbols(host), ids::contains, activeTitle);
-            Object active = index == 0 ? drive : alternate;
-            Restored match = index == 0 ? first : second, foreign = index == 0 ? second : first;
-            if (index == 0) owner.remember(active);
-            owner.restored(match.storage(), match.snapshot());
-            owner.restored(foreign.storage(), foreign.snapshot());
-            owner.restored(noIndex, ambiguous);
-            if (index == 1) owner.remember(active);
-            Object displayed = owner.forSnapshot(match.snapshot(), incoming);
-            if (displayed == incoming || !name.equals(displayed.getClass().getMethod("bA").invoke(displayed)))
-                throw new AssertionError("Explicit restored candidate " + index + " did not recover its title");
-            if (owner.forSnapshot(foreign.snapshot(), incoming) != incoming
-                    || owner.forSnapshot(ambiguous, incoming) != incoming || owner.forSnapshot(unobserved, incoming) != incoming)
-                throw new AssertionError("An unbound or different restored selection acquired the POI title");
+            if (!label.equals(DMS)) continue;
+            Class<?> feature = host.loadClass("bkal");
+            Object another = mutable.invoke(original);
+            builderType.getMethod("P", String.class).invoke(another, label);
+            builderType.getMethod("m", feature).invoke(another, feature.getMethod("e", String.class).invoke(null, "0x1:0x222"));
+            Object anotherPlace = builderType.getMethod("a").invoke(another);
+            if (detail(host, adapter, snapshot, null, anotherPlace, false, null) != anotherPlace)
+                throw new AssertionError("A different feature received this title");
+            if (detail(host, adapter, missing.snapshot(), missing.storage(), incoming, false, null) != incoming
+                    || detail(host, adapter, first.snapshot(), null, incoming, false, null) != incoming
+                    || detail(host, adapter, first.snapshot(), second.storage(), incoming, false, null) != incoming
+                    || detail(host, adapter, second.snapshot(), second.storage(), incoming, false, null) != incoming)
+                throw new AssertionError("Unconfirmed restored selection acquired a title");
+            for (Restored match : List.of(first, second, singleRestored)) {
+                int index = match == second ? 1 : 0;
+                Object selected = match == second ? alternate : match == first ? drive : single;
+                Object chosen = drive.getClass().getField("ac").get(selected);
+                String chosenId = (String) chosen.getClass().getMethod("M").invoke(chosen);
+                var restored = new ArrivalDetails(new HostSymbols(host), chosenId::equals, activeTitle);
+                Object replacement = detail(host, restored, match.snapshot(), match.storage(), incoming, false, null);
+                if (replacement == incoming || !expected.equals(labelOf.invoke(replacement)))
+                    throw new AssertionError("Lost explicit restored candidate " + index);
+                if (detail(host, restored, otherSingleRestored.snapshot(), otherSingleRestored.storage(),
+                        incoming, false, null) != incoming) throw new AssertionError("Different single candidate reused a name");
+            }
+            if (detail(host, adapter, snapshot, null, incoming, false, () -> enabled[0] = false) != incoming)
+                throw new AssertionError("Changed route permission ignored");
         }
     }
 

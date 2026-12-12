@@ -93,6 +93,14 @@ def _sites(cls, typ, resources, interesting, include_neighbors):
     return values
 
 
+def result_layer(program, renderer, limit):
+    """Bind the layer by its constructor, independently of editor-related R8 merges."""
+    matches = [c.name for c in program.values() if any(
+        m.name == "<init>" and m.params == (renderer, limit) for m in c.methods)
+        and _layer_constructor(program, c.name, renderer, limit)]
+    return matches[0] if len(matches) == 1 else None
+
+
 def _layer_constructor(program, owner, renderer, limit):
     # Maps stores several unrelated R8-merged roles in the same three Object
     # fields. Only the constructor used by the result layer defines their role

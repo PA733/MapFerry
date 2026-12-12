@@ -20,7 +20,8 @@ import dev.mapsbridge.core.RoutePlan;
 final class RoutePayload {
     private static final String[] FORMAT_KEYS = {SearchWire.ROUTES, SearchWire.STYLED_ROUTES,
             SearchWire.DETAILED_ROUTES, SearchWire.MANEUVER_ROUTES, SearchWire.ARRIVAL_ROUTES,
-            SearchWire.PROVIDER_ARRIVAL_ROUTES, SearchWire.GUIDED_ROUTES, SearchWire.TRANSFER_POINT_ROUTES};
+            SearchWire.PROVIDER_ARRIVAL_ROUTES, SearchWire.GUIDED_ROUTES, SearchWire.TRANSFER_POINT_ROUTES,
+            SearchWire.SPARSE_STATION_ROUTES};
     static final int CURRENT_FORMAT = FORMAT_KEYS.length;
     // The Binder transaction buffer is shared with other transactions in flight.
     static final int MAX_BYTES = 240 * 1024;
@@ -111,11 +112,19 @@ final class RoutePayload {
                 if (format >= 3) {
                     out.writeInt(step.durationContributionSeconds);
                     if (step.mode == RoutePlan.Mode.TRANSIT) {
-                        require(step.viaStops.size() <= RoutePlan.MAX_VIA_STOPS);
-                        out.writeShort(step.viaStops.size());
-                        for (RoutePlan.Stop stop : step.viaStops) {
+                        List<RoutePlan.Stop> stations = step.viaStops;
+                        // Earlier readers require a complete name and position for every row.
+                        // Retain their previous count-only representation when the list has gaps.
+                        if (format < 9 && (step.stopCount != stations.size() + 1
+                                || stations.stream().anyMatch(stop -> stop.location == null || stop.name.isEmpty()))) {
+                            stations = Collections.emptyList();
+                        }
+                        require(stations.size() <= RoutePlan.MAX_VIA_STOPS);
+                        out.writeShort(stations.size());
+                        for (RoutePlan.Stop stop : stations) {
                             writeText(out, stop.name, MAX_STOP_CHARS);
-                            writePoint(out, stop.location);
+                            if (format >= 9) out.writeBoolean(stop.location != null);
+                            if (stop.location != null) writePoint(out, stop.location);
                         }
                     }
                 }
@@ -199,7 +208,10 @@ final class RoutePayload {
                         require(countVia <= RoutePlan.MAX_VIA_STOPS);
                         via = new ArrayList<>(countVia);
                         for (int v = 0; v < countVia; v++) {
-                            via.add(new RoutePlan.Stop(readText(in, MAX_STOP_CHARS), readPoint(in)));
+                            String name = readText(in, MAX_STOP_CHARS);
+                            int present = format < 9 ? 1 : in.readUnsignedByte();
+                            require(present <= 1);
+                            via.add(new RoutePlan.Stop(name, present == 1 ? readPoint(in) : null));
                         }
                     }
                     RoutePlan.Turn turn = hasTurn(format, mode, stepMode)

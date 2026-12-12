@@ -9,6 +9,7 @@ import android.util.Log;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.ByteBuffer;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -19,7 +20,7 @@ import java.util.function.Consumer;
 import cn.mapsbridge.ipc.PlaceAliasStore;
 import cn.mapsbridge.ipc.SearchClient;
 
-/** Routes a Maps 26.49 ordinary place-details request before its local and online legs start. */
+/** Routes a Maps ordinary place-details request before its local and online legs start. */
 final class NativeDetailTransport {
     private static final String TAG = "MapsBridgeDetail";
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -30,6 +31,10 @@ final class NativeDetailTransport {
     private final NativeDetailIdentity identity;
     private final NativePlaceResponse responses;
     private Consumer<Object> rowConsumer;
+    interface Arrival {
+        void attach(Object transport, Object request, Object binding);
+    }
+    private volatile Arrival arrivals;
     private final Method start, stop, finish, allowsOnline, encode, parse, accept, detach;
     private final Constructor<?> nativeOnlineCallback;
     private final Field request, terminal, onlinePolicy, callback, sink, decoder, manager, key,
@@ -41,7 +46,6 @@ final class NativeDetailTransport {
 
     private NativeDetailTransport(HostSymbols s, Context context, NativePlaceResponse responses,
                                   BooleanSupplier mainlandForeground) throws ReflectiveOperationException {
-        if (!s.isReferenceBuild()) throw new IllegalArgumentException("Place details require Maps 26.49");
         this.context = context.getApplicationContext();
         this.mainlandForeground = mainlandForeground;
         this.responses = responses;
@@ -49,56 +53,56 @@ final class NativeDetailTransport {
         Class<?> code = s.type("io.grpc.Status$Code"), online = s.type("atlm"), delegate = s.type("bvzz");
         Class<?> row = s.type("cqyu"), place = s.type("ooi"), placeBuilder = s.type("ool");
         Class<?> proto = s.type("cnrh"), point = s.type("bkas"), pair = s.type("bkal");
-        identity = new NativeDetailIdentity(handle.getClassLoader());
-        request = accessible(handle, "m");
-        terminal = handle.getField("i");
-        onlinePolicy = accessible(handle, "l");
-        allowsOnline = onlinePolicy.getType().getMethod("q");
-        callback = handle.getField("j");
-        sink = delegate.getField("b");
-        decoder = delegate.getField("c");
+        identity = new NativeDetailIdentity(s);
+        request = accessible(s, handle, "m");
+        terminal = s.field(handle, "i");
+        onlinePolicy = accessible(s, handle, "l");
+        allowsOnline = s.method(onlinePolicy.getType(), "q");
+        callback = s.field(handle, "j");
+        sink = s.field(delegate, "b");
+        decoder = s.field(delegate, "c");
         Class<?> subscriber = s.type("asya");
-        manager = subscriber.getField("c");
-        key = subscriber.getField("a");
-        registered = s.type("asyb").getField("g");
-        detach = subscriber.getMethod("c");
-        attached = accessible(s.type("atlq"), "e");
-        onlineLeg = accessible(handle, "p");
-        localLeg = accessible(handle, "q");
-        status = handle.getField("f");
-        start = handle.getMethod("c");
-        stop = handle.getMethod("a");
-        finish = handle.getMethod("b");
-        nativeOnlineCallback = online.getConstructor(handle);
-        accept = online.getMethod("a", detail, code);
+        manager = s.field(subscriber, "c");
+        key = s.field(subscriber, "a");
+        registered = s.field(s.type("asyb"), "g");
+        detach = s.method(subscriber, "c");
+        attached = accessible(s, s.type("atlq"), "e");
+        onlineLeg = accessible(s, handle, "p");
+        localLeg = accessible(s, handle, "q");
+        status = s.field(handle, "f");
+        start = s.method(handle, "c");
+        stop = s.method(handle, "a");
+        finish = s.method(handle, "b");
+        nativeOnlineCallback = s.constructor(online, handle);
+        accept = s.method(online, "a", detail, code);
         unavailable = s.enumValue("io.grpc.Status$Code", "UNAVAILABLE");
-        rows = s.type("crbs").getField("d");
-        defaultDetail = detail.getField("a").get(null);
-        detailBits = detail.getField("b");
-        responseRow = detail.getField("c");
-        completeRow = row.getField("S");
-        encode = proto.getMethod("toByteArray");
-        parse = proto.getMethod("parseFrom", proto, byte[].class);
+        rows = s.field(s.type("crbs"), "d");
+        defaultDetail = s.field(detail, "a").get(null);
+        detailBits = s.field(detail, "b");
+        responseRow = s.field(detail, "c");
+        completeRow = s.field(row, "S");
+        encode = s.method(proto, "toByteArray");
+        parse = s.method(proto, "parseFrom", proto, byte[].class);
         builder = placeBuilder.getConstructor();
-        loadRow = placeBuilder.getMethod("N", row);
-        model = placeBuilder.getMethod("a");
-        title = place.getMethod("aQ");
-        toolbar = place.getMethod("bq", boolean.class);
-        address = place.getMethod("bF");
-        position = place.getMethod("u");
-        latitude = point.getField("a");
-        longitude = point.getField("b");
-        feature = place.getMethod("t");
-        high = pair.getField("b");
-        low = pair.getField("c");
+        loadRow = s.method(placeBuilder, "N", row);
+        model = s.method(placeBuilder, "a");
+        title = s.method(place, "aQ");
+        toolbar = s.method(place, "bq", boolean.class);
+        address = s.method(place, "bF");
+        position = s.method(place, "u");
+        latitude = s.field(point, "a");
+        longitude = s.field(point, "b");
+        feature = s.method(place, "t");
+        high = s.field(pair, "b");
+        low = s.field(pair, "c");
         if (request.getType() != req || callback.getType() != delegate || status.getType() != code
                 || responseRow.getType() != row || allowsOnline.getReturnType() != boolean.class) {
             throw new NoSuchFieldException("Unexpected ordinary details transport");
         }
     }
 
-    private static Field accessible(Class<?> owner, String name) throws NoSuchFieldException {
-        Field f = owner.getDeclaredField(name);
+    private static Field accessible(HostSymbols s, Class<?> owner, String name) throws NoSuchFieldException {
+        Field f = s.declaredField(owner, name);
         f.setAccessible(true);
         return f;
     }
@@ -115,11 +119,19 @@ final class NativeDetailTransport {
     private boolean divert(Object handle) throws ReflectiveOperationException {
         if (nativeStart.get() == handle) return false;
         Object proto = request.get(handle);
-        if (!identity.requiresDispatch(proto)) return false;
+        boolean local = identity.requiresDispatch(proto);
+        Arrival arrival = arrivals;
+        if (!local && arrival == null) return false;
+        if (!local) {
+            Object transport = callback.get(handle), listener = sink.get(transport);
+            if (manager.getDeclaringClass().isInstance(listener)) arrival.attach(transport, proto, key.get(listener));
+            return false;
+        }
         // The host can start a handle on a worker. Never acquire the manager monitor at this hook.
         synchronized (pending) {
             if (pending.containsKey(handle)) return true;
             Pending job = new Pending(handle, proto);
+            if (arrival != null && job.indexed) arrival.attach(callback.get(handle), proto, job.publicationKey);
             pending.put(handle, job);
             if (main.post(job::begin)) return true;
             pending.remove(handle);
@@ -136,6 +148,8 @@ final class NativeDetailTransport {
     private Pending[] jobs() {
         synchronized (pending) { return pending.values().toArray(new Pending[0]); }
     }
+
+    void onArrival(Arrival handler) { arrivals = handler; }
 
     void onRow(Consumer<Object> consumer) {
         rowConsumer = consumer;
@@ -174,6 +188,20 @@ final class NativeDetailTransport {
         }
         if (rowConsumer != null) rowConsumer.accept(decoded);
         return result;
+    }
+
+    // A tapped home result carries the action generated by Maps, distinct from
+    // background detail prefetches. Neither the text nor coordinates prove a tap.
+    private boolean openedSuggestion(Object proto) {
+        try {
+            byte[] bytes = (byte[]) encode.invoke(proto);
+            if (bytes == null || bytes.length > 256 * 1024) return false;
+            NativeProto.Message origin = new NativeProto.Message(ByteBuffer.wrap(bytes)).message(9);
+            return origin.integer(12, 0) == 4 && origin.message(4).integer(2, -1) == 6986
+                    && origin.integer(7, 0) == 0;
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            return false;
+        }
     }
 
     private final class Pending implements NativeDetailIdentity.Lookup, NativeDetailIdentity.Callback {
@@ -262,7 +290,7 @@ final class NativeDetailTransport {
             } catch (ReflectiveOperationException | RuntimeException unavailablePolicy) {
                 fetchingOnline = false;
             }
-            if (fetchingOnline) return SearchClient.fetchAliasDetails(context, h, l, cb);
+            if (fetchingOnline) return SearchClient.fetchAliasDetails(context, h, l, openedSuggestion(proto), cb);
             return resolve(h, l, new SearchClient.AliasListener() {
                 public void onUnavailable() { cb.onUnavailable(); }
                 public void onResolved(PlaceAliasStore.PlaceRef ref) {

@@ -34,6 +34,8 @@ public final class SearchClient implements AutoCloseable {
     public enum Scope { UNKNOWN, CONFIGURATION, CITY, MAINLAND, NEARBY, CITY_AFTER_EMPTY_NEARBY, MAINLAND_AFTER_EMPTY_NEARBY, SUGGESTIONS, MAINLAND_WITH_CITY_BIAS }
 
     public interface Listener {
+        /** A binding or a request for a center may complete after the native request was canceled. */
+        default void whileCurrent(Runnable send) { send.run(); }
         void onResults(String query, String providerLabel, List<Result> places);
         default void onResults(String query, String providerLabel, Scope scope, List<Result> places) {
             onResults(query, providerLabel, places);
@@ -70,8 +72,7 @@ public final class SearchClient implements AutoCloseable {
         public final String id, name, address;
         /** Optional information from the exact provider ID in an opened card. */
         public final PlaceDetails details;
-        private final long suggestionTicket;
-        /** Populated only when this result was issued a durable alias. */
+        /** Local feature reference. Home suggestions may still be uncommitted. */
         public final PlaceAliasStore.Alias alias;
         /** Geographic WGS84 point, in degrees, for the native Maps place model. */
         public final double latitude, longitude;
@@ -81,8 +82,7 @@ public final class SearchClient implements AutoCloseable {
         private Result(Bundle row) {
             this(row.getString(SearchWire.ID), row.getString(SearchWire.NAME), row.getString(SearchWire.ADDRESS),
                     row.getDouble(SearchWire.LATITUDE, Double.NaN), row.getDouble(SearchWire.LONGITUDE, Double.NaN),
-                    row.getDouble(SearchWire.DISTANCE, Double.NaN), SearchWire.readAlias(row), SearchWire.readDetails(row),
-                    row.getLong(SearchWire.SUGGESTION_TICKET));
+                    row.getDouble(SearchWire.DISTANCE, Double.NaN), SearchWire.readAlias(row), SearchWire.readDetails(row));
         }
 
         public Result(String id, String name, String address, double latitude, double longitude, double distanceMeters) {
@@ -91,11 +91,11 @@ public final class SearchClient implements AutoCloseable {
 
         private Result(String id, String name, String address, double latitude, double longitude,
                        double distanceMeters, PlaceAliasStore.Alias alias) {
-            this(id, name, address, latitude, longitude, distanceMeters, alias, PlaceDetails.EMPTY, 0);
+            this(id, name, address, latitude, longitude, distanceMeters, alias, PlaceDetails.EMPTY);
         }
 
         private Result(String id, String name, String address, double latitude, double longitude,
-                       double distanceMeters, PlaceAliasStore.Alias alias, PlaceDetails details, long suggestionTicket) {
+                       double distanceMeters, PlaceAliasStore.Alias alias, PlaceDetails details) {
             this.id = id;
             this.name = name;
             this.address = address;
@@ -104,10 +104,7 @@ public final class SearchClient implements AutoCloseable {
             this.distanceMeters = distanceMeters;
             this.alias = alias;
             this.details = details;
-            this.suggestionTicket = suggestionTicket;
         }
-
-        public boolean hasSuggestionTicket() { return suggestionTicket != 0; }
     }
 
     private static final String UNAVAILABLE = "无法连接地点搜索。请打开地点来源设置后重试。";
@@ -153,7 +150,7 @@ public final class SearchClient implements AutoCloseable {
     /** Local lookup by both alias halves. The result may carry a previously received provider name. */
     public static Runnable resolveAlias(Context context, long high, long low, AliasListener callback) {
         if (callback == null) throw new IllegalArgumentException("Missing alias listener");
-        return requestAlias(context, high, low, SearchWire.RESOLVE_ALIAS, msg -> {
+        return requestAlias(context, high, low, SearchWire.RESOLVE_ALIAS, false, msg -> {
             if (msg == null || msg.what != SearchWire.ALIAS_RESOLUTION) {
                 callback.onUnavailable();
                 return;
@@ -169,28 +166,15 @@ public final class SearchClient implements AutoCloseable {
         });
     }
 
-    /** Persist only a user-selected home suggestion. All other candidates stay ephemeral. */
-    public static Runnable registerSuggestion(Context context, Result selected, Consumer<PlaceAliasStore.Alias> callback) {
-        long ticket = selected == null ? 0 : selected.suggestionTicket;
-        Bundle input = null;
-        if (ticket != 0) {
-            input = new Bundle();
-            input.putLong(SearchWire.SUGGESTION_TICKET, ticket);
-        }
-        return singleRequest(context, SearchWire.SELECT_SUGGESTION, input, 6000, msg -> {
-            PlaceAliasStore.Alias alias = null;
-            if (msg != null && msg.what == SearchWire.SUGGESTION_ALIAS
-                    && msg.getData().getLong(SearchWire.SUGGESTION_TICKET) == ticket) {
-                alias = SearchWire.readAlias(msg.getData());
-            }
-            callback.accept(alias != null && PlaceAliasStore.hasAliasPrefix(alias.high) ? alias : null);
-        });
-    }
-
     /** Call on the main thread for a user-opened provider place in a confirmed mainland window. */
     public static Runnable fetchAliasDetails(Context context, long high, long low, DetailListener callback) {
+        return fetchAliasDetails(context, high, low, false, callback);
+    }
+
+    public static Runnable fetchAliasDetails(Context context, long high, long low, boolean openedSuggestion,
+                                              DetailListener callback) {
         if (callback == null) throw new IllegalArgumentException("Missing detail listener");
-        return requestAlias(context, high, low, SearchWire.FETCH_ALIAS_DETAILS, msg -> {
+        return requestAlias(context, high, low, SearchWire.FETCH_ALIAS_DETAILS, openedSuggestion, msg -> {
             if (msg != null && msg.what == SearchWire.ALIAS_MISSING) {
                 callback.onMissing();
                 return;
@@ -209,10 +193,12 @@ public final class SearchClient implements AutoCloseable {
         });
     }
 
-    private static Runnable requestAlias(Context context, long high, long low, int kind, Consumer<Message> reply) {
+    private static Runnable requestAlias(Context context, long high, long low, int kind, boolean openedSuggestion,
+                                         Consumer<Message> reply) {
         Bundle data = new Bundle();
         data.putLong(SearchWire.ALIAS_HIGH, high);
         data.putLong(SearchWire.ALIAS_LOW, low);
+        if (openedSuggestion) data.putBoolean(SearchWire.OPENED_SUGGESTION, true);
         // A zero half cannot be a local alias.
         return singleRequest(context, kind, high == 0 || low == 0 ? null : data,
                 kind == SearchWire.FETCH_ALIAS_DETAILS ? 16_000 : 6000, reply);
@@ -357,7 +343,7 @@ public final class SearchClient implements AutoCloseable {
         suggest(query, confirmedMainlandCenter, false);
     }
 
-    /** Home search only. A durable alias is issued separately on selection. */
+    /** Home search only. The selected ID can be retained by the ordinary detail request. */
     public void suggestWithAliases(String query, Coordinates confirmedMainlandCenter) {
         suggest(query, confirmedMainlandCenter, true);
     }
@@ -457,6 +443,10 @@ public final class SearchClient implements AutoCloseable {
     }
 
     private void send(int kind, boolean sendCenter) {
+        listener.whileCurrent(() -> sendCurrent(kind, sendCenter));
+    }
+
+    private void sendCurrent(int kind, boolean sendCenter) {
         if (closed || pendingQuery == null) return;
         Message msg = Message.obtain(null, kind, generation, 0);
         msg.replyTo = replies;
@@ -464,7 +454,7 @@ public final class SearchClient implements AutoCloseable {
         if (kind != SearchWire.CHECK_SUGGESTIONS) data.putString(SearchWire.TEXT, pendingQuery);
         if (kind == SearchWire.SUGGEST) data.putString(SearchWire.PROVIDER, suggestionProvider);
         if (wantAliases && !suggesting) data.putBoolean(SearchWire.WANT_ALIASES, true);
-        if (wantAliases && kind == SearchWire.SUGGEST) data.putBoolean(SearchWire.WANT_SUGGESTION_TICKETS, true);
+        if (wantAliases && kind == SearchWire.SUGGEST) data.putBoolean(SearchWire.WANT_SUGGESTION_ALIASES, true);
         data.putBoolean(SearchWire.CENTER_AVAILABLE, pendingCenter != null);
         if (sendCenter && pendingCenter != null) {
             data.putDouble(SearchWire.CENTER_LAT, pendingCenter.latitude);

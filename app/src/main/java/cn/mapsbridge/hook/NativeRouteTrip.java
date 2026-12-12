@@ -22,11 +22,11 @@ final class NativeRouteTrip {
     }
 
     static Wire build(RoutePlan plan, int[] starts, int[] ends, int shapeIndex, NativeRouteColors colors,
-                      Guidance guidance, boolean transitGuidance) {
+                      Guidance guidance, boolean liveTransit) {
         Wire summary = summary(plan.mode);
         if (plan.mode == RoutePlan.Mode.TRANSIT) {
             NativeRouteTransit.writeSummary(summary, plan, colors);
-            if (transitGuidance) NativeRouteTransit.writeGuidanceSummary(summary, plan);
+            if (liveTransit) NativeRouteTransit.writeGuidanceSummary(summary, plan);
         }
         MeasureFormat format = formatter();
         summary.message(3, distance(plan.distanceMeters, format));
@@ -62,7 +62,7 @@ final class NativeRouteTrip {
                             ? NativeRouteTransit.instruction(member) : member.instruction, false));
                 }
                 groupSummary.message(3, distance(Math.toIntExact(groupMeters), format));
-                if (transitGuidance && step.mode == RoutePlan.Mode.WALKING) {
+                if (liveTransit && step.mode == RoutePlan.Mode.WALKING) {
                     // Live Trips needs the end of the walk as well as the start of each
                     // walking instruction. This includes the final walk after alighting.
                     Wire arrival = new Wire();
@@ -75,7 +75,7 @@ final class NativeRouteTrip {
                     groupSummary.message(4, duration((int) groupSeconds, format));
                 }
                 group.message(1, groupSummary);
-                if (step.mode == RoutePlan.Mode.TRANSIT) NativeRouteTransit.write(group, step, colors.rgb(step), transitGuidance);
+                if (step.mode == RoutePlan.Mode.TRANSIT) NativeRouteTransit.write(group, step, colors.rgb(step), liveTransit);
                 leg.message(2, group);
                 first = end;
             }
@@ -118,10 +118,6 @@ final class NativeRouteTrip {
             trip.message(28, transit);
         }
         trip.integer(9, shapeIndex);
-        // Each maneuver already has a preview instruction and an index in the shared
-        // polyline. The host tests level 6 for the details sheet; full navigation
-        // requires the distinct TURN_BY_TURN (4) response.
-        trip.integer(42, guidance == null ? 6 : 4); // TURN_BY_TURN_STEPS / TURN_BY_TURN
         return trip;
     }
 

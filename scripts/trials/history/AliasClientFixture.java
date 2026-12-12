@@ -172,30 +172,10 @@ public final class AliasClientFixture extends ContextWrapper implements SearchCl
         }
     }
 
-    private static void checkSuggestionTickets() {
-        SuggestionTickets tickets = new SuggestionTickets();
-        long first = tickets.issue(Provider.AMAP, "public-fixture", "广州塔", 1);
-        long second = tickets.issue(Provider.BAIDU, "public-fixture", "广州塔", 1);
-        require(first != 0 && second != 0 && first != second);
-        require(tickets.resolve(first, 1).provider == Provider.AMAP
-                && tickets.resolve(second, 1).provider == Provider.BAIDU
-                && "public-fixture".equals(tickets.resolve(second, 1).poiId));
-        require(tickets.resolve(second, 2) == null && tickets.resolve(0, 1) == null
-                && new SuggestionTickets().resolve(first, 1) == null);
-        require(tickets.issue(Provider.BAIDU, "", "广州塔", 1) == 0);
-        require(tickets.issue(Provider.AMAP, "id|other", "广州塔", 1) == 0);
-        for (int i = 0; i < 100; i++) tickets.issue(Provider.AMAP, "fixed-" + i, "固定地点", 1);
-        require(tickets.resolve(first, 1) == null && tickets.resolve(second, 1) == null);
-        long recent = tickets.issue(Provider.BAIDU, "public-fixture", "广州塔", 1);
-        tickets.clear();
-        require(tickets.resolve(recent, 1) == null);
-    }
-
     public static void main(String[] args) {
         try {
             if (Looper.getMainLooper() == null) Looper.prepareMainLooper();
             checkWireBits();
-            checkSuggestionTickets();
             SuggestionClientFixture home = new SuggestionClientFixture();
             home.start();
             List<AliasClientFixture> peers = new ArrayList<>();

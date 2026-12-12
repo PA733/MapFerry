@@ -30,19 +30,21 @@ public final class RouteResponseArt {
             ClassLoader parent = RouteResponseArt.class.getClassLoader();
             ClassLoader host = transitReplay || walkReplay || nativeTranslation || nativeReplay || baiduNavigation
                     ? new PathClassLoader(args[0] + ":" + args[2], args[2] + "!/lib/arm64-v8a", parent)
-                    : new PathClassLoader(args[0], parent);
+                    : new PathClassLoader(args.length == 3 && "navigation-reroute".equals(args[1])
+                            ? args[2] + ":" + args[0] : args[0], parent);
             if (android.os.Looper.getMainLooper() == null) android.os.Looper.prepareMainLooper();
             // Resolve the same members and enforce the same type guards as the production hook
             // installer. This independent shell process never attaches a hook or dispatches an RPC.
             Constructor<NativeRouteTransport> transport = NativeRouteTransport.class.getDeclaredConstructor(
-                    HostSymbols.class, NativeRouteTransport.Delegate.class);
+                    HostSymbols.class, NativeRouteTransport.Delegate.class, RouteWaypointNames.class);
             transport.setAccessible(true);
-            transport.newInstance(new HostSymbols(host), null);
             AssetManager assets = AssetManager.class.getConstructor().newInstance();
             assets.getClass().getMethod("addAssetPath", String.class).invoke(assets, args[0]);
             Resources system = Resources.getSystem();
             Resources res = new Resources(
                     assets, system.getDisplayMetrics(), system.getConfiguration());
+            HostSymbols symbols = new HostSymbols(host);
+            transport.newInstance(symbols, null, new RouteWaypointNames(symbols, res));
             Context context = new ContextWrapper(null) {
                 @Override public Resources getResources() { return res; }
             };
@@ -73,7 +75,7 @@ public final class RouteResponseArt {
                 System.out.println("OK native-baidu-navigation");
                 return;
             }
-            if (args.length == 2 && args[1].equals("navigation-reroute")) {
+            if (args.length == 3 && args[1].equals("navigation-reroute")) {
                 NativeRerouteFixture.verify(host, context);
                 System.out.println("OK native-reroute");
                 return;
@@ -142,6 +144,9 @@ public final class RouteResponseArt {
             }
             boolean upgrade = (Boolean) host.loadClass("vtq").getMethod("v", trip.getClass(), int.class)
                     .invoke(null, trip, 1);
+            equal(false, field(model, "Q"));
+            equal(0, populated);
+            equal(false, host.loadClass("vtq").getMethod("v", trip.getClass(), int.class).invoke(null, trip, 2));
             System.out.println("alternative=" + i + " detail=" + ((Enum<?>) call(trip, "w")).name()
                     + " hasStartHint=" + call(trip, "P") + " requiresUpgrade=" + upgrade
                     + " hasUpgradeData=" + call(trip, "aa")
@@ -200,10 +205,10 @@ public final class RouteResponseArt {
             if (mode == RoutePlan.Mode.DRIVING) equal(true, drivingIds.add(tripId));
             Class<?> level = host.loadClass("cjqq");
             equal(true, trip.getClass().getMethod("ad", level).invoke(trip, level.getField("f").get(null)));
-            equal(false, trip.getClass().getMethod("ad", level).invoke(trip, level.getField("d").get(null)));
+            equal(mode == RoutePlan.Mode.DRIVING, trip.getClass().getMethod("ad", level).invoke(trip, level.getField("d").get(null)));
             Class<?> upgrade = host.loadClass("vtq");
             equal(false, upgrade.getMethod("v", trip.getClass(), int.class).invoke(null, trip, 3));
-            equal(true, upgrade.getMethod("v", trip.getClass(), int.class).invoke(null, trip, 1));
+            equal(mode != RoutePlan.Mode.DRIVING, upgrade.getMethod("v", trip.getClass(), int.class).invoke(null, trip, 2));
             Object summary = call(trip, "x");
             Object distance = field(summary, "e"), time = field(summary, "f");
             equal(plan.distanceMeters, field(distance, "c"));

@@ -1,0 +1,193 @@
+{
+  "schema": 1,
+  "device": "Pixel 11 Pro XL",
+  "androidApi": 37,
+  "mapsVersion": "26.49.00.1032234246",
+  "mapsVersionCode": 1068916962,
+  "mapsBaseSha256": "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b",
+  "module": {
+    "versionName": "0.13.2",
+    "versionCode": 27,
+    "build": "sdkDebug",
+    "apkSha256": "877bf7dea3388b6ade095cbc5ee137409240fc155741d37eb3dfdd1963c56384",
+    "installedHashMatched": true,
+    "api": 102,
+    "staticScope": [
+      "com.google.android.apps.maps"
+    ]
+  },
+  "hookAudit": {
+    "network": [
+      "awnt.c",
+      "atlo.c",
+      "ayqc.c",
+      "caud.aq"
+    ],
+    "roadMapProjection": [
+      "alwk.Z",
+      "asnx.bE"
+    ],
+    "removed": "aaoj.bz",
+    "maximum": 6
+  },
+  "deviceFixture": {
+    "scope": "Temporary build, fixed public Guangzhou endpoints, synthetic rides in the module service, production Messenger and native Maps route display. No active navigation.",
+    "cases": [
+      {
+        "input": "Two real positions and six missing positions in eight rows",
+        "registeredHooks": 4,
+        "boardingAndAlightingNamesMatch": true,
+        "minutes": 10,
+        "nativeDisplayedCount": 9,
+        "notice": null,
+        "expandedIntermediateNames": [
+          "东桥（地图位置无法获取）",
+          "北门",
+          "花园（地图位置无法获取）",
+          "第4站（地图位置无法获取）",
+          "博物馆（地图位置无法获取）",
+          "公园",
+          "总站西（地图位置无法获取）",
+          "体育馆（地图位置无法获取）"
+        ],
+        "backToList": true
+      },
+      {
+        "input": "Known count without an intermediate list",
+        "registeredHooks": 4,
+        "boardingAndAlightingNamesMatch": true,
+        "minutes": 10,
+        "nativeDisplayedCount": 9,
+        "notice": null,
+        "expandedIntermediateNames": [
+          "第1站（地图位置无法获取）",
+          "第2站（地图位置无法获取）",
+          "第3站（地图位置无法获取）",
+          "第4站（地图位置无法获取）",
+          "第5站（地图位置无法获取）",
+          "第6站（地图位置无法获取）",
+          "第7站（地图位置无法获取）",
+          "第8站（地图位置无法获取）"
+        ],
+        "backToList": true
+      },
+      {
+        "input": "No count, list or direction",
+        "registeredHooks": 4,
+        "boardingAndAlightingNamesMatch": true,
+        "minutes": 10,
+        "nativeDisplayedCount": 1,
+        "notice": "中间站未知，仅计下车站",
+        "expandedIntermediateNames": [],
+        "backToList": true
+      }
+    ],
+    "oldCountOnlyControl": {
+      "reported": 9,
+      "displayedWithoutHookOrCoordinates": 1,
+      "emptyStationRowsAcceptedByLiveTrips": false
+    }
+  },
+  "isolatedART": {
+    "legacyAndCurrentPayloadFormats": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "providerPositionsRemainAbsentUntilProjection": true,
+    "nativeBoardingFormatterCalledWithoutOverride": true,
+    "nativeStopMarkerIdentityAndPositionsChecked": true,
+    "scope": "Controlled routes replayed in Maps 26.49 Live Trips against complete inputs at identical coordinates.",
+    "liveTrips": [
+      {
+        "providerFixture": "AMAP",
+        "firstRideStops": 9,
+        "matchingProgress": true,
+        "firstRideProgressIndices": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "metresFromAlightingWhenNextGroupObserved": 100,
+        "metresFromFinalDestinationAtSessionEnd": 5
+      },
+      {
+        "providerFixture": "BAIDU",
+        "firstRideStops": 4,
+        "matchingProgress": true,
+        "firstRideProgressIndices": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "metresFromAlightingWhenNextGroupObserved": 100,
+        "metresFromFinalDestinationAtSessionEnd": 5
+      }
+    ]
+  },
+  "checks": {
+    "jvmStationCases": [
+      "multiple gaps",
+      "count only",
+      "station ordering",
+      "non-uniform vertices",
+      "turn",
+      "loop",
+      "off-road platform",
+      "unknown count",
+      "sentinel",
+      "upper bound"
+    ],
+    "stress": {
+      "seed": 83856,
+      "cases": 12000,
+      "reportedPositionsPreserved": 285726,
+      "filled": 484752
+    },
+    "routeTools": 10,
+    "locatorTests": 70,
+    "lintErrors": 0,
+    "lintWarnings": 12
+  },
+  "regularBuild": {
+    "source": "AMAP",
+    "fixture": "Guangzhou public endpoints",
+    "passed": true,
+    "swap": [
+      "provider-request-[DRIVING, TRANSIT, WALKING]",
+      "provider-response-[DRIVING, TRANSIT, WALKING]"
+    ],
+    "allThreeModesCompleted": true,
+    "additionalPlansOnTabSwitch": 0,
+    "card": {
+      "visibleList": {
+        "state": "results",
+        "rows": 3,
+        "blank": false
+      },
+      "details": true,
+      "ride": true,
+      "access": true,
+      "error": false,
+      "backToList": true
+    }
+  },
+  "limits": [
+    "Estimated positions may differ from physical platforms. No field journey was made.",
+    "The real provider check used AMap. Missing data and Baidu guidance were exercised with fixtures.",
+    "When neither a count nor a list is available, Maps shows the alighting stop as one. The response includes an explanatory notice.",
+    "At most 128 intermediate stops are interpolated per ride."
+  ]
+}

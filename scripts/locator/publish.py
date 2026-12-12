@@ -21,8 +21,19 @@ else:
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE.parents[1] / "app/src/main/assets/locator/verified"
 
+# The native control experiment needs editor and history members. The installed
+# adapter reads the committed action at the transport boundary instead.
+OBSERVATION_ONLY = {"aymz", "ayod", "ayps", "ayqz", "aysq", "ayyp", "cjwe"}
+
+
+def runtime_bindings(profile):
+    return {kind: {key: value for key, value in profile[kind].items()
+                   if key.split("#", 1)[0] not in OBSERVATION_ONLY}
+            for kind in ("classes", "methods", "fields")}
+
+
 # The independently discovered consumption paths must end at the members the
-# runtime adapter will actually use. Include the signature to detect overloads.
+# adapter or its independent controls use. Include the signature to detect overloads.
 ROLES = {
     "recent_click": ("recent", "ayyp#n(bdor)", "(Lbdor;)V"),
     "recent_dispatch": ("recent", "ayqz#f(java.lang.String,java.lang.String,cjwe,cjbm)",
@@ -122,7 +133,7 @@ def assemble(profile, relations, observation, digests, contract):
     code = observation["versionCode"]
     require(type(code) is int and 0 < code <= 0x7fffffffffffffff, "invalid installed Maps versionCode")
     return {"schema": 1, "versionCode": code, "apkSha256": hashes, "evidenceSha256": digests,
-            **{kind: profile[kind] for kind in ("classes", "methods", "fields")}}
+            **runtime_bindings(profile)}
 
 
 def bind_install_identities(asset, identities):

@@ -23,11 +23,14 @@ import java.util.function.BooleanSupplier;
 public final class NativeResponseArt {
     private final ClassLoader host;
     private final NativeDetailTransport projection;
+    private final HostSymbols symbols;
+    private final boolean archived;
     private int timings;
 
-    private NativeResponseArt(ClassLoader host) throws ReflectiveOperationException {
+    private NativeResponseArt(ClassLoader host, HostSymbols symbols) throws ReflectiveOperationException {
         this.host = host;
-        HostSymbols symbols = new HostSymbols(host);
+        this.symbols = symbols;
+        archived = !symbols.isReferenceBuild();
         Context context = new ContextWrapper(null) {
             @Override public Context getApplicationContext() { return this; }
         };
@@ -43,13 +46,31 @@ public final class NativeResponseArt {
             return timing;
         });
         Object graph = Proxy.newProxyInstance(host, new Class<?>[]{type("bdyy")}, (p, method, args) -> {
-            if (!method.getName().equals("aM")) throw new AssertionError("Unexpected graph request");
+            if (!method.getName().equals(archived ? "aL" : "aM")) throw new AssertionError("Unexpected graph request");
             return metrics;
         });
         type("bgaq").getField("fixture").set(null, graph);
     }
 
-    private Class<?> type(String name) throws ClassNotFoundException { return host.loadClass(name); }
+    private Class<?> type(String name) throws ClassNotFoundException {
+        if (!archived) return host.loadClass(name);
+        // Extra fixture-only graph dependencies are deliberately absent from the adapter profile.
+        String extra = switch (name) {
+            case "bdyg" -> "bdvk";
+            case "bfon" -> "bfmb";
+            case "bdza" -> "bdwe";
+            case "bdyy" -> "bdwc";
+            case "bgaq" -> "bfye";
+            case "asto" -> "asqv";
+            case "aenh" -> "aelp";
+            case "avdm" -> "aulz";
+            case "bhrb" -> "bhpm";
+            case "axmc" -> "axjh";
+            case "cabb" -> "bzyx";
+            default -> null;
+        };
+        return extra != null ? host.loadClass(extra) : symbols.type(name);
+    }
 
     private static void require(boolean condition, String message) {
         if (!condition) throw new AssertionError(message);
@@ -91,14 +112,14 @@ public final class NativeResponseArt {
         alias.setAccessible(true);
         Constructor<SearchClient.Result> row = SearchClient.Result.class.getDeclaredConstructor(String.class, String.class,
                 String.class, double.class, double.class, double.class, PlaceAliasStore.Alias.class,
-                PlaceDetails.class, long.class);
+                PlaceDetails.class);
         row.setAccessible(true);
         PlaceDetails details = address.isEmpty() ? PlaceDetails.EMPTY
                 : new PlaceDetails("咖啡厅", "020-55550000", "周一至周日 09:00-17:45", 4.5, 37,
                         List.of("https://store.is.autonavi.com/fixture/detail.jpg",
                                 "https://aos-cdn-image.amap.com/fixture/other.jpg"));
         SearchClient.Result provider = row.newInstance("fixture-place", name, address, latitude, longitude,
-                Double.NaN, alias.newInstance(namespace, number), details, 0L);
+                Double.NaN, alias.newInstance(namespace, number), details);
         Object detail = projection.detailResponse(provider);
         Object request = type("cfts").getField("a").get(null);
         Object[] received = {null};
@@ -147,6 +168,8 @@ public final class NativeResponseArt {
         require(java.util.Objects.equals(phone, place.getMethod("bl").invoke(model)), "Phone display differs");
         require(java.util.Objects.equals(phone == null ? null : "02055550000", place.getMethod("bm").invoke(model)),
                 "Dial target differs");
+        if (archived) return new JSONObject().put("addressLinesMatch", true)
+                .put("categoryRatingAndCountMatch", true).put("phoneAndDialTargetMatch", true);
         verifyHeaderActions(model, phone == null ? null : "02055550000");
         verifyPhotos(model, details.photoUrls);
         verifyHours(model, !details.openingHours.isEmpty());
@@ -206,14 +229,16 @@ public final class NativeResponseArt {
         try {
             if (Looper.getMainLooper() == null) Looper.prepareMainLooper();
             ClassLoader host = new PathClassLoader(args[0] + ":" + args[1], NativeResponseArt.class.getClassLoader());
-            NativeResponseArt fixture = new NativeResponseArt(host);
+            HostSymbols symbols = args.length == 3 ? new HostSymbols(host,
+                    new JSONObject(java.nio.file.Files.readString(java.nio.file.Paths.get(args[2])))) : new HostSymbols(host);
+            NativeResponseArt fixture = new NativeResponseArt(host, symbols);
             JSONArray addressRows = new JSONArray().put(fixture.run("广州塔测试入口甲", "公开地址样例", -1))
                     .put(fixture.run("广州塔测试入口乙", "", -2));
-            NativeResponseArtHours.verify(host);
+            if (!fixture.archived) NativeResponseArtHours.verify(host);
             System.out.println(new JSONObject().put("cases", 2).put("nativeSuccessfulDecodes", fixture.timings)
                     .put("nativeCallbacks", 2).put("duplicateDeliveries", 0).put("backendLegsStarted", 0)
                     .put("twoTitlesAddressPointFullAliasAndLoadedFlagMatch", true).put("addressSection", addressRows)
-                    .put("weeklyAndOvernightHoursVerified", true));
+                    .put("weeklyAndOvernightHoursVerified", !fixture.archived));
         } catch (Throwable failure) {
             failure.printStackTrace();
             System.exit(1);

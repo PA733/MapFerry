@@ -1,6 +1,7 @@
 package cn.mapsbridge.hook;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
 import android.content.pm.PackageManager;
@@ -33,8 +34,9 @@ final class DeviceRegion {
         MAINLAND, OUTSIDE_OR_BOUNDARY, STALE, NO_FIX, INVALID_FIX, PERMISSION_DENIED,
         LOCATION_DISABLED, INACTIVE, UNAVAILABLE
     }
-    private Activity foreground;
-    private Monitor monitor;
+    // The network dispatcher can check a cached sample off the main looper.
+    private volatile Activity foreground;
+    private volatile Monitor monitor;
 
     void resume(Activity activity) {
         if (foreground == activity) return;
@@ -57,6 +59,14 @@ final class DeviceRegion {
     GateStatus gateStatus(Activity activity) {
         if (foreground != activity || monitor == null) return GateStatus.INACTIVE;
         return monitor.status(monitor.latest);
+    }
+
+    /** No positioning work is scheduled for a speculative request. */
+    Coordinates cachedMainlandCenter(Activity activity) {
+        Monitor current = monitor;
+        if (foreground != activity || current == null) return null;
+        Snapshot fix = current.latest;
+        return current.status(fix) == GateStatus.MAINLAND ? fix.center : null;
     }
 
     /** The confirmed WGS84 sample for this foreground search, or null to use Google. */
@@ -170,6 +180,9 @@ final class DeviceRegion {
             });
         }
 
+        // Runs with Maps' context and grant. The module deliberately has no location
+        // permission. accessFailure() checks the live host grant before each refresh.
+        @SuppressLint("MissingPermission")
         private void refresh() {
             if (closed) return;
             long nextCheckMs = RECHECK_MS;
@@ -230,8 +243,12 @@ final class DeviceRegion {
             if (requesting) worker.postDelayed(fixTimeout, FIX_TIMEOUT_MS);
         }
 
+        // Lint sees the module manifest here as well. Recheck Maps' grant even for
+        // the delayed GPS fallback and allow the framework to reject a revoked grant.
+        @SuppressLint("MissingPermission")
         private boolean registerActive(String provider) {
             try {
+                if (closed || accessFailure() != null) return false;
                 locations.requestLocationUpdates(provider, 1000L, 0f, active, worker.getLooper());
                 return true;
             } catch (RuntimeException unavailable) {

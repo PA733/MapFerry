@@ -186,6 +186,20 @@ def main():
         try:
             subprocess.run([*adb, "push", jar, target], check=True, stdout=subprocess.DEVNULL)
             shell("chmod", "444", target)
+            if args.navigation_reroute:
+                # Only the button's latency recorder is replaced, since its real
+                # implementation requires the foreground Maps telemetry graph.
+                stub = Path(work) / "beet.java"
+                stub.write_text("public final class beet { public void d(beey event) {} } class beey {}")
+                subprocess.run(["javac", "--release", "17", stub], check=True)
+                metrics = Path(work) / "metrics.jar"
+                subprocess.run([sdk / "build-tools" / offline.CONFIG["mapsBuildTools"] / "d8",
+                                "--min-api", offline.CONFIG["mapsMinSdk"], "--lib", platform, "--output", metrics,
+                                stub.with_suffix(".class")], check=True)
+                remote = directory + "/metrics.jar"
+                subprocess.run([*adb, "push", metrics, remote], check=True, stdout=subprocess.DEVNULL)
+                shell("chmod", "444", remote)
+                arguments.append(remote)
             if args.color_store:
                 verify_color_store(shell, target, directory)
                 return

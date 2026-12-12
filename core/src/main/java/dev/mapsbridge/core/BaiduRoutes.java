@@ -229,8 +229,7 @@ final class BaiduRoutes {
         if (detail != null && departure.isEmpty()) departure = text(detail.optJSONObject("start_info"), "start_name");
         if (detail != null && arrival.isEmpty()) arrival = text(detail.optJSONObject("end_info"), "end_name");
         int stops = RoutePlanner.optionalInteger(detail, "stop_num");
-        List<RoutePlan.Stop> intermediate = type == 3 && detail != null
-                ? intermediateStops(detail.optJSONArray("stop_info"), stops) : Collections.emptyList();
+        List<RoutePlan.Stop> intermediate = intermediateStops(detail == null ? null : detail.optJSONArray("stop_info"));
         return RoutePlanner.ride(instruction(row), RoutePlanner.polyline(row.getString("path")), line, departure, arrival,
                 RoutePlanner.optionalMeters(row, "distance"), RoutePlanner.optionalInteger(row, "duration"),
                 vehicleKind(type, RoutePlanner.optionalInteger(detail, "type")),
@@ -238,20 +237,21 @@ final class BaiduRoutes {
                 lineCity, text(detail, "line_id"), text(detail, "direct_text"));
     }
 
-    private static List<RoutePlan.Stop> intermediateStops(JSONArray rows, int stopCount) {
-        if (rows == null || rows.length() != stopCount - 1 || rows.length() > RoutePlan.MAX_VIA_STOPS) {
-            return Collections.emptyList();
-        }
+    private static List<RoutePlan.Stop> intermediateStops(JSONArray rows) {
+        if (rows == null || rows.length() > RoutePlan.MAX_VIA_STOPS) return Collections.emptyList();
         List<RoutePlan.Stop> result = new ArrayList<>(rows.length());
-        try {
-            for (int i = 0; i < rows.length(); i++) {
-                JSONObject row = rows.getJSONObject(i);
-                JSONObject location = row.getJSONObject("stop_location");
-                Coordinates point = Coordinates.gcj02(location.getDouble("lat"), location.getDouble("lng"));
-                result.add(new RoutePlan.Stop(text(row, "stop_name"), point));
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            JSONObject location = row == null ? null : row.optJSONObject("stop_location");
+            Coordinates point = null;
+            if (location != null) {
+                try {
+                    point = Coordinates.gcj02(location.getDouble("lat"), location.getDouble("lng"));
+                } catch (JSONException | IllegalArgumentException malformed) {
+                    // The ordered stop still identifies this gap even without a usable position.
+                }
             }
-        } catch (JSONException | IllegalArgumentException incomplete) {
-            return Collections.emptyList();
+            result.add(new RoutePlan.Stop(text(row, "stop_name"), point));
         }
         return result;
     }

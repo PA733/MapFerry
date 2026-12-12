@@ -66,8 +66,13 @@ public final class RouteRequestFixture {
             byte[] tab = message(1, message(1, integer(1, mode)));
             tabs.write(tab, 0, tab.length);
         }
-        byte[] selection = message(17, integer(1, 6), message(13, tabs.toByteArray(), integer(3, active)));
+        byte[] selection = message(17, integer(1, 6), integer(2, 3), message(13, tabs.toByteArray(), integer(3, active)));
         return requestWithOptions(purpose, origin, destination, selection, EMPTY);
+    }
+
+    private static boolean matchesPlacePrefetch(byte[] packet, Coordinates fix, Coordinates selected) {
+        NativeRouteRequest request = NativeRouteRequest.placePrefetch(packet);
+        return request != null && request.matchesPrefetch(fix, selected);
     }
 
     static byte[] samplePlacePrefetch() {
@@ -224,13 +229,13 @@ public final class RouteRequestFixture {
         Coordinates clicked = Coordinates.wgs84(39.907316, 116.391247);
         byte[] cached = samplePlacePrefetch();
         check(NativeRouteRequest.parse(cached) == null);
-        check(NativeRouteRequest.matchesPlacePrefetch(cached, start, clicked));
-        check(!NativeRouteRequest.matchesPlacePrefetch(cached, null, clicked));
-        check(!NativeRouteRequest.matchesPlacePrefetch(cached, Coordinates.wgs84(22.3193, 114.1694), clicked));
-        check(!NativeRouteRequest.matchesPlacePrefetch(cached, start, start));
-        check(!NativeRouteRequest.matchesPlacePrefetch(request(3, 3, TIANANMEN, myLocation, EMPTY, EMPTY), start, clicked));
-        check(!NativeRouteRequest.matchesPlacePrefetch(request(2, 3, myLocation, TIANANMEN, EMPTY, EMPTY), start, clicked));
-        check(!NativeRouteRequest.matchesPlacePrefetch(request(3, 3, myLocation, TIANANMEN,
+        check(matchesPlacePrefetch(cached, start, clicked));
+        check(!matchesPlacePrefetch(cached, null, clicked));
+        check(!matchesPlacePrefetch(cached, Coordinates.wgs84(22.3193, 114.1694), clicked));
+        check(!matchesPlacePrefetch(cached, start, start));
+        check(!matchesPlacePrefetch(request(3, 3, TIANANMEN, myLocation, EMPTY, EMPTY), start, clicked));
+        check(!matchesPlacePrefetch(request(2, 3, myLocation, TIANANMEN, EMPTY, EMPTY), start, clicked));
+        check(!matchesPlacePrefetch(request(3, 3, myLocation, TIANANMEN,
                 message(23, integer(3, 12345)), EMPTY), start, clicked));
         System.out.println("OK route-request");
     }
