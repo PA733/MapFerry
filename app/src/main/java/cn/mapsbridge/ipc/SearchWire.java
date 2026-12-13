@@ -169,11 +169,11 @@ final class SearchWire {
         if (data.isEmpty()) return null;
         String name = data.getString(PROVIDER);
         String id = data.getString(ID);
-        if ((!Provider.AMAP.name().equals(name) && !Provider.BAIDU.name().equals(name))
-                || id == null || id.trim().isEmpty()) {
+        Provider provider = Provider.onlineNamed(name);
+        if (provider == null || id == null || id.trim().isEmpty()) {
             throw new IllegalArgumentException("Invalid place alias reply");
         }
-        return new PlaceAliasStore.PlaceRef(Provider.valueOf(name), id,
+        return new PlaceAliasStore.PlaceRef(provider, id,
                 completeDisplayName(data.getString(ALIAS_DISPLAY_NAME)));
     }
 

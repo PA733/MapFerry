@@ -12,6 +12,7 @@ public final class SearchClient {
     }
 
     public static final class Result {
+        public final dev.mapsbridge.core.PlaceDetails details = dev.mapsbridge.core.PlaceDetails.EMPTY;
         public final String name, id = "fixture", address = "";
         public final double latitude = 23.106, longitude = 113.325;
         public final PlaceAliasStore.Alias alias;

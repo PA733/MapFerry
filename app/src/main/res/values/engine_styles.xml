@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="EngineTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#10685C</item>
+        <item name="android:colorControlActivated">#10685C</item>
+        <item name="android:textColorPrimary">#152D2D</item>
+        <item name="android:textColorSecondary">#4E6767</item>
+        <item name="android:textColorLink">#10685C</item>
+        <item name="android:windowBackground">#F1F5F4</item>
+    </style>
+    <style name="EngineCard">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:layout_marginTop">16dp</item>
+        <item name="android:background">@drawable/engine_card</item>
+        <item name="android:paddingStart">18dp</item>
+        <item name="android:paddingEnd">18dp</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingBottom">16dp</item>
+    </style>
+    <style name="SectionHeading">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:textColor">#152D2D</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="EngineSwitch" parent="android:style/Widget.Material.CompoundButton.Switch">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:saveEnabled">false</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textColor">#193633</item>
+        <item name="android:switchPadding">12dp</item>
+    </style>
+    <style name="EngineChoice" parent="android:style/Widget.Material.Button.Borderless">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:gravity">center_vertical|start</item>
+        <item name="android:textColor">#10685C</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:padding">0dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:drawableEnd">@drawable/choose_engine</item>
+        <item name="android:drawablePadding">8dp</item>
+        <item name="android:minHeight">48dp</item>
+    </style>
+    <style name="EngineHelp">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">#526765</item>
+        <item name="android:lineSpacingExtra">3dp</item>
+        <item name="android:paddingBottom">4dp</item>
+    </style>
+    <style name="EngineDivider">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">1dp</item>
+        <item name="android:layout_marginTop">12dp</item>
+        <item name="android:layout_marginBottom">8dp</item>
+        <item name="android:background">#E0E8E6</item>
+    </style>
+</resources>

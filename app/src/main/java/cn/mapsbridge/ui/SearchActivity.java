@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.method.LinkMovementMethod;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.WindowInsets;
@@ -32,19 +33,22 @@ import android.widget.Toast;
 
 import cn.mapsbridge.R;
 import cn.mapsbridge.ipc.SourceAccess;
+import cn.mapsbridge.ui.SearchSettings.Engine;
 import dev.mapsbridge.core.Place;
 import dev.mapsbridge.core.PlaceSearch;
 import dev.mapsbridge.core.Provider;
 import dev.mapsbridge.core.SearchException;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class SearchActivity extends Activity {
-    private static final Provider[] SOURCES = {Provider.SAMPLE, Provider.AMAP, Provider.BAIDU};
+    private static final Provider[] SOURCES = {Provider.SAMPLE, Provider.AMAP, Provider.BAIDU, Provider.OSM};
 
     private Spinner source;
     private EditText city;
@@ -53,6 +57,7 @@ public final class SearchActivity extends Activity {
     private EditText signingKey;
     private TextView status;
     private Button submit;
+    private Switch providerSearch;
     private Switch preferNearby;
     private Switch providerSuggestions;
     private Switch providerBasemap;
@@ -96,6 +101,7 @@ public final class SearchActivity extends Activity {
         signingKey = findViewById(R.id.search_signing_key);
         status = findViewById(R.id.search_status);
         submit = findViewById(R.id.submit_search);
+        providerSearch = findViewById(R.id.provider_search);
         preferNearby = findViewById(R.id.prefer_nearby);
         providerSuggestions = findViewById(R.id.provider_suggestions);
         providerBasemap = findViewById(R.id.provider_basemap);
@@ -113,8 +119,8 @@ public final class SearchActivity extends Activity {
         }
         session.screen = this;
 
-        String[] labels = {getString(R.string.search_sample), getString(R.string.search_amap),
-                getString(R.string.search_baidu)};
+        String[] labels = new String[SOURCES.length];
+        for (int i = 0; i < SOURCES.length; i++) labels[i] = providerName(SOURCES[i]);
         ArrayAdapter<String> choices = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_item, labels);
         choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -122,7 +128,7 @@ public final class SearchActivity extends Activity {
         if (saved != null) {
             source.setSelection(saved.getInt("source"));
         } else if (session.defaultProvider != null) {
-            source.setSelection(java.util.Arrays.asList(SOURCES).indexOf(session.defaultProvider));
+            source.setSelection(Arrays.asList(SOURCES).indexOf(session.defaultProvider));
         }
         city.setText(saved == null ? "" : saved.getString("city"));
         keyword.setText(saved == null ? getString(R.string.search_default_query) : saved.getString("query"));
@@ -139,6 +145,10 @@ public final class SearchActivity extends Activity {
 
             @Override public void onNothingSelected(AdapterView<?> parent) { }
         });
+        findViewById(R.id.default_source_summary).setOnClickListener(v -> editProfile());
+        findViewById(R.id.route_source).setOnClickListener(v -> pick(Engine.ROUTES));
+        findViewById(R.id.map_source).setOnClickListener(v -> pick(Engine.BASEMAP));
+        ((TextView) findViewById(R.id.osm_links)).setMovementMethod(LinkMovementMethod.getInstance());
         submit.setOnClickListener(v -> search());
         findViewById(R.id.save_source).setOnClickListener(v -> saveSource());
         findViewById(R.id.change_credentials).setOnClickListener(v -> {
@@ -151,9 +161,10 @@ public final class SearchActivity extends Activity {
             if (session.busy || session.profile == null) return;
             new AlertDialog.Builder(this)
                     .setTitle(getString(R.string.search_forget_title, providerName(session.provider)))
+                    .setMessage(session.provider == Provider.OSM ? R.string.osm_forget_help : R.string.search_forget_help)
                     .setPositiveButton(R.string.search_forget_confirm,
                             (dialog, which) -> session.updateProfile(SettingsAction.FORGET, null))
-                    .setNegativeButton(android.R.string.cancel, null).show();
+                    .setNegativeButton(R.string.cancel_choice, null).show();
         });
         keyword.setOnEditorActionListener((v, action, event) -> {
             if (action != EditorInfo.IME_ACTION_SEARCH) return false;
@@ -169,24 +180,123 @@ public final class SearchActivity extends Activity {
         showPreferences();
     }
 
-    private void showPreferences() {
-        showPreference(preferNearby, SearchSettings.Preference.NEARBY);
-        showPreference(providerSuggestions, SearchSettings.Preference.SUGGESTIONS);
-        showPreference(providerBasemap, SearchSettings.Preference.BASEMAP);
-        showPreference(providerRoutes, SearchSettings.Preference.ROUTES);
-        showPreference(drivingNavigation, SearchSettings.Preference.NAVIGATION);
-        showPreference(walkingNavigation, SearchSettings.Preference.WALKING_NAVIGATION);
-        showPreference(transitNavigation, SearchSettings.Preference.TRANSIT_NAVIGATION);
+    private void editProfile() {
+        if (session.busy) return;
+        ScrollView page = findViewById(R.id.search_page);
+        page.scrollTo(0, findViewById(R.id.profile_card).getTop());
+        source.performClick();
     }
 
-    private void showPreference(Switch toggle, SearchSettings.Preference preference) {
+    private String followLabel(SearchSettings.Engines engines) {
+        return engines.search() == null ? getString(R.string.follow_search)
+                : getString(R.string.follow_search_current, providerName(engines.search()));
+    }
+
+    private void pick(Engine engine) {
+        if (session.savingEngine || session.busy) return;
+        SearchSettings.Engines engines = session.settings.engines();
+        String[] labels = new String[SOURCES.length];
+        labels[0] = followLabel(engines);
+        for (int i = 1; i < SOURCES.length; i++) {
+            Provider p = SOURCES[i];
+            labels[i] = p.needsKey() && !engines.saved(p)
+                    ? getString(R.string.engine_setup, providerName(p)) : providerName(p);
+        }
+        int current = engines.follows(engine) ? 0 : Arrays.asList(SOURCES).indexOf(engines.selected(engine));
+        new AlertDialog.Builder(this)
+                .setTitle(engine == Engine.ROUTES ? R.string.route_source_title : R.string.map_source_title)
+                .setSingleChoiceItems(labels, current, (dialog, which) -> {
+                    dialog.dismiss();
+                    if (which == current) return;
+                    Provider selected = which == 0 ? null : SOURCES[which];
+                    if (selected != null && selected.needsKey() && !engines.saved(selected)) {
+                        setupEngine(engine, selected);
+                    } else {
+                        session.select(engine, selected, null);
+                    }
+                })
+                .setNegativeButton(R.string.cancel_choice, null).show();
+    }
+
+    private void setupEngine(Engine engine, Provider selected) {
+        View fields = getLayoutInflater().inflate(R.layout.engine_keys, null);
+        int inset = Math.round(getResources().getDisplayMetrics().density * 24);
+        fields.setPadding(inset, 0, inset, 0);
+        showKeys(fields, selected, true);
+        EditText api = fields.findViewById(R.id.search_key);
+        EditText signing = fields.findViewById(R.id.search_signing_key);
+        String name = providerName(selected);
+        String role = getString(engine == Engine.ROUTES ? R.string.provider_routes : R.string.provider_basemap);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.engine_key_title, role, name))
+                .setMessage(getString(R.string.engine_key_role, name, role))
+                .setView(fields)
+                .setPositiveButton(R.string.search_save_source, null)
+                .setNegativeButton(R.string.cancel_choice, null).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (missing(api, R.string.search_missing_key)) return;
+            String sk = selected == Provider.BAIDU ? signing.getText().toString().trim() : "";
+            session.select(engine, selected, new SearchSettings.Profile("", api.getText().toString().trim(), sk));
+            dialog.dismiss();
+        });
+    }
+
+    private static void showKeys(View fields, Provider selected, boolean show) {
+        int signing = selected == Provider.BAIDU && show ? View.VISIBLE : View.GONE;
+        fields.findViewById(R.id.signing_key_label).setVisibility(signing);
+        fields.findViewById(R.id.search_signing_key).setVisibility(signing);
+        TextView label = fields.findViewById(R.id.key_label);
+        label.setText(selected == Provider.BAIDU ? R.string.search_baidu_key : R.string.search_amap_key);
+        label.setVisibility(show ? View.VISIBLE : View.GONE);
+        fields.findViewById(R.id.search_key).setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
+    private void showChoice(int view, Engine engine, SearchSettings.Engines engines) {
+        Button choice = findViewById(view);
+        Provider selected = engines.selected(engine);
+        choice.setText(engines.follows(engine) ? followLabel(engines)
+                : selected == null ? getString(R.string.engine_unavailable) : providerName(selected));
+        choice.setContentDescription(getString(R.string.engine_choice_description,
+                getString(engine == Engine.ROUTES ? R.string.route_source_title : R.string.map_source_title), choice.getText()));
+        choice.setEnabled(!session.savingEngine && session.savingPreference == null);
+    }
+
+    private void showPreferences() {
+        SearchSettings.Engines engines = session.settings.engines();
+        Provider routes = engines.selected(Engine.ROUTES), map = engines.selected(Engine.BASEMAP);
+        showChoice(R.id.route_source, Engine.ROUTES, engines);
+        showChoice(R.id.map_source, Engine.BASEMAP, engines);
+        showPreference(providerSearch, SearchSettings.Preference.SEARCH, engines, engines.search() != null);
+        findViewById(R.id.search_options).setVisibility(providerSearch.isChecked() ? View.VISIBLE : View.GONE);
+        showPreference(preferNearby, SearchSettings.Preference.NEARBY, engines, providerSearch.isChecked());
+        showPreference(providerSuggestions, SearchSettings.Preference.SUGGESTIONS, engines, providerSearch.isChecked());
+        showPreference(providerBasemap, SearchSettings.Preference.BASEMAP, engines, map != null);
+        showPreference(providerRoutes, SearchSettings.Preference.ROUTES, engines, routes != null);
+        boolean guide = routes != null && routes.supportsNavigation() && providerRoutes.isChecked();
+        findViewById(R.id.navigation_options).setVisibility(guide ? View.VISIBLE : View.GONE);
+        findViewById(R.id.driving_hint).setVisibility(routes == Provider.BAIDU ? View.VISIBLE : View.GONE);
+        showPreference(drivingNavigation, SearchSettings.Preference.NAVIGATION, engines, guide);
+        showPreference(walkingNavigation, SearchSettings.Preference.WALKING_NAVIGATION, engines, guide);
+        showPreference(transitNavigation, SearchSettings.Preference.TRANSIT_NAVIGATION, engines, guide);
+        ((TextView) findViewById(R.id.routes_hint)).setText(routes == Provider.OSM
+                ? R.string.osm_routes_help : routes == null ? R.string.engine_no_selection : R.string.provider_routes_help);
+        ((TextView) findViewById(R.id.basemap_hint)).setText(map == Provider.OSM
+                ? R.string.osm_map_help : map == null ? R.string.engine_no_selection : R.string.provider_basemap_help);
+
+        List<String> credits = new ArrayList<>();
+        if (engines.search() == Provider.OSM || session.provider == Provider.OSM) credits.add(getString(R.string.osm_search_service));
+        if (routes == Provider.OSM) credits.add(getString(R.string.osm_route_service));
+        if (map == Provider.OSM) credits.add(getString(R.string.osm_map_service));
+        findViewById(R.id.osm_credit).setVisibility(credits.isEmpty() ? View.GONE : View.VISIBLE);
+        ((TextView) findViewById(R.id.osm_services)).setText(String.join("\n", credits));
+    }
+
+    private void showPreference(Switch toggle, SearchSettings.Preference preference,
+                                SearchSettings.Engines engines, boolean available) {
         toggle.setOnCheckedChangeListener(null);
         toggle.setChecked(session.savingPreference == preference
-                ? session.requestedValue : session.settings.isEnabled(preference));
-        boolean available = preference == SearchSettings.Preference.BASEMAP
-                ? session.defaultProvider != null || toggle.isChecked()
-                : preference.mode == null || providerRoutes.isChecked() && session.defaultProvider != null;
-        toggle.setEnabled(available && session.savingPreference == null);
+                ? session.requestedValue : engines.enabled(preference));
+        toggle.setEnabled((available || toggle.isChecked()) && session.savingPreference == null && !session.savingEngine);
         toggle.setOnCheckedChangeListener((button, enabled) -> session.savePreference(preference, enabled));
     }
 
@@ -205,6 +315,7 @@ public final class SearchActivity extends Activity {
                 session.updateProfile(SettingsAction.LOAD, null);
             } else {
                 session.restoredCity = null;
+                showPreferences();
             }
         }
         render();
@@ -217,7 +328,12 @@ public final class SearchActivity extends Activity {
     }
 
     private String providerName(Provider provider) {
-        return getString(provider == Provider.BAIDU ? R.string.search_baidu : R.string.search_amap);
+        return getString(switch (provider) {
+            case AMAP -> R.string.search_amap;
+            case BAIDU -> R.string.search_baidu;
+            case OSM -> R.string.search_osm;
+            case SAMPLE -> R.string.search_sample;
+        });
     }
 
     private void showStoredProfile() {
@@ -240,21 +356,17 @@ public final class SearchActivity extends Activity {
         Provider selected = session.provider;
         boolean live = selected != Provider.SAMPLE;
         boolean saved = session.profile != null;
-        boolean showKeys = !saved || session.editingKeys;
+        boolean showKeys = selected.needsKey() && (!saved || session.editingKeys);
         TextView summary = findViewById(R.id.default_source_summary);
         summary.setText(session.defaultProvider == null ? getString(R.string.search_setup_needed)
                 : getString(R.string.search_default_summary, providerName(session.defaultProvider)));
+        summary.setEnabled(!session.busy);
+        findViewById(R.id.osm_hint).setVisibility(selected == Provider.OSM ? View.VISIBLE : View.GONE);
         findViewById(R.id.live_fields).setVisibility(live ? View.VISIBLE : View.GONE);
         findViewById(R.id.sample_hint).setVisibility(live ? View.GONE : View.VISIBLE);
-        int signingVisibility = selected == Provider.BAIDU && showKeys ? View.VISIBLE : View.GONE;
-        findViewById(R.id.signing_key_label).setVisibility(signingVisibility);
-        signingKey.setVisibility(signingVisibility);
-        ((TextView) findViewById(R.id.key_label)).setText(selected == Provider.BAIDU
-                ? R.string.search_baidu_key : R.string.search_amap_key);
-        findViewById(R.id.key_label).setVisibility(showKeys ? View.VISIBLE : View.GONE);
-        key.setVisibility(showKeys ? View.VISIBLE : View.GONE);
+        showKeys(findViewById(R.id.live_fields), selected, showKeys);
         Button replace = findViewById(R.id.change_credentials);
-        replace.setVisibility(saved ? View.VISIBLE : View.GONE);
+        replace.setVisibility(saved && selected.needsKey() ? View.VISIBLE : View.GONE);
         replace.setEnabled(!session.busy);
         replace.setText(session.editingKeys ? R.string.search_use_saved_key : R.string.search_change_key);
         Button forget = findViewById(R.id.forget_source);
@@ -269,6 +381,7 @@ public final class SearchActivity extends Activity {
             return new SearchSettings.Profile(getString(R.string.search_sample_city), "", "");
         }
         String targetCity = city.getText().toString().trim();
+        if (session.provider == Provider.OSM) return new SearchSettings.Profile(targetCity, "", "");
         if (session.profile != null && !session.editingKeys) {
             return new SearchSettings.Profile(targetCity, session.profile.key, session.profile.signingKey);
         }
@@ -388,6 +501,7 @@ public final class SearchActivity extends Activity {
         boolean busy;
         SearchSettings.Preference savingPreference;
         boolean requestedValue;
+        boolean savingEngine;
 
         SearchSession(Application app) {
             this.app = app;
@@ -395,19 +509,48 @@ public final class SearchActivity extends Activity {
             defaultProvider = settings.defaultProvider();
         }
 
+        void select(Engine engine, Provider selected, SearchSettings.Profile firstSetup) {
+            savingEngine = true;
+            writePreference(() -> {
+                if (firstSetup == null) {
+                    settings.select(engine, selected);
+                    return;
+                }
+                settings.save(selected, firstSetup, engine);
+                main.post(() -> {
+                    // A profile can also be visible in the independent test form.
+                    if (provider != selected) return;
+                    profile = firstSetup;
+                    editingKeys = false;
+                    if (screen != null) {
+                        screen.clearKeyFields();
+                        screen.render();
+                    }
+                });
+            });
+        }
+
         void savePreference(SearchSettings.Preference preference, boolean enabled) {
             savingPreference = preference;
             requestedValue = enabled;
+            writePreference(() -> settings.setEnabled(preference, enabled));
+        }
+
+        private interface PreferenceChange { void apply() throws IOException; }
+
+        private void writePreference(PreferenceChange change) {
             screen.showPreferences();
             preferenceWrites.execute(() -> {
                 try {
-                    settings.setEnabled(preference, enabled);
-                    SourceAccess.notifyChanged(app);
+                    SearchSettings.Engines before = settings.engines();
+                    change.apply();
+                    SourceAccess.notifyChanged(app, before);
                 } catch (IOException failed) {
                     main.post(() -> Toast.makeText(app, R.string.search_store_error, Toast.LENGTH_LONG).show());
                 }
                 main.post(() -> {
                     savingPreference = null;
+                    savingEngine = false;
                     if (screen != null) screen.showPreferences();
                 });
             });
@@ -417,14 +560,15 @@ public final class SearchActivity extends Activity {
             Provider selected = provider;
             busy = true;
             screen.render();
-            worker.execute(() -> {
+            preferenceWrites.execute(() -> {
                 try {
+                    SearchSettings.Engines before = settings.engines();
                     if (action == SettingsAction.SAVE) {
-                        settings.save(selected, next.city, next.key, next.signingKey);
+                        settings.save(selected, next, null);
                         SourceAccess.grantToMaps(app);
                     }
                     if (action == SettingsAction.FORGET) settings.forget(selected);
-                    if (action != SettingsAction.LOAD) SourceAccess.notifyChanged(app);
+                    if (action != SettingsAction.LOAD) SourceAccess.notifyChanged(app, before);
                     SearchSettings.Profile stored = settings.load(selected);
                     Provider active = settings.defaultProvider();
                     main.post(() -> {

@@ -68,27 +68,27 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private HostHooks suggestionHooks, routeHooks;
     private NativeRouteTransport routes;
     private NativeBasemap basemap;
+    private boolean creditedOsmMap;
     private BasemapTrip dashboard;
     private WeakReference<Activity> modeOwner = new WeakReference<>(null);
     private Runnable checkMapMode;
     private volatile boolean routeAccess;
+    private Provider routeSource;
     private volatile Set<RoutePlan.Mode> navigationAccess = Collections.emptySet();
     private Set<RoutePlan.Mode> requestedNavigation = Collections.emptySet();
     private volatile boolean suggestEnabled;
+    private volatile boolean searchEnabled;
     private int preferenceGeneration;
     private final ExecutorService preferences = Executors.newSingleThreadExecutor();
     private final ContentObserver preferenceObserver = new ContentObserver(main) {
         @Override public void onChange(boolean selfChange) {
-            ++preferenceGeneration;
             observeTrip(resumedActivity);
-            // Android can deliver a background observer notification several seconds
-            // after resume already applied the new source. The service invalidates
-            // requests synchronously at write time. Only cancel the foreground
-            // renderer if the subsequent read actually changes its selection.
-            if (resumedActivity == null && basemap != null) basemap.suspend();
-            disableRoutes();
             if (resumedActivity != null) refreshPreferences(resumedActivity);
-            else disableSuggestions();
+            else {
+                if (basemap != null) basemap.suspend();
+                disableSuggestions();
+                if (observedContext != null) readPreferences(observedContext, ++preferenceGeneration, false);
+            }
         }
     };
     private Context observedContext;
@@ -190,16 +190,19 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
                 // Every adapter requires the reviewed code APK, including the search transport.
                 verifiedReferenceApk = reference;
                 referencePending = verifiedReferenceApk;
-                if (reference && Build.VERSION.SDK_INT >= 29) prepareBasemap(host);
+                if (reference && Build.VERSION.SDK_INT >= 29) prepareBasemap(host, GeoXpTiles.Revision.MAPS_26_49);
                 // Warm permissions before the first deep link. No route methods are
                 // resolved or intercepted on an installation with planning disabled.
-                if (verifiedReferenceApk) readRoutePreference(host, preferenceGeneration);
+                if (verifiedReferenceApk) readPreferences(host, preferenceGeneration, true);
                 return;
             }
             String modulePath = getModuleApplicationInfo().sourceDir;
             JSONObject installed = code == ARCHIVE_VERSION_CODE ? archive
                     : HostDiscovery.fastVerified(host.getApplicationInfo(), code, modulePath);
             if (installed != null) {
+                if (code == ARCHIVE_VERSION_CODE && Build.VERSION.SDK_INT >= 29) {
+                    prepareBasemap(host, GeoXpTiles.Revision.MAPS_26_48);
+                }
                 if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "maps-installed-profile-ready");
                 verifiedProfile.set(installed);
                 return;
@@ -231,11 +234,11 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
         }
     }
 
-    private void prepareBasemap(Context app) {
+    private void prepareBasemap(Context app, GeoXpTiles.Revision revision) {
         try {
             // GeoXP initializes its sole factory before the first Activity is resumed.
             if (!SourceAccess.hasBasemapService(app)) return;
-            basemap = new NativeBasemap(this, app, () -> {
+            basemap = new NativeBasemap(this, app, revision, () -> {
                 Activity owner = resumedActivity;
                 return owner != null && pins != null && pins.usesRoadCoordinates(owner);
             }, owner -> {
@@ -245,17 +248,25 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
                 // The guider may publish its first progress model after the camera
                 // has already submitted its initial tiles.
                 main.postDelayed(this::checkGuidanceMap, 300);
-            });
+            }, () -> main.post(this::showMapCredit));
             basemap.install();
+            if (!verifiedReferenceApk) return;
             dashboard = new BasemapTrip(new HostSymbols(app.getClassLoader()), () -> main.post(() -> {
                 Activity activity = resumedActivity;
                 if (activity != null && !activity.isDestroyed() && !activity.isFinishing()) {
-                    readRoutePreference(app, preferenceGeneration);
+                    readPreferences(app, preferenceGeneration, true);
                 }
             }));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             Log.w(TAG, "Road map integration unavailable");
         }
+    }
+
+    // The Paint copyright field is not visible on every Maps surface. Show the
+    // attribution on first delivery without intercepting any drawing or UI method.
+    private void showMapCredit() {
+        if (creditedOsmMap || resumedActivity == null || basemap == null || !basemap.enabled()) return;
+        creditedOsmMap = OsmCredit.show(resumedActivity);
     }
 
     private void observeTrip(Activity owner) {
@@ -387,6 +398,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
 
     private void disableRoutes() {
         routeAccess = false;
+        routeSource = null;
         navigationAccess = Collections.emptySet();
         if (detailTransport != null) detailTransport.onArrival(null);
         if (routes != null) routes.clear();
@@ -395,22 +407,34 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
         routeHooks = null;
     }
 
-    private void readRoutePreference(Context context, int generation) {
+    private void readPreferences(Context context, int generation, boolean foregroundOrStartup) {
         preferences.execute(() -> {
-            Provider source = basemap == null ? null : SourceAccess.basemapSource(context);
-            boolean allowed = SourceAccess.routesEnabled(context);
-            Set<RoutePlan.Mode> navigation = allowed ? SourceAccess.navigationModes(context) : Collections.emptySet();
+            SourceAccess.Selection selection = SourceAccess.selection(context);
+            Provider provider = verifiedReferenceApk ? selection.routes() : null;
+            Set<RoutePlan.Mode> navigation = provider == null ? Collections.emptySet() : selection.navigation();
             main.post(() -> {
                 if (preferenceGeneration != generation) return;
-                if (basemap != null) {
+                if (foregroundOrStartup && basemap != null) {
                     observeTrip(resumedActivity);
-                    basemap.configure(source, resumedActivity, dashboard, navigation);
+                    basemap.configure(selection.map(), resumedActivity, dashboard, navigation);
                     if (dashboard != null && pins != null && resumedActivity != null && basemap.enabled()) {
                         dashboard.showRaster(resumedActivity, pins);
                     }
                 }
-                if (!allowed || !requestedNavigation.equals(navigation)) disableRoutes();
-                if (allowed && routes == null) installRoutes(context, navigation);
+                // Unrelated map or place updates must not retire an active trip's
+                // transport, issued IDs or reroute ownership.
+                if (provider != routeSource || !requestedNavigation.equals(navigation)) disableRoutes();
+                if (!foregroundOrStartup) return;
+                if (provider != null && routes == null) {
+                    installRoutes(context, navigation);
+                    if (routes != null) routeSource = provider;
+                }
+                if (foreground == null || execution == null) return;
+                searchEnabled = selection.search();
+                boolean allowed = selection.suggestions();
+                if (!allowed) disableSuggestions();
+                else if (suggestions == null) installSuggestions(foreground);
+                suggestEnabled = allowed && suggestions != null;
             });
         });
     }
@@ -485,21 +509,9 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     }
 
     private void refreshPreferences(Activity activity) {
-        int current = ++preferenceGeneration;
-        Context context = activity.getApplicationContext();
-        if (verifiedReferenceApk) readRoutePreference(context, current);
-        if (execution == null) return;
         suggestEnabled = false;
         if (suggestions != null) suggestions.clear();
-        preferences.execute(() -> {
-            boolean allowed = SourceAccess.suggestionsEnabled(context);
-            main.post(() -> {
-                if (current != preferenceGeneration || foreground != activity) return;
-                if (!allowed) disableSuggestions();
-                else if (suggestions == null) installSuggestions(activity);
-                suggestEnabled = allowed && suggestions != null;
-            });
-        });
+        readPreferences(activity.getApplicationContext(), ++preferenceGeneration, true);
     }
 
     private void installSuggestions(Activity activity) {
@@ -574,7 +586,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     }
 
     @Override public boolean start(Activity owner, String query, long fixDeadline, NativeQueryExecution.Completion completion) {
-        if (owner == null || foreground != owner || Looper.myLooper() != Looper.getMainLooper()) return false;
+        if (!searchEnabled || owner == null || foreground != owner || Looper.myLooper() != Looper.getMainLooper()) return false;
         DeviceRegion.GateStatus state = region.gateStatus(owner);
         if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "Location gate: " + state);
         if (!mayReceiveFix(state)) return false;

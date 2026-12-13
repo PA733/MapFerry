@@ -18,6 +18,8 @@ public final class PlaceSearchTest {
         CoordinatesTest.main(args);
         MainlandRegionTest.main(args);
         RoadTileTest.run();
+        OsmServicesTest.run();
+        OsmTileTest.run();
         checkProvider(Provider.AMAP, "amap-search", "restapi.amap.com", "/v5/place/text");
         checkProvider(Provider.BAIDU, "baidu-search", "api.map.baidu.com", "/place/v3/region");
         checkBaiduSigning();

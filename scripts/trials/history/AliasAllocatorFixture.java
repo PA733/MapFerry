@@ -6,6 +6,8 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
 import android.os.Bundle;
 import dev.mapsbridge.core.Provider;
+import dev.mapsbridge.core.Coordinates;
+import dev.mapsbridge.core.Place;
 
 import java.io.File;
 
@@ -93,6 +95,19 @@ final class AliasAllocatorFixture {
     }
 
     static void write(File dir) {
+        try (PlaceAliasStore store = new PlaceAliasStore(new File(dir, "osm.db"))) {
+            SuggestionTickets tickets = new SuggestionTickets();
+            Place tower = Place.osm("W10", "广州塔", "阅江西路", Coordinates.wgs84(23.1090145, 113.3191477), "塔");
+            Place station = Place.osm("N10", "广州塔", "艺苑路", Coordinates.wgs84(23.1090407, 113.3180431), "车站");
+            var chosen = tickets.issue(store, Provider.OSM, tower.id, tower.name, 1, tower);
+            var ignored = tickets.issue(store, Provider.OSM, station.id, station.name, 1, station);
+            require(store.resolve(chosen.high, chosen.low) == null && store.resolve(ignored.high, ignored.low) == null,
+                    "stored unselected OSM candidates");
+            require(tickets.select(store, chosen, Provider.OSM, 1).poiId.equals("W10"), "OSM selection missing");
+            require(store.existing(Provider.OSM, station.id) == null, "other suggestion committed");
+            var formal = tickets.searchResult(store, Provider.OSM, station.id, station.name, 1, station);
+            require(chosen.low != formal.low && ignored.low == formal.low, "typed OSM identities conflated");
+        }
         suggestions(dir);
         File edge = new File(dir, "allocator-edges.db");
         try (PlaceAliasStore store = new PlaceAliasStore(edge); SQLiteDatabase db = open(edge)) {
@@ -149,6 +164,18 @@ final class AliasAllocatorFixture {
     }
 
     static void read(File dir) {
+        try (PlaceAliasStore store = new PlaceAliasStore(new File(dir, "osm.db"))) {
+            var way = store.existing(Provider.OSM, "W10");
+            var node = store.existing(Provider.OSM, "N10");
+            var tower = store.osmCard(way, "W10");
+            var station = store.osmCard(node, "N10");
+            require(tower.name.equals("广州塔") && tower.address.equals("阅江西路") && tower.details.category.equals("塔"),
+                    "OSM selection did not survive restart");
+            require(station.details.category.equals("车站") && station.coordinates.crs == Coordinates.Crs.WGS84
+                    && Math.abs(station.coordinates.longitude - 113.3180431) < 1e-8, "wrong OSM position");
+            require(store.osmCard(way, "N10") == null && store.osmCard(
+                    new PlaceAliasStore.Alias(way.high ^ 1, way.low), "W10") == null, "accepted mismatched OSM key");
+        }
         try (PlaceAliasStore store = new PlaceAliasStore(new File(dir, "reservations.db"))) {
             var a = store.existing(Provider.AMAP, "one");
             var b = store.existing(Provider.BAIDU, "one");

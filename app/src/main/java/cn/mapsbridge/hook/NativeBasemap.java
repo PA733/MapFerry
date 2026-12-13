@@ -11,12 +11,14 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
+import cn.mapsbridge.ipc.SourceAccess;
 import cn.mapsbridge.ipc.TileClient;
+import dev.mapsbridge.core.OsmVectorTile;
 import dev.mapsbridge.core.Provider;
 import dev.mapsbridge.core.RoutePlan;
 import io.github.libxposed.api.XposedModule;
 
-/** Intercept GeoXP's Paint dispatch, before bklf starts the actual RPC. */
+/** Intercept GeoXP's Paint dispatch, before the host starts the actual RPC. */
 final class NativeBasemap {
     private static final String TAG = "MapsBridgeTile";
     private final class Source {
@@ -24,6 +26,7 @@ final class NativeBasemap {
         final RoutePlan.Mode navigation;
         final PaintQueue queue;
         private long nextCheck;
+        private boolean credited;
 
         Source(Provider provider, RoutePlan.Mode navigation) {
             this.provider = provider;
@@ -37,7 +40,7 @@ final class NativeBasemap {
                     checkGuidance.run();
                 }
                 client.load(provider, tile, navigation, done);
-            });
+            }, provider == Provider.OSM);
         }
     }
 
@@ -46,6 +49,7 @@ final class NativeBasemap {
     private final BooleanSupplier roadVisible;
     private final Consumer<Activity> rememberMapType;
     private final Runnable checkGuidance;
+    private final Runnable showCredit;
     private final Handler tiles;
     private final TileClient client;
     private HostHooks hooks;
@@ -53,16 +57,18 @@ final class NativeBasemap {
     private volatile Source active;
     private volatile boolean preparing = true;
     private volatile Boolean road;
-    private Provider selected;
+    private volatile Provider selected;
     private boolean redraw;
 
-    NativeBasemap(XposedModule module, Context app, BooleanSupplier roadVisible,
-                  Consumer<Activity> rememberMapType, Runnable checkGuidance) throws ReflectiveOperationException {
+    NativeBasemap(XposedModule module, Context app, GeoXpTiles.Revision revision, BooleanSupplier roadVisible,
+                  Consumer<Activity> rememberMapType, Runnable checkGuidance, Runnable showCredit)
+            throws ReflectiveOperationException {
         this.module = module;
         this.roadVisible = roadVisible;
         this.rememberMapType = rememberMapType;
         this.checkGuidance = checkGuidance;
-        bridge = new GeoXpTiles(new HostSymbols(app.getClassLoader()));
+        this.showCredit = showCredit;
+        bridge = new GeoXpTiles(app.getClassLoader(), revision);
         HandlerThread thread = new HandlerThread("MapsBridge Paint");
         thread.start();
         tiles = new Handler(thread.getLooper());
@@ -85,10 +91,11 @@ final class NativeBasemap {
             group.add(bridge.fetch, "road-map-paint", chain -> {
                 Source source = active;
                 Object network = chain.getThisObject();
-                if ((source != null || preparing) && isolated == network && !Boolean.FALSE.equals(road)) {
+                if ((source != null || preparing || selected == Provider.OSM)
+                        && isolated == network && !Boolean.FALSE.equals(road)) {
                     try {
                         byte[] body = (byte[]) chain.getArg(1), meta = (byte[]) chain.getArg(2);
-                        PaintTile tile = PaintTile.read(body, meta);
+                        PaintTile tile = PaintTile.read(body, meta, source == null || source.provider == Provider.OSM);
                         if (tile != null) {
                             GeoXpTiles.Call call = bridge.new Call(network, (Long) chain.getArg(0), body, meta,
                                     (Boolean) chain.getArg(3));
@@ -127,14 +134,15 @@ final class NativeBasemap {
         });
     }
 
-    void configure(Provider provider, Activity owner, BasemapTrip trip, Set<RoutePlan.Mode> navigation) {
+    void configure(SourceAccess.MapChoice choice, Activity owner, BasemapTrip trip, Set<RoutePlan.Mode> navigation) {
+        Provider provider = choice == null ? null : choice.source();
         RoutePlan.Mode mode = trip == null ? null : trip.mode();
         if (mode != null) {
             if (provider != null && navigation.contains(mode)) {
-                // The same map style can keep its current queue. A non-default
-                // source additionally needs the trip mode for service authorization.
-                if (provider == trip.provider()) mode = null;
-                provider = trip.provider();
+                // Only legacy all-bound trips retain their original provider. An
+                // independent route source is never implicit permission to serve tiles.
+                if (choice.followTrip() && provider != trip.provider()) provider = trip.provider();
+                else mode = null;
             } else {
                 trip.revoke();
                 mode = null;
@@ -195,18 +203,36 @@ final class NativeBasemap {
 
     private void enqueue(Source source, PaintTile tile, GeoXpTiles.Call call, int attempts) {
         if (source == null) {
-            if (preparing && attempts < 15) {
+            if (preparing && attempts < 40) {
                 tiles.postDelayed(() -> enqueue(active, tile, call, attempts + 1), 50);
             } else if (active != null) {
                 enqueue(active, tile, call, 0);
             } else {
-                call.restore();
+                unavailable(null, tile, call);
             }
             return;
         }
         if (active != source || isolated != call.network) {
+            unavailable(source, tile, call);
+            return;
+        }
+        if (Boolean.FALSE.equals(road)) {
             call.restore();
             return;
+        }
+        switch (tile.action(source.provider == Provider.OSM)) {
+            case ORIGINAL -> {
+                call.restore();
+                return;
+            }
+            case DEFER -> {
+                // Complete the original handle without populating the native cache.
+                // The visible request will get its own fresh handle and permission check.
+                trace("vector-prefetch-deferred");
+                call.unavailable(GeoXpTiles.Failure.CANCELED);
+                return;
+            }
+            case LOAD -> { /* ordinary visible tile */ }
         }
         source.queue.submit(tile, call.id, response -> {
             if (response != null && active == source) {
@@ -215,26 +241,53 @@ final class NativeBasemap {
                         try {
                             if (active == source && isolated == call.network && roadVisible.getAsBoolean()
                                     && call.send(response)) {
-                                if (tile.labels()) tiles.post(() -> {
-                                    if (active == source) source.queue.presented(tile.cell());
-                                });
+                                if (source.provider == Provider.OSM && !tile.labels()) {
+                                    tiles.post(() -> {
+                                        if (active != source || source.credited) return;
+                                        source.credited = true;
+                                        showCredit.run();
+                                    });
+                                } else if (source.provider != Provider.OSM && tile.labels()) {
+                                    tiles.post(() -> {
+                                        if (active == source) source.queue.presented(tile.cell());
+                                    });
+                                }
                                 trace((tile.labels() ? "labels-" : "base-") + source.provider);
                                 return;
                             }
                         } catch (ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
                             trace("delivery-unavailable");
                         }
-                        if (tile.labels()) tiles.post(() -> source.queue.labelUnavailable(tile.cell()));
-                        call.restore();
+                        tiles.post(() -> unavailable(source, tile, call));
                     });
                     return;
                 } catch (RuntimeException rejected) {
                     // Let the original executor handle shutdown as it would for a normal tile.
                 }
             }
-            if (tile.labels() && active == source) source.queue.labelUnavailable(tile.cell());
-            call.restore();
+            unavailable(source, tile, call);
         });
+    }
+
+    // Only visible, eligible OSM tiles belong to this provider. Checking the
+    // complete footprint again here keeps ambiguous edges on the Google path
+    // without conflating them with a download failure from the module.
+    private void unavailable(Source source, PaintTile tile, GeoXpTiles.Call call) {
+        // A late RPC from the previous source can otherwise repopulate the new
+        // map's cache after the in-memory flush on a source or map mode change.
+        if (isolated != call.network || source != null && active != source) {
+            call.unavailable(GeoXpTiles.Failure.CANCELED);
+            return;
+        }
+        Provider provider = source != null ? source.provider : selected;
+        if (provider == Provider.OSM && !Boolean.FALSE.equals(road)
+                && !OsmVectorTile.covering(tile.cell()).isEmpty()) {
+            trace(source == null ? "vector-cancelled" : "vector-retryable");
+            call.unavailable(source == null ? GeoXpTiles.Failure.CANCELED : GeoXpTiles.Failure.IO_ERROR);
+            return;
+        }
+        if (tile.labels() && source != null && provider != Provider.OSM) source.queue.labelUnavailable(tile.cell());
+        call.restore();
     }
 
     private static void trace(String event) {

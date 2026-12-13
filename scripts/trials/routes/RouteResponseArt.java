@@ -114,6 +114,16 @@ public final class RouteResponseArt {
         android.location.Location sample = new android.location.Location("gps");
         sample.setLatitude(request.origin.latitude);
         sample.setLongitude(request.origin.longitude);
+        long now = android.os.SystemClock.elapsedRealtimeNanos();
+        equal(DeviceRegion.GateStatus.NO_FIX, DeviceRegion.Snapshot.EMPTY.status());
+        equal(DeviceRegion.GateStatus.INVALID_FIX, DeviceRegion.Snapshot.from(sample, now).status());
+        sample.setAccuracy(10);
+        equal(DeviceRegion.GateStatus.STALE, DeviceRegion.Snapshot.from(sample, now - 130_000_000_000L).status());
+        equal(DeviceRegion.GateStatus.MAINLAND, DeviceRegion.Snapshot.from(sample, now).status());
+        android.location.Location outside = new android.location.Location(sample);
+        outside.setLatitude(35.68);
+        outside.setLongitude(139.76);
+        equal(DeviceRegion.GateStatus.OUTSIDE_OR_BOUNDARY, DeviceRegion.Snapshot.from(outside, now).status());
         // Reproduce both the stock getters and a projected getter for the same stored sample.
         equal(request.origin, DeviceRegion.routePoint(sample, request.origin, 5));
         Coordinates readAsRoad = Coordinates.wgs84(a.latitude, a.longitude);
@@ -123,9 +133,10 @@ public final class RouteResponseArt {
             throw new AssertionError("Unexpected location frame");
         }
         Coordinates middle = Coordinates.gcj02((a.latitude + b.latitude) / 2, (a.longitude + b.longitude) / 2);
-        for (Provider provider : List.of(Provider.AMAP, Provider.BAIDU)) {
+        for (Provider provider : List.of(Provider.AMAP, Provider.BAIDU, Provider.OSM)) {
             List<RoutePlan> plans = new ArrayList<>();
             for (RoutePlan.Mode mode : request.modes) {
+                if (provider == Provider.OSM && mode == RoutePlan.Mode.TRANSIT) continue;
                 List<Coordinates> path = List.of(a, middle, b);
                 RoutePlan.Step step = mode == RoutePlan.Mode.TRANSIT
                         ? new RoutePlan.Step(mode, "甲站至乙站", path, "示例线", "甲站", "乙站",

@@ -379,7 +379,7 @@ final class NativeRouteTransport {
                 return;
             }
             try {
-                String notice = issues.isEmpty() || ticket != null ? null : issueMessage(issues);
+                String notice = issues.isEmpty() || ticket != null ? null : previewNotice(issues, plans);
                 worker.execute(() -> {
                     if (result.isDone()) return;
                     try {
@@ -405,6 +405,18 @@ final class NativeRouteTransport {
             } catch (RuntimeException rejected) {
                 restore();
             }
+        }
+
+        private String previewNotice(Map<RoutePlan.Mode, Integer> issues, List<RoutePlan> plans) {
+            if (plans.isEmpty() || plans.get(0).provider != Provider.OSM
+                    || !issues.containsKey(RoutePlan.Mode.TRANSIT)) return issueMessage(issues);
+            // Maps normally asks for all three tabs. An unsupported mode is
+            // expected on this source and isn't an error in a valid car/foot result.
+            EnumMap<RoutePlan.Mode, Integer> other = new EnumMap<>(RoutePlan.Mode.class);
+            other.putAll(issues);
+            other.remove(RoutePlan.Mode.TRANSIT);
+            if (!other.isEmpty()) return issueMessage(other);
+            return request.selectedMode() == RoutePlan.Mode.TRANSIT ? "OpenStreetMap 暂不提供公交路线。" : null;
         }
 
         @Override public void onUnavailable() {

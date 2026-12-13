@@ -3,47 +3,78 @@ package cn.mapsbridge.hook;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Executor;
 
-/** The GeoXP bridge is specific to the verified split APK. No native addresses are retained. */
+/** Paint network contract shared by two verified installations. No native addresses are retained. */
 final class GeoXpTiles {
     private static final String JNI = "com.google.android.libraries.geo.mapcore.geoxp.jni.";
     final Method create, fetch;
     private final Constructor<?> original;
     private final Field cacheConfig, handler, factory, executor, nativeOwner;
     private final Field fetchConfig, storage, path, presence, instance;
-    private final Method toBuilder, copyOnWrite, build, handle, deliver, forget;
+    private final Method toBuilder, copyOnWrite, build, handle, deliver, failure, forget;
 
-    GeoXpTiles(HostSymbols s) throws ReflectiveOperationException {
-        if (!s.isReferenceBuild()) throw new ClassNotFoundException();
-        Class<?> initialize = s.type("bklc");
-        Class<?> network = s.type(JNI + "fetcher.NativeNetworkTileFetchHandler");
-        Class<?> owner = s.type(JNI + "NativeMapFactory");
-        create = s.method(initialize, "apply", Object.class);
-        fetch = s.method(network, "requestTile", long.class, byte[].class, byte[].class, boolean.class);
-        original = s.constructor(s.type("bklf"), network, long.class, byte[].class, byte[].class, boolean.class);
-        handler = s.field(initialize, "d");
-        cacheConfig = s.field(initialize, "a");
+    // NativeMapFactory uses the transport error code, not the Java enum ordinal.
+    // Both mappings are checked against the installed APKs by PaintResponseArt.
+    enum Failure {
+        IO_ERROR(7), CANCELED(16);
+
+        final int code;
+        Failure(int code) { this.code = code; }
+    }
+
+    enum Revision {
+        MAPS_26_49("bklc", "bklf", "sP"),
+        MAPS_26_48("bkjt", "bkjw", "td");
+
+        final String initializer, dispatch, getHandle;
+        Revision(String initializer, String dispatch, String getHandle) {
+            this.initializer = initializer;
+            this.dispatch = dispatch;
+            this.getHandle = getHandle;
+        }
+    }
+
+    GeoXpTiles(ClassLoader loader, Revision revision) throws ReflectiveOperationException {
+        Class<?> initialize = loader.loadClass(revision.initializer);
+        Class<?> network = loader.loadClass(JNI + "fetcher.NativeNetworkTileFetchHandler");
+        Class<?> owner = loader.loadClass(JNI + "NativeMapFactory");
+        create = initialize.getMethod("apply", Object.class);
+        fetch = network.getMethod("requestTile", long.class, byte[].class, byte[].class, boolean.class);
+        original = loader.loadClass(revision.dispatch).getConstructor(network, long.class, byte[].class, byte[].class, boolean.class);
+        handler = initialize.getField("d");
+        cacheConfig = initialize.getField("a");
         cacheConfig.setAccessible(true);
-        fetchConfig = s.field(s.type("cecm"), "c");
-        storage = s.field(s.type("cecl"), "e");
-        path = s.field(s.type("cecz"), "c");
-        presence = s.field(s.type("cecz"), "b");
-        Class<?> builder = s.type("cnqz");
-        toBuilder = s.method(s.type("cnrh"), "toBuilder");
-        copyOnWrite = s.method(builder, "copyOnWrite");
-        instance = s.declaredField(builder, "instance");
+        // Follow the verified config graph instead of maintaining obfuscated names
+        // for the individual protobuf classes, shared builder and handle interface.
+        fetchConfig = cacheConfig.getType().getField("c");
+        storage = fetchConfig.getType().getField("e");
+        path = storage.getType().getField("c");
+        presence = storage.getType().getField("b");
+        Class<?> message = cacheConfig.getType().getSuperclass();
+        toBuilder = message.getMethod("toBuilder");
+        Class<?> builder = toBuilder.getReturnType();
+        copyOnWrite = builder.getMethod("copyOnWrite");
+        instance = builder.getDeclaredField("instance");
         instance.setAccessible(true);
-        build = s.method(builder, "build");
-        executor = s.field(network, "e");
-        factory = s.field(network, "c");
-        nativeOwner = s.field(owner, "a");
-        handle = s.method(s.type("bwto"), "sP");
-        deliver = s.method(owner, "nativeNetworkTileFetchSuccess", long.class, long.class, byte[].class, byte[].class);
-        forget = s.method(owner, "g");
-        if (cacheConfig.getType() != fetchConfig.getDeclaringClass() || fetchConfig.getType() != storage.getDeclaringClass()
-                || storage.getType() != path.getDeclaringClass() || handler.getType() != network
-                || !Executor.class.isAssignableFrom(executor.getType()) || fetch.getReturnType() != void.class) {
+        build = builder.getMethod("build");
+        executor = network.getField("e");
+        factory = network.getField("c");
+        nativeOwner = owner.getField("a");
+        handle = nativeOwner.getType().getMethod(revision.getHandle);
+        deliver = owner.getMethod("nativeNetworkTileFetchSuccess", long.class, long.class, byte[].class, byte[].class);
+        failure = owner.getDeclaredMethod("nativeNetworkTileFetchFailure", long.class, long.class, int.class,
+                byte[].class, byte[].class);
+        failure.setAccessible(true);
+        forget = owner.getMethod("g");
+        if (handler.getType() != network || !Runnable.class.isAssignableFrom(original.getDeclaringClass())
+                || !Executor.class.isAssignableFrom(executor.getType()) || fetch.getReturnType() != void.class
+                || !message.isAssignableFrom(fetchConfig.getType()) || !message.isAssignableFrom(storage.getType())
+                || path.getType() != String.class || presence.getType() != int.class
+                || build.getReturnType() != message || forget.getReturnType() != void.class
+                || !Modifier.isStatic(failure.getModifiers()) || failure.getReturnType() != void.class) {
             throw new NoSuchFieldException("Unexpected GeoXP contract");
         }
     }
@@ -61,15 +92,23 @@ final class GeoXpTiles {
     /** Omit the online SQLite directory in this one factory. Leave offline and secure paths untouched. */
     Object isolate(Object task) throws ReflectiveOperationException {
         Object config = cacheConfig.get(task);
-        Object fetcher = fetchConfig.get(config);
-        Object disk = storage.get(fetcher);
         Object network = handler.get(task);
-        if (network == null || disk == null) return null;
+        if (network == null || config == null) return null;
+        Object isolated = isolatedConfig(config);
+        if (isolated == null) return null;
+        cacheConfig.set(task, isolated);
+        return cacheConfig.get(task) == isolated ? network : null;
+    }
+
+    Object isolatedConfig(Object config) throws ReflectiveOperationException {
+        Object fetcher = fetchConfig.get(config);
+        if (fetcher == null) return null;
+        Object disk = storage.get(fetcher);
+        if (disk == null) return null;
         Object isolated = copy(config, fetchConfig, copy(fetcher, storage, copy(disk, path, "")));
         Object checked = storage.get(fetchConfig.get(isolated));
         if (!"".equals(path.get(checked)) || (presence.getInt(checked) & 1) != 0) return null;
-        cacheConfig.set(task, isolated);
-        return cacheConfig.get(task) == isolated ? network : null;
+        return isolated;
     }
 
     void clearMemory(Object network) throws ReflectiveOperationException {
@@ -90,12 +129,36 @@ final class GeoXpTiles {
             owner = factory.get(network);
             worker = (Executor) executor.get(network);
             if (worker == null || !nativeOwner.getDeclaringClass().isInstance(owner)) throw new IllegalStateException();
-            // Exactly the runnable that requestTile enqueues, retaining the host metadata and request ID.
+            // The same runnable that requestTile enqueues, retaining the host metadata and request ID.
             fallback = (Runnable) original.newInstance(network, id, body, meta, trace);
         }
 
         void execute(Runnable work) {
             worker.execute(work);
+        }
+
+        // A restored RPC is a successful Google tile in the same in-memory cache.
+        // Complete transient OSM failures like the native network client instead.
+        void unavailable(Failure reason) {
+            try {
+                worker.execute(() -> {
+                    try {
+                        report(reason);
+                    } catch (ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
+                        restore();
+                    }
+                });
+            } catch (RuntimeException stopped) {
+                restore();
+            }
+        }
+
+        private synchronized void report(Failure reason) throws ReflectiveOperationException {
+            if (completed || factory.get(network) != owner) return;
+            long current = (Long) handle.invoke(nativeOwner.get(owner));
+            if (current == 0) return;
+            failure.invoke(null, current, id, reason.code, reason.name().getBytes(StandardCharsets.UTF_8), null);
+            completed = true;
         }
 
         synchronized void restore() {

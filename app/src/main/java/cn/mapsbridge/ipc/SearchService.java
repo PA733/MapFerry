@@ -45,6 +45,7 @@ public final class SearchService extends Service {
     private final RequestQueue suggestions = new RequestQueue();
     private final ExecutorService routeWorkers = Executors.newFixedThreadPool(RoutePlan.Mode.values().length);
     private static final AtomicLong settingsVersion = new AtomicLong();
+    private static final AtomicLong routeVersion = new AtomicLong();
     private static final SuggestionTickets suggestionTickets = new SuggestionTickets();
     private final RequestQueue routeQueries = new RequestQueue();
     private final RequestQueue aliasLookups = new RequestQueue();
@@ -75,8 +76,10 @@ public final class SearchService extends Service {
         lastCity = null;
     }
 
+    static void routeSettingsChanged() { routeVersion.incrementAndGet(); }
+
     private static final class Request {
-        final long settingsAtSubmit = settingsVersion.get();
+        final long settingsAtSubmit;
         final long createdAt = SystemClock.elapsedRealtime();
         final Messenger reply;
         final int id;
@@ -86,6 +89,7 @@ public final class SearchService extends Service {
         volatile boolean cancelled;
 
         Request(Messenger reply, int id, String query, Bundle input, int kind) {
+            settingsAtSubmit = SearchWire.isRouteRequest(kind) ? routeVersion.get() : settingsVersion.get();
             this.reply = reply;
             this.id = id;
             this.query = query;
@@ -95,6 +99,18 @@ public final class SearchService extends Service {
 
         boolean stopped() {
             return cancelled || !reply.getBinder().isBinderAlive();
+        }
+
+        boolean currentSearch() {
+            if (stopped()) return false;
+            if (settingsAtSubmit == settingsVersion.get()) return true;
+            cancelSearch();
+            return false;
+        }
+
+        void cancelSearch() {
+            cancelled = true;
+            error(reply, id, "地点搜索设置已更改，请重新搜索。", false);
         }
     }
 
@@ -216,6 +232,11 @@ public final class SearchService extends Service {
             planRoute(job);
             return;
         }
+        SearchSettings settings = new SearchSettings(this);
+        if (job.kind != SearchWire.RESOLVE_ALIAS && !settings.engines().searching()) {
+            error(reply, request, "请先开启地点搜索。", true);
+            return;
+        }
         if (job.kind == SearchWire.RESOLVE_ALIAS || job.kind == SearchWire.FETCH_ALIAS_DETAILS) {
             PlaceAliasStore.Alias alias = SearchWire.readAlias(input);
             if (alias == null) {
@@ -252,7 +273,6 @@ public final class SearchService extends Service {
             }
             return;
         }
-        SearchSettings settings = new SearchSettings(this);
         boolean suggesting = job.kind == SearchWire.CHECK_SUGGESTIONS || job.kind == SearchWire.SUGGEST;
         if (suggesting && !settings.suggestionsEnabled()) {
             error(reply, request, "服务商联想已关闭。", false);
@@ -266,8 +286,8 @@ public final class SearchService extends Service {
             error(reply, request, "无法读取地点来源，请重新设置。", true);
             return;
         }
-        if (profile == null || profile.key.isEmpty()) {
-            error(reply, request, "请先设置高德或百度作为地点来源。", true);
+        if (profile == null || provider.needsKey() && profile.key.isEmpty()) {
+            error(reply, request, "请先保存地点搜索来源。", true);
             return;
         }
         String city = profile.city.trim();
@@ -297,7 +317,7 @@ public final class SearchService extends Service {
             if (MainlandRegion.containsLocation(lat, lon, 1)) center = Coordinates.wgs84(lat, lon);
         }
         try {
-            if (job.stopped()) return;
+            if (!job.currentSearch()) return;
             SearchClient.Scope scope;
             PlaceSearch search = new PlaceSearch();
             List<Place> places;
@@ -323,25 +343,26 @@ public final class SearchService extends Service {
                 String hint = cityAtCenter(search, provider, center, profile, job);
                 if (!mayContinueLocalSearch(job, settings, provider, profile)) return;
                 places = search.searchWithCityBias(provider, hint, center, query, profile.key, profile.signingKey);
-                if (!mayContinueLocalSearch(job, settings, provider, profile)) return;
                 scope = hint.isEmpty() ? SearchClient.Scope.MAINLAND : SearchClient.Scope.MAINLAND_WITH_CITY_BIAS;
             } else {
                 places = search.searchMainland(provider, query, profile.key, profile.signingKey);
                 scope = SearchClient.Scope.MAINLAND;
             }
-            if (job.stopped()) return;
+            if (!stillConfigured(job, settings, provider, profile, center != null)) return;
             ArrayList<Bundle> rows = new ArrayList<>();
             List<Place> page = places.subList(0, Math.min(10, places.size()));
-            boolean wantAliases = !query.isEmpty() && (provider == Provider.AMAP || provider == Provider.BAIDU)
+            boolean wantAliases = !query.isEmpty() && Provider.online(provider)
                     && input.getBoolean(suggesting ? SearchWire.WANT_SUGGESTION_ALIASES : SearchWire.WANT_ALIASES);
             boolean needStore = wantAliases && !page.isEmpty();
             try (PlaceAliasStore store = openResultAliases(needStore)) {
-                SearchWire.AliasIssuer issuer = store == null ? null : (source, id, label) -> suggesting
-                        ? suggestionTickets.issue(store, source, id, label, job.settingsAtSubmit)
-                        : suggestionTickets.searchResult(store, source, id, label, job.settingsAtSubmit);
                 for (Place place : page) {
-                    if (job.stopped() || suggesting && job.settingsAtSubmit != settingsVersion.get()) return;
+                    if (!job.currentSearch()) return;
+                    Place snapshot = place.provider == Provider.OSM ? place : null;
+                    SearchWire.AliasIssuer issuer = store == null ? null : (source, id, label) -> suggesting
+                            ? suggestionTickets.issue(store, source, id, label, job.settingsAtSubmit, snapshot)
+                            : suggestionTickets.searchResult(store, source, id, label, job.settingsAtSubmit, snapshot);
                     Bundle row = placeRow(place);
+                    if (snapshot != null) SearchWire.putDetails(row, snapshot.details);
                     SearchWire.putPlaceId(row, place.provider, wantAliases && !SearchWire.completeId(place.id) ? "" : place.id,
                             place.name, issuer);
                     if (!suggesting && store != null && SearchWire.readAlias(row) == null) {
@@ -358,13 +379,19 @@ public final class SearchService extends Service {
             if (job.stopped()) return;
             Bundle result = new Bundle();
             String region = city.isEmpty() ? "中国大陆" : city;
-            result.putString(SearchWire.SOURCE, (provider == Provider.AMAP ? "高德地图" : "百度地图") + " · " + region);
+            String label = switch (provider) {
+                case AMAP -> "高德地图";
+                case BAIDU -> "百度地图";
+                case OSM -> "OpenStreetMap";
+                case SAMPLE -> throw new IllegalArgumentException();
+            };
+            result.putString(SearchWire.SOURCE, label + " · " + region);
             result.putString(SearchWire.SCOPE, scope.name());
             result.putParcelableArrayList(SearchWire.ROWS, rows);
             if (!suggesting && Log.isLoggable("MapsBridgeQuery", Log.DEBUG)) {
                 Log.d("MapsBridgeQuery", "provider=" + provider + " scope=" + scope + " count=" + rows.size());
             }
-            send(reply, request, SearchWire.RESULTS, result);
+            if (job.currentSearch()) send(reply, request, SearchWire.RESULTS, result);
         } catch (SearchException safe) {
             error(reply, request, safe.getMessage(), false);
         } catch (IOException | IllegalArgumentException failure) {
@@ -393,27 +420,31 @@ public final class SearchService extends Service {
             }
             Coordinates origin = Coordinates.wgs84(endpoints[0], endpoints[1]);
             Coordinates destination = Coordinates.wgs84(endpoints[2], endpoints[3]);
-            Provider provider = settings.defaultProvider();
+            Provider provider = settings.routeProvider();
+            if (provider == Provider.OSM && modes.size() == 1 && modes.get(0) == RoutePlan.Mode.TRANSIT) {
+                send(job.reply, job.id, SearchWire.ERROR, new Bundle());
+                return;
+            }
             Provider required = SearchWire.rerouteProvider(job.kind);
             EnumSet<RoutePlan.Mode> guided = guidedModes(job.kind, modes, job.input);
             if ((required != null && provider != required) || (!guided.isEmpty() && !settings.navigationModes().containsAll(guided))) {
                 send(job.reply, job.id, SearchWire.ERROR, new Bundle());
                 return;
             }
-            SearchSettings.Profile profile = settings.load(provider);
-            if (profile == null || profile.key.isEmpty()) {
+            SearchSettings.Profile profile = settings.routeProfile(provider);
+            if (profile == null || provider.needsKey() && profile.key.isEmpty()) {
                 send(job.reply, job.id, SearchWire.ERROR, new Bundle());
                 return;
             }
             // In particular, recheck before each transit reverse-geocode and the final query.
             BooleanSupplier allowed = () -> {
-                if (job.stopped() || settingsVersion.get() != job.settingsAtSubmit
+                if (job.stopped() || routeVersion.get() != job.settingsAtSubmit
                         || SystemClock.elapsedRealtime() - job.createdAt >= SearchWire.ROUTE_TIMEOUT_MS
                         || !settings.routesEnabled()
                         || (!guided.isEmpty() && !settings.navigationModes().containsAll(guided))
-                        || settings.defaultProvider() != provider) return false;
+                        || settings.routeProvider() != provider) return false;
                 try {
-                    SearchSettings.Profile current = settings.load(provider);
+                    SearchSettings.Profile current = settings.routeProfile(provider);
                     return current != null && profile.key.equals(current.key)
                             && profile.signingKey.equals(current.signingKey);
                 } catch (IOException unreadable) {
@@ -426,7 +457,7 @@ public final class SearchService extends Service {
                     mode -> planMode(provider, mode, origin, destination, profile, allowed, guided.contains(mode),
                             required != null, reportOutcomes));
             if (job.stopped()) return;
-            if (!allowed.getAsBoolean()) {
+            if (!allowed.getAsBoolean() || provider == Provider.OSM && batch.routes.isEmpty()) {
                 send(job.reply, job.id, SearchWire.ERROR, new Bundle());
                 return;
             }
@@ -506,16 +537,24 @@ public final class SearchService extends Service {
         SearchSettings settings = new SearchSettings(this);
         try {
             SearchSettings.Profile profile = settings.load(ref.provider);
-            if (profile == null || profile.key.isEmpty()) {
+            if (profile == null || ref.provider.needsKey() && profile.key.isEmpty()) {
                 send(job.reply, job.id, SearchWire.ERROR, new Bundle());
                 return;
             }
             if (job.stopped()) return;
-            Place place = new PlaceSearch().detail(ref.provider, ref.poiId, profile.key, profile.signingKey);
+            Place place;
+            if (ref.provider == Provider.OSM) {
+                try (PlaceAliasStore store = new PlaceAliasStore(this)) {
+                    place = store.osmCard(alias, ref.poiId);
+                }
+                if (place == null) throw new IOException("Missing OSM card");
+            } else {
+                place = new PlaceSearch().detail(ref.provider, ref.poiId, profile.key, profile.signingKey);
+            }
             if (job.stopped()) return;
             // Forgetting this source while HTTPS is in flight must also stop delivery.
             SearchSettings.Profile current = settings.load(ref.provider);
-            if ((job.input.getBoolean(SearchWire.OPENED_SUGGESTION) && job.settingsAtSubmit != settingsVersion.get())
+            if (job.settingsAtSubmit != settingsVersion.get() || !settings.engines().searching()
                     || current == null || !profile.key.equals(current.key) || !profile.signingKey.equals(current.signingKey)
                     || place.provider != ref.provider || !ref.poiId.equals(place.id)) {
                 send(job.reply, job.id, SearchWire.ERROR, new Bundle());
@@ -598,14 +637,14 @@ public final class SearchService extends Service {
     private static boolean stillConfigured(Request job, SearchSettings settings, Provider provider,
                                           SearchSettings.Profile original, boolean requiresNearby) throws IOException {
         if (job.stopped()) return false;
+        SearchSettings.Engines engines = settings.engines();
         if (settingsVersion.get() == job.settingsAtSubmit && (!requiresNearby || settings.nearbyEnabled())
-                && settings.defaultProvider() == provider) {
+                && engines.searching() && engines.search() == provider) {
             SearchSettings.Profile current = settings.load(provider);
             if (current != null && current.city.equals(original.city) && current.key.equals(original.key)
                     && current.signingKey.equals(original.signingKey)) return !job.stopped();
         }
-        job.cancelled = true;
-        error(job.reply, job.id, "地点搜索设置已更改，请重新搜索。", false);
+        job.cancelSearch();
         return false;
     }
 

@@ -108,7 +108,7 @@ final class DeviceRegion {
         return time > 0 && age >= 0 && age <= MAX_AGE_NANOS;
     }
 
-    private static final class Snapshot {
+    static final class Snapshot {
         static final Snapshot EMPTY = new Snapshot(0, Double.POSITIVE_INFINITY, null);
         final long timeNanos;
         final double accuracyMeters;
@@ -145,6 +145,13 @@ final class DeviceRegion {
             if (!Double.isFinite(accuracyMeters)) return 0;
             return RENEW_AGE_NANOS - (SystemClock.elapsedRealtimeNanos() - timeNanos);
         }
+
+        GateStatus status() {
+            if (timeNanos == 0) return GateStatus.NO_FIX;
+            if (!fresh(timeNanos)) return GateStatus.STALE;
+            if (!Double.isFinite(accuracyMeters)) return GateStatus.INVALID_FIX;
+            return center == null ? GateStatus.OUTSIDE_OR_BOUNDARY : GateStatus.MAINLAND;
+        }
     }
 
     /** All service requests, boundary calculations and callbacks run on one foreground-session thread. */
@@ -176,11 +183,7 @@ final class DeviceRegion {
 
         GateStatus status(Snapshot fix) {
             GateStatus unavailable = accessFailure();
-            if (unavailable != null) return unavailable;
-            if (fix.timeNanos == 0) return GateStatus.NO_FIX;
-            if (!fresh(fix.timeNanos)) return GateStatus.STALE;
-            if (!Double.isFinite(fix.accuracyMeters)) return GateStatus.INVALID_FIX;
-            return fix.center == null ? GateStatus.OUTSIDE_OR_BOUNDARY : GateStatus.MAINLAND;
+            return unavailable == null ? fix.status() : unavailable;
         }
 
         private GateStatus accessFailure() {

@@ -11,12 +11,13 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
+import dev.mapsbridge.core.OsmVectorTile;
 import dev.mapsbridge.core.RoadTile;
 
 /**
  * One queue per active source, accessed only on the Paint worker. GeoXP can submit
- * all requests for one plane before any of the other. A single download and a single
- * decision cover both orders. Null always means run the original request.
+ * all requests for one plane before any of the other. Raster planes depend on one
+ * another. Vector responses can be used independently, even on base-only views.
  */
 final class PaintQueue {
     private static final int PEER_LIFETIME_MS = 15_000;
@@ -26,6 +27,8 @@ final class PaintQueue {
     private static final int LABEL_LIMIT = 18;
     private static final int MAX_READY_BYTES = 12 * 1024 * 1024;
     private static final int MAX_PENDING = 96;
+    private static final int MAX_VECTOR_CELLS = 192;
+    private static final long VECTOR_LIFETIME_MS = 2 * 60_000;
     private static final int MAX_PRESENTED = 384;
     private static final long PRESENTED_MS = 2 * 60_000;
 
@@ -36,20 +39,37 @@ final class PaintQueue {
     private final Handler worker;
     private final BooleanSupplier visible;
     private final Loader loader;
+    private final boolean vector;
     private final Map<RoadTile, Pair> pending = new HashMap<>();
     private final Map<RoadTile, Long> presented = new LinkedHashMap<>();
+    private record Cached(PaintTile.Planes planes, long expires) {}
+    private final Map<RoadTile, Cached> vectors = new LinkedHashMap<>(32, .75f, true);
     private int retainedBytes;
 
     PaintQueue(Handler worker, BooleanSupplier visible, Loader loader) {
+        this(worker, visible, loader, false);
+    }
+
+    PaintQueue(Handler worker, BooleanSupplier visible, Loader loader, boolean vector) {
         this.worker = worker;
         this.visible = visible;
         this.loader = loader;
+        this.vector = vector;
     }
 
     void submit(PaintTile tile, long id, Consumer<byte[]> result) {
+        if (vector && visible.getAsBoolean()) {
+            Cached hit = vectors.get(tile.cell());
+            if (hit != null && hit.expires > SystemClock.uptimeMillis()) {
+                result.accept(tile.labels() ? hit.planes.labels() : hit.planes.base());
+                return;
+            }
+            if (hit != null) retainedBytes -= vectors.remove(tile.cell()).planes.size();
+        }
         Pair pair = pending.get(tile.cell());
         if (pair == null) {
-            if (pending.size() >= MAX_PENDING || !tile.cell().insideMainland()) {
+            if (pending.size() >= MAX_PENDING || !(vector ? OsmVectorTile.coversDisplay(tile.cell())
+                    : tile.cell().insideMainland())) {
                 result.accept(null);
                 return;
             }
@@ -57,6 +77,16 @@ final class PaintQueue {
             pending.put(pair.cell, pair);
         }
         pair.attach(tile.labels(), id, result);
+    }
+
+    private void remember(RoadTile cell, PaintTile.Planes planes) {
+        if (planes.size() > MAX_READY_BYTES) return;
+        Cached old = vectors.put(cell, new Cached(planes, SystemClock.uptimeMillis() + VECTOR_LIFETIME_MS));
+        retainedBytes += planes.size() - (old == null ? 0 : old.planes.size());
+        while (retainedBytes > MAX_READY_BYTES || vectors.size() > MAX_VECTOR_CELLS) {
+            RoadTile oldest = vectors.keySet().iterator().next();
+            retainedBytes -= vectors.remove(oldest).planes.size();
+        }
     }
 
     // GeoXP sometimes reloads the base alone while keeping its previous label
@@ -85,6 +115,8 @@ final class PaintQueue {
             pair.release();
             pair.respond(null);
         }
+        vectors.clear();
+        retainedBytes = 0;
     }
 
     private static final class Slot {
@@ -110,9 +142,10 @@ final class PaintQueue {
         final RoadTile cover;
         final Runnable timeout = this::missingLabels;
         final Runnable expiry = this::release;
+        final Runnable retryVisibility = this::load;
         final ArrayList<Slot> slots = new ArrayList<>(2);
         boolean roads, labels;
-        byte[] texture;
+        PaintTile.Planes planes;
         boolean resolved, waiting;
         int attempts;
 
@@ -134,7 +167,7 @@ final class PaintQueue {
             else roads = true;
             if (resolved) {
                 if (labels || !waiting) {
-                    respond(texture);
+                    respond(planes);
                     if (roads && labels) release();
                 }
             } else if (slots.size() == 1) load();
@@ -142,30 +175,41 @@ final class PaintQueue {
 
         void load() {
             if (pending.get(cell) != this) return;
-            if (visible.getAsBoolean()) {
-                try {
-                    loader.load(cell, this::ready);
-                } catch (RuntimeException | LinkageError unavailable) {
-                    ready(null);
-                }
-            } else if (attempts++ < 6) worker.postDelayed(this::load, 70);
-            else ready(null);
+            // Maps can publish the first layer controller 1.55 s after resume.
+            if (!visible.getAsBoolean()) {
+                if (attempts++ < (vector ? 28 : 6)) worker.postDelayed(retryVisibility, 70);
+                else ready(null);
+                return;
+            }
+            try {
+                loader.load(cell, this::ready);
+            } catch (RuntimeException | LinkageError unavailable) {
+                ready(null);
+            }
         }
 
-        void ready(byte[] jpeg) {
+        void ready(byte[] bytes) {
             if (pending.get(cell) != this || resolved) return;
             resolved = true;
-            if (jpeg != null && visible.getAsBoolean()) {
+            if (bytes != null && visible.getAsBoolean()) {
                 try {
-                    texture = PaintTile.response(cell, jpeg);
-                    retainedBytes += texture.length;
+                    planes = PaintTile.Planes.read(cell, bytes, vector);
+                    if (!vector) retainedBytes += planes.size();
                 } catch (IOException | RuntimeException | OutOfMemoryError invalid) {
                     // Invalid images and allocation failures keep the host map.
                 }
             }
+            if (vector) {
+                // Never keep a failed decision. GeoXP retries must be able to
+                // request the same cell immediately, in either plane order.
+                release();
+                if (planes != null) remember(cell, planes);
+                respond(planes);
+                return;
+            }
             // On 26.49 the label plane carries the visible raster. Sending only a
             // synthetic base while Google supplies its labels can leave a black cell.
-            if (texture != null && !labels && presented.getOrDefault(cover, 0L) <= SystemClock.uptimeMillis()) {
+            if (planes != null && !labels && presented.getOrDefault(cover, 0L) <= SystemClock.uptimeMillis()) {
                 waiting = true;
                 Pair parent = pending.get(cover);
                 if (retainedBytes > MAX_READY_BYTES) missingLabels();
@@ -176,14 +220,14 @@ final class PaintQueue {
                 } else worker.postDelayed(timeout, BASE_WAIT_MS);
                 return;
             }
-            respond(texture);
+            respond(planes);
             if (roads && (labels || cell.zoom() > LABEL_LIMIT) || retainedBytes > MAX_READY_BYTES) release();
             else worker.postDelayed(expiry, PEER_LIFETIME_MS);
         }
 
         void covered() {
             waiting = false;
-            respond(texture);
+            respond(planes);
             // No same-zoom label will follow a child of the final label level.
             release();
         }
@@ -192,20 +236,21 @@ final class PaintQueue {
             if (!waiting) return;
             waiting = false;
             worker.removeCallbacks(timeout);
-            retainedBytes -= texture.length;
-            texture = null;
+            retainedBytes -= planes.size();
+            planes = null;
             respond(null);
             if (cell.zoom() > LABEL_LIMIT) release();
             else worker.postDelayed(expiry, PEER_LIFETIME_MS);
         }
 
-        void respond(byte[] response) {
-            for (Slot slot : slots) if (slot.label) slot.respond(response);
-            for (Slot slot : slots) if (!slot.label) slot.respond(response);
+        void respond(PaintTile.Planes response) {
+            for (Slot slot : slots) if (slot.label) slot.respond(response == null ? null : response.labels());
+            for (Slot slot : slots) if (!slot.label) slot.respond(response == null ? null : response.base());
         }
 
         void release() {
-            if (pending.remove(cell, this) && texture != null) retainedBytes -= texture.length;
+            if (pending.remove(cell, this) && !vector && planes != null) retainedBytes -= planes.size();
+            worker.removeCallbacks(retryVisibility);
             worker.removeCallbacks(timeout);
             worker.removeCallbacks(expiry);
         }

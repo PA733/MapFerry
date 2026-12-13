@@ -69,9 +69,9 @@ def main():
         # unrelated integrations in this temporary build, without a second adapter.
         hook = copied / "java/cn/mapsbridge/hook"
         entry = hook / "MapsSearchEntry.java"
-        code = replace_once(entry.read_text(), "boolean allowed = SourceAccess.routesEnabled(context);",
-                            "boolean allowed = false;")
-        code = replace_once(code, "boolean allowed = SourceAccess.suggestionsEnabled(context);",
+        code = replace_once(entry.read_text(), "Provider provider = verifiedReferenceApk ? selection.routes() : null;",
+                            "Provider provider = null;")
+        code = replace_once(code, "boolean allowed = selection.suggestions();",
                             "boolean allowed = false;")
         if args.native_renderer:
             code = replace_once(code, """            hooks.optional("Provider map markers", group ->

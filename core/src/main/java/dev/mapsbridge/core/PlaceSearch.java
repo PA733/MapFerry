@@ -112,6 +112,10 @@ public final class PlaceSearch {
         String region = city == null ? "" : city.trim();
         if ("全国".equals(region)) region = "";
         if (provider == Provider.SAMPLE) return sample(region.isEmpty() ? null : region, query);
+        if (provider == Provider.OSM) {
+            return Photon.search(this, query, authorizedCenter == null ? region : null,
+                    region.isEmpty() ? null : authorizedCenter, true);
+        }
         if (key == null || key.trim().isEmpty()) throw new IllegalArgumentException("请输入所选服务的测试密钥。");
         boolean cityLimit = !region.isEmpty() && authorizedCenter == null;
 
@@ -163,7 +167,7 @@ public final class PlaceSearch {
         return ordered;
     }
 
-    /** Searches across cities, retaining only results with a mainland administrative code. */
+    /** Searches across cities, retaining only results verified to be on the mainland. */
     public List<Place> searchMainland(Provider provider, String query, String key, String signingKey)
             throws IOException {
         return searchWithScope(provider, null, SearchScope.RELEVANCE, null, query, key, signingKey);
@@ -247,6 +251,7 @@ public final class PlaceSearch {
     public String resolveSearchCity(Provider provider, Coordinates center, String key, String signingKey)
             throws IOException {
         if (provider == Provider.SAMPLE) return "";
+        if (provider == Provider.OSM) return Photon.city(this, center);
         if (provider == null || center == null || key == null || key.trim().isEmpty()) {
             throw new IllegalArgumentException("无法确定搜索城市。");
         }
@@ -316,6 +321,8 @@ public final class PlaceSearch {
         List<Place> matches;
         if (provider == Provider.SAMPLE) {
             matches = sample(cityLimit ? city : null, query);
+        } else if (provider == Provider.OSM) {
+            matches = Photon.search(this, query, cityLimit ? city : null, center, false);
         } else {
             if (key == null || key.trim().isEmpty()) throw new IllegalArgumentException("请输入所选服务的测试密钥。");
             String url = provider == Provider.AMAP
@@ -426,6 +433,9 @@ public final class PlaceSearch {
             connection.setUseCaches(false);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("Accept", "application/json");
+            if ("photon.komoot.io".equals(url.getHost()) || "routing.openstreetmap.de".equals(url.getHost())) {
+                connection.setRequestProperty("User-Agent", OpenFreeMap.AGENT);
+            }
             int status = connection.getResponseCode();
             if (status != HttpURLConnection.HTTP_OK) {
                 throw new SearchException("地图服务暂时不可用（HTTP " + status + "）。");

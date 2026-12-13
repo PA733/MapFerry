@@ -137,7 +137,9 @@ def main():
         arguments = []
         expected = "OK route-ipc"
         if args.road_tiles:
-            fixtures = [HERE.parent / "tiles/TileFixture.java"]
+            fixtures = [HERE.parent / "tiles" / (name + ".java") for name in
+                        ("TileFixture", "EngineChoicesFixture", "OsmQueueFixture", "VectorNetworkFixture")]
+            fixtures.append(offline.ROOT / "core/src/test/java/dev/mapsbridge/core/VectorFixture.java")
             main_class = "cn.mapsbridge.ipc.TileFixture"
             expected = "OK road-tiles"
         elif args.color_store:

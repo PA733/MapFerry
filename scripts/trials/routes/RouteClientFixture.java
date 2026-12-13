@@ -680,6 +680,15 @@ public final class RouteClientFixture extends ContextWrapper implements SearchCl
 
     public static void main(String[] args) throws Exception {
         if (Looper.getMainLooper() == null) Looper.prepareMainLooper();
+        for (RoutePlan.Mode mode : List.of(RoutePlan.Mode.DRIVING, RoutePlan.Mode.WALKING)) {
+            var step = new RoutePlan.Step(mode, "向左前方转弯", List.of(START.toGcj02(), END.toGcj02()),
+                    1800, 360).withTurn(RoutePlan.Turn.SLIGHT_LEFT);
+            var plan = new RoutePlan(Provider.OSM, mode, 1800, 360, List.of(step));
+            var decoded = roundTripRoad(List.of(plan), mode).get(0);
+            check(decoded.provider == Provider.OSM && decoded.mode == mode && !decoded.arrivalConfirmed);
+            check(decoded.steps.get(0).turn == step.turn && decoded.steps.get(0).instruction.equals(step.instruction));
+            check(decoded.steps.get(0).geometry.get(0).toWgs84().distanceMetersTo(START) < .02);
+        }
         legacyPayload();
         arrivalPayload();
         walkingPayload();

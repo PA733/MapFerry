@@ -13,6 +13,9 @@ import android.os.Build;
 import java.io.File;
 import java.security.SecureRandom;
 
+import dev.mapsbridge.core.Coordinates;
+import dev.mapsbridge.core.MainlandRegion;
+import dev.mapsbridge.core.Place;
 import dev.mapsbridge.core.Provider;
 
 /** Stable, module-owned references for provider POIs. Open and use off the UI thread. */
@@ -189,8 +192,12 @@ public final class PlaceAliasStore implements AutoCloseable {
     // Only a verified in-memory ticket can supply a reservation. Never bind
     // a number taken straight from a host request or a Messenger message.
     Alias bind(Provider provider, String poiId, String displayName, Alias reservation) {
-        if ((provider != Provider.AMAP && provider != Provider.BAIDU)
-                || poiId == null || poiId.trim().isEmpty()) {
+        return bind(provider, poiId, displayName, reservation, null);
+    }
+
+    Alias bind(Provider provider, String poiId, String displayName, Alias reservation, Place osm) {
+        if (!Provider.online(provider) || poiId == null || poiId.trim().isEmpty()
+                || osm != null && (provider != Provider.OSM || osm.provider != provider || !poiId.equals(osm.id))) {
             throw new IllegalArgumentException("An online provider and a POI ID are required");
         }
         db.beginTransaction();
@@ -214,10 +221,31 @@ public final class PlaceAliasStore implements AutoCloseable {
                 }
                 rememberDisplayName(result, displayName);
             }
+            if (osm != null) {
+                // Photon has no lookup-by-ID service. Only committed objects get a
+                // local snapshot, in the same transaction as their history binding.
+                db.execSQL("CREATE TABLE IF NOT EXISTS osm_cards (low INTEGER PRIMARY KEY,"
+                        + " address TEXT NOT NULL, category TEXT NOT NULL, lat_e7 INTEGER NOT NULL, lon_e7 INTEGER NOT NULL)");
+                db.execSQL("INSERT OR REPLACE INTO osm_cards(low,address,category,lat_e7,lon_e7) VALUES(?,?,?,?,?)",
+                        new Object[]{result.low, osm.address, osm.details.category,
+                                Math.round(osm.coordinates.latitude * 1e7), Math.round(osm.coordinates.longitude * 1e7)});
+            }
             db.setTransactionSuccessful();
             return result;
         } finally {
             db.endTransaction();
+        }
+    }
+
+    Place osmCard(Alias alias, String id) {
+        if (alias.high != high || alias.low == 0) return null;
+        try (Cursor row = db.rawQuery("SELECT display_name,address,category,lat_e7,lon_e7 FROM aliases"
+                + " JOIN osm_cards USING(low) WHERE low=? AND provider=? AND poi_id=?",
+                new String[]{Long.toString(alias.low), Provider.OSM.name(), id})) {
+            if (!row.moveToFirst() || row.getString(0) == null) return null;
+            double lat = row.getLong(3) / 1e7, lon = row.getLong(4) / 1e7;
+            if (!MainlandRegion.containsLocation(lat, lon, 1)) return null;
+            return Place.osm(id, row.getString(0), row.getString(1), Coordinates.wgs84(lat, lon), row.getString(2));
         }
     }
 

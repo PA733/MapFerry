@@ -15,9 +15,14 @@ public record RoadTile(int zoom, int x, int y) {
     // The existing Maps road renderer, including its location dot, uses shifted display
     // coordinates in mainland China. Retain the same grid on both sides of a fallback.
     Coordinates point(double u, double v) {
+        return point(u, v, Coordinates.Crs.GCJ02);
+    }
+
+    Coordinates point(double u, double v, Coordinates.Crs grid) {
         double n = 1 << zoom;
         double lat = Math.toDegrees(Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + v) / n))));
-        return Coordinates.gcj02(lat, (x + u) * 360 / n - 180);
+        double lon = (x + u) * 360 / n - 180;
+        return grid == Coordinates.Crs.WGS84 ? Coordinates.wgs84(lat, lon) : Coordinates.gcj02(lat, lon);
     }
 
     /** A cheap rejection only. The offline polygon check is performed on a worker. */
@@ -29,9 +34,13 @@ public record RoadTile(int zoom, int x, int y) {
     }
 
     public boolean insideMainland() {
+        return insideMainland(Coordinates.Crs.GCJ02);
+    }
+
+    /** OSM's source cells and the host's display cells are different geographic footprints. */
+    boolean insideMainland(Coordinates.Crs grid) {
         if (!mayBeMainland()) return false;
-        Coordinates center = point(.5, .5);
-        Coordinates wgs = center.toWgs84();
+        Coordinates wgs = point(.5, .5, grid).toWgs84();
         // Enclose the entire rectangle, including indentations in the coastline and holes.
         // The highest ground resolution in a northern-hemisphere tile is at its south edge.
         // Allow for ellipsoid scale, inverse-shift variation and projection rounding as well.

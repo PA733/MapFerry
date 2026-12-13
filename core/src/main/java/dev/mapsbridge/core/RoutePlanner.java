@@ -97,13 +97,15 @@ public final class RoutePlanner {
     private List<RoutePlan> plan(Provider provider, RoutePlan.Mode mode, Coordinates origin,
                                  Coordinates destination, String key, String signingKey,
                                  BooleanSupplier mayRequest, Purpose purpose, boolean reportNoRouteCode) throws IOException {
-        if ((provider != Provider.AMAP && provider != Provider.BAIDU) || mode == null) {
+        if (!Provider.online(provider) || mode == null) {
             throw new IllegalArgumentException("请选择路线来源和出行方式。");
         }
         if (!isMainlandEndpoint(origin) || !isMainlandEndpoint(destination)) {
             throw new IllegalArgumentException("起点和终点均需位于中国大陆。");
         }
-        if (key == null || key.trim().isEmpty()) throw new IllegalArgumentException("请填写路线来源的密钥。");
+        if (provider.needsKey() && (key == null || key.trim().isEmpty())) {
+            throw new IllegalArgumentException("请填写路线来源的密钥。");
+        }
 
         // Recheck the submission for each provider call, including transit lookups and fallback.
         PlaceSearch client = new PlaceSearch(url -> {
@@ -112,9 +114,13 @@ public final class RoutePlanner {
             }
             return transport.get(url);
         });
-        Coordinates start = origin.toGcj02();
-        Coordinates end = destination.toGcj02();
         try {
+            if (provider == Provider.OSM) {
+                if (purpose != Purpose.PREVIEW) throw new SearchException("OpenStreetMap 仅支持路线预览。");
+                return OsrmRoutes.preview(client, mode, origin, destination);
+            }
+            Coordinates start = origin.toGcj02();
+            Coordinates end = destination.toGcj02();
             boolean guidedTransit = mode == RoutePlan.Mode.TRANSIT && purpose != Purpose.PREVIEW;
             if (provider == Provider.AMAP) {
                 return AmapRoutes.plan(client, mode, start, end, key.trim(), diagnostics, knownMetroColor, guidedTransit);

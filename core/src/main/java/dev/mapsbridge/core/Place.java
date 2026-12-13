@@ -2,6 +2,7 @@ package dev.mapsbridge.core;
 
 import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
+import java.util.Collections;
 import java.util.Locale;
 
 /** IDs belong to the provider that returned the place. Coordinates retain their source CRS. */
@@ -35,12 +36,20 @@ public final class Place {
         return new Place(provider, id, name, address, coordinates, details, meters);
     }
 
+    /** Photon search and a locally reopened OSM card share the same typed object identity. */
+    public static Place osm(String id, String name, String address, Coordinates point, String category) {
+        if (!id.isEmpty() && !id.matches("[NWR][1-9][0-9]{0,18}") || name.trim().isEmpty()
+                || point.crs != Coordinates.Crs.WGS84) throw new IllegalArgumentException("Invalid OSM place");
+        PlaceDetails details = new PlaceDetails(category, "", "", Double.NaN, -1, Collections.emptyList());
+        return new Place(Provider.OSM, id, name, address, point, details, Double.NaN);
+    }
+
     /** On the tested Maps version, the street markings and satellite imagery use different coordinates. */
     public String mainlandMapsPinUri(boolean alignToSatelliteImagery) {
-        if (coordinates.crs != Coordinates.Crs.GCJ02) {
+        if (coordinates.crs != Coordinates.Crs.GCJ02 && provider != Provider.OSM) {
             throw new IllegalArgumentException("A mainland map pin requires GCJ-02 coordinates");
         }
-        Coordinates point = alignToSatelliteImagery ? coordinates.toWgs84() : coordinates;
+        Coordinates point = alignToSatelliteImagery ? coordinates.toWgs84() : coordinates.toGcj02();
         return mapsPinUri(point, name);
     }
 

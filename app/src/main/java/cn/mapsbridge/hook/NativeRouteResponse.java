@@ -46,6 +46,7 @@ final class NativeRouteResponse {
         return switch (tripId.substring(prefix.length(), end)) {
             case "AMAP" -> Provider.AMAP;
             case "BAIDU" -> Provider.BAIDU;
+            case "OSM" -> Provider.OSM;
             default -> null;
         };
     }

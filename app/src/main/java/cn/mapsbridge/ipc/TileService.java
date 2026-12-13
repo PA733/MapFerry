@@ -2,6 +2,7 @@ package cn.mapsbridge.ipc;
 
 import android.app.Service;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.os.Build;
 import android.os.Handler;
@@ -63,6 +64,8 @@ public final class TileService extends Service {
 
     private final Map<Block, Job> jobs = new LinkedHashMap<>();
     private final Map<Client, Request> requests = new LinkedHashMap<>();
+    private final Map<Client, OsmTileQueue.Request> vectors = new LinkedHashMap<>();
+    private OsmTileQueue osm;
     private final LruCache<Block, Image> cache = new LruCache<>(28 * 1024 * 1024) {
         @Override protected int sizeOf(Block block, Image value) {
             return value.bitmap.getAllocationByteCount();
@@ -86,6 +89,7 @@ public final class TileService extends Service {
         queue = new Handler(thread.getLooper(), this::receive);
         endpoint = new Messenger(queue);
         settings = new SearchSettings(this);
+        osm = new OsmTileQueue(queue, downloads, encoder);
         version = VERSION.get();
         live = new WeakReference<>(this);
     }
@@ -127,12 +131,25 @@ public final class TileService extends Service {
 
     private boolean enqueue(Client client, Messenger reply, TileWire.Request input) {
         if (!settings.mayLoadTiles(input.provider(), input.navigation())) return false;
+        long now = SystemClock.elapsedRealtime();
+        Request request = new Request(client, reply, input.tile(), now + TileWire.TIMEOUT_MS - 400, version);
+        if (input.provider() == Provider.OSM) {
+            requests.put(client, request);
+            boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                    == Configuration.UI_MODE_NIGHT_YES;
+            OsmTileQueue.Request vector = osm.new Request(input.tile(), night,
+                    () -> !closed && request.version == VERSION.get() && request.client.binder.isBinderAlive()
+                            && SystemClock.elapsedRealtime() < request.deadline
+                            && settings.mayLoadTiles(Provider.OSM, input.navigation()),
+                    data -> finish(request, data));
+            vectors.put(client, vector);
+            vector.start();
+            return true;
+        }
         // Recheck the full footprint here too. The IPC caller cannot supply a URL or a custom centre.
         StaticRoadMap frame = StaticRoadMap.covering(input.provider(), input.tile());
         if (frame == null) return false;
         Block key = new Block(input.provider(), frame.area, input.navigation());
-        long now = SystemClock.elapsedRealtime();
-        Request request = new Request(client, reply, input.tile(), now + TileWire.TIMEOUT_MS - 400, version);
         requests.put(client, request);
         Image existing = cache.get(key);
         if (existing != null && existing.expires > now) {
@@ -267,6 +284,11 @@ public final class TileService extends Service {
 
     private void cancel(Client client) {
         if (requests.remove(client) == null) return;
+        OsmTileQueue.Request vector = vectors.remove(client);
+        if (vector != null) {
+            vector.cancel();
+            return;
+        }
         for (Iterator<Job> it = jobs.values().iterator(); it.hasNext();) {
             Job job = it.next();
             if (job.clients.remove(client) == null) continue;
@@ -292,6 +314,7 @@ public final class TileService extends Service {
         scheduled = false;
         for (Request request : new ArrayList<>(requests.values())) finish(request, null);
         cache.evictAll();
+        osm.clear();
     }
 
     @Override public void onDestroy() {

@@ -59,7 +59,8 @@ public final class RoutePlan {
 
     public RoutePlan(Provider provider, Mode mode, int distanceMeters, int durationSeconds, List<Step> steps,
                      boolean arrivalConfirmed, long estimatedArrivalEpochSeconds) {
-        if (provider != Provider.AMAP && provider != Provider.BAIDU || mode == null
+        if (!Provider.online(provider) || mode == null
+                || provider == Provider.OSM && (mode == Mode.TRANSIT || arrivalConfirmed)
                 || arrivalConfirmed && mode == Mode.TRANSIT
                 || estimatedArrivalEpochSeconds < 0 || estimatedArrivalEpochSeconds > 253402300799L
                 || estimatedArrivalEpochSeconds != 0 && mode != Mode.TRANSIT

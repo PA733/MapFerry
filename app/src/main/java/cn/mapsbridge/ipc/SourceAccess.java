@@ -11,21 +11,18 @@ import android.database.MatrixCursor;
 import android.net.Uri;
 
 import java.io.IOException;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.Set;
 
 import cn.mapsbridge.ui.SearchSettings;
+import cn.mapsbridge.ui.SearchSettings.Engine;
 import dev.mapsbridge.core.Provider;
 import dev.mapsbridge.core.RoutePlan;
 
 /** Read-only public provider identity. A grant on this single URI makes the module visible to Maps. */
 public final class SourceAccess extends ContentProvider {
     public static final Uri CURRENT = Uri.parse("content://cn.mapsbridge.source/current");
-
-    /** Query off the UI thread. No permission, old module or incomplete settings leave Maps in control. */
-    public static boolean suggestionsEnabled(Context maps) {
-        return enabled(maps, "suggestions");
-    }
 
     // The GeoXP factory starts before the first Activity is resumed. Check the explicit
     // component here, without starting the module or waiting for Keystore on Maps' main
@@ -41,7 +38,7 @@ public final class SourceAccess extends ContentProvider {
 
     static void publishBasemap(Context module) {
         SearchSettings settings = new SearchSettings(module);
-        boolean available = settings.basemapEnabled() && settings.defaultProvider() != null;
+        boolean available = settings.engines().basemap();
         ComponentName name = new ComponentName(module, TileService.class);
         PackageManager pm = module.getPackageManager();
         int desired = available ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
@@ -51,57 +48,43 @@ public final class SourceAccess extends ContentProvider {
         }
     }
 
-    public static Provider basemapSource(Context maps) {
-        try (Cursor c = maps.getContentResolver().query(CURRENT, new String[]{"source", "basemap"},
-                null, null, null)) {
-            if (c != null && c.moveToFirst() && c.getInt(1) == 1) {
-                Provider source = Provider.valueOf(c.getString(0));
-                if (source == Provider.AMAP || source == Provider.BAIDU) {
-                    keepGrant(maps);
-                    return source;
-                }
-            }
-        } catch (RuntimeException unavailable) {
-            // Old services, unavailable settings and revoked grants use the original map.
-        }
-        return null;
-    }
+    public record MapChoice(Provider source, boolean followTrip) {}
 
-    public static boolean routesEnabled(Context maps) {
-        return enabled(maps, "routes");
-    }
+    public record Selection(boolean search, boolean suggestions, Provider routes, Set<RoutePlan.Mode> navigation,
+                            MapChoice map) {}
 
-    public static boolean navigationEnabled(Context maps) {
-        return enabled(maps, "navigation");
-    }
-
-    public static Set<RoutePlan.Mode> navigationModes(Context maps) {
-        String[] columns = {"navigation", "walkingNavigation", "transitNavigation"};
-        EnumSet<RoutePlan.Mode> modes = EnumSet.noneOf(RoutePlan.Mode.class);
+    /** Read all role grants from a single atomic snapshot off the Maps UI thread. */
+    public static Selection selection(Context maps) {
+        String[] columns = {"search", "suggestions", "routeSource", "navigation", "walkingNavigation",
+                "transitNavigation", "mapSource", "followTrip"};
         try (Cursor c = maps.getContentResolver().query(CURRENT, columns, null, null, null)) {
             if (c != null && c.moveToFirst()) {
-                if (c.getInt(c.getColumnIndexOrThrow(columns[0])) == 1) modes.add(RoutePlan.Mode.DRIVING);
-                if (c.getInt(c.getColumnIndexOrThrow(columns[1])) == 1) modes.add(RoutePlan.Mode.WALKING);
-                if (c.getInt(c.getColumnIndexOrThrow(columns[2])) == 1) modes.add(RoutePlan.Mode.TRANSIT);
+                boolean search = c.getInt(c.getColumnIndexOrThrow("search")) == 1;
+                boolean suggestions = c.getInt(c.getColumnIndexOrThrow("suggestions")) == 1;
+                Provider route = Provider.onlineNamed(c.getString(c.getColumnIndexOrThrow("routeSource")));
+                Provider map = Provider.onlineNamed(c.getString(c.getColumnIndexOrThrow("mapSource")));
+                boolean follow = c.getInt(c.getColumnIndexOrThrow("followTrip")) == 1;
+                EnumSet<RoutePlan.Mode> modes = EnumSet.noneOf(RoutePlan.Mode.class);
+                if (route != null && route.supportsNavigation()) {
+                    if (c.getInt(c.getColumnIndexOrThrow("navigation")) == 1) modes.add(RoutePlan.Mode.DRIVING);
+                    if (c.getInt(c.getColumnIndexOrThrow("walkingNavigation")) == 1) modes.add(RoutePlan.Mode.WALKING);
+                    if (c.getInt(c.getColumnIndexOrThrow("transitNavigation")) == 1) modes.add(RoutePlan.Mode.TRANSIT);
+                }
+                if (map != null) keepGrant(maps);
+                return new Selection(search, search && suggestions, route, modes,
+                        map == null ? null : new MapChoice(map, follow));
             }
-        } catch (RuntimeException oldOrUnavailable) {
-            modes.clear();
-            if (navigationEnabled(maps)) modes.add(RoutePlan.Mode.DRIVING);
-        }
-        return modes;
-    }
-
-    private static boolean enabled(Context maps, String column) {
-        try (Cursor c = maps.getContentResolver().query(CURRENT, new String[]{column}, null, null, null)) {
-            return c != null && c.moveToFirst() && c.getInt(c.getColumnIndexOrThrow(column)) == 1;
         } catch (RuntimeException unavailable) {
-            return false;
+            // Unrecognized columns, unavailable settings and revoked grants use the host flows.
         }
+        return new Selection(false, false, null, EnumSet.noneOf(RoutePlan.Mode.class), null);
     }
 
-    public static void notifyChanged(Context module) {
-        SearchService.sourceSettingsChanged();
-        TileService.settingsChanged();
+    public static void notifyChanged(Context module, SearchSettings.Engines before) {
+        SearchSettings.Engines after = new SearchSettings(module).engines();
+        if (!before.sameSearch(after)) SearchService.sourceSettingsChanged();
+        if (!before.sameRoutes(after)) SearchService.routeSettingsChanged();
+        if (!before.sameMap(after)) TileService.settingsChanged();
         publishBasemap(module);
         module.getContentResolver().notifyChange(CURRENT, null);
     }
@@ -127,40 +110,50 @@ public final class SourceAccess extends ContentProvider {
         if (!CURRENT.equals(uri)) throw new IllegalArgumentException("Unknown source URI");
         if (!SearchWire.MAPS.equals(getCallingPackage())) throw new SecurityException("Maps access only");
         String[] columns = projection == null ? new String[]{"source", "suggestions", "routes", "navigation",
-                "walkingNavigation", "transitNavigation", "basemap"} : projection;
+                "walkingNavigation", "transitNavigation", "basemap", "search", "routeSource", "mapSource",
+                "followTrip"} : projection;
         MatrixCursor result = new MatrixCursor(columns, 1);
         SearchSettings settings = new SearchSettings(getContext());
-        Provider source = settings.defaultProvider();
-        if (source != null) {
-            MatrixCursor.RowBuilder row = result.newRow();
-            Boolean hasCredentials = null;
-            Set<RoutePlan.Mode> navigation = settings.navigationModes();
-            for (String column : columns) {
-                if ("source".equals(column)) {
-                    row.add(source.name());
-                } else {
+        SearchSettings.Engines engines = settings.engines();
+        Provider search = engines.search(), route = engines.selected(Engine.ROUTES), map = engines.selected(Engine.BASEMAP);
+        if (search == null && !engines.routes() && !engines.basemap()) return result;
+        MatrixCursor.RowBuilder row = result.newRow();
+        Set<RoutePlan.Mode> navigation = engines.navigation();
+        EnumMap<Provider, Boolean> usable = new EnumMap<>(Provider.class);
+        for (String column : columns) {
+            switch (column) {
+                case "source" -> row.add(search == null ? null : search.name());
+                case "mapSource" -> row.add(engines.basemap() && canUse(settings, usable, map) ? map.name() : null);
+                case "routeSource" -> row.add(engines.routes() && canUse(settings, usable, route) ? route.name() : null);
+                case "followTrip" -> row.add(engines.followTrip() ? 1 : 0);
+                default -> {
                     boolean enabled = switch (column) {
-                        case "basemap" -> settings.basemapEnabled();
-                        case "routes" -> settings.routesEnabled();
-                        case "navigation" -> navigation.contains(RoutePlan.Mode.DRIVING);
-                        case "walkingNavigation" -> navigation.contains(RoutePlan.Mode.WALKING);
-                        case "transitNavigation" -> navigation.contains(RoutePlan.Mode.TRANSIT);
-                        case "suggestions" -> settings.suggestionsEnabled();
+                        case "search" -> engines.searching() && canUse(settings, usable, search);
+                        case "basemap" -> engines.basemap() && canUse(settings, usable, map);
+                        case "routes" -> engines.routes() && canUse(settings, usable, route);
+                        case "navigation" -> navigation.contains(RoutePlan.Mode.DRIVING) && canUse(settings, usable, route);
+                        case "walkingNavigation" -> navigation.contains(RoutePlan.Mode.WALKING) && canUse(settings, usable, route);
+                        case "transitNavigation" -> navigation.contains(RoutePlan.Mode.TRANSIT) && canUse(settings, usable, route);
+                        case "suggestions" -> engines.suggestions() && canUse(settings, usable, search);
                         default -> throw new IllegalArgumentException("Unknown source property");
                     };
-                    if (enabled && hasCredentials == null) {
-                        try {
-                            SearchSettings.Profile profile = settings.load(source);
-                            hasCredentials = profile != null && !profile.key.isEmpty();
-                        } catch (IOException unreadable) {
-                            hasCredentials = false;
-                        }
-                    }
-                    row.add(enabled && Boolean.TRUE.equals(hasCredentials) ? 1 : 0);
+                    row.add(enabled ? 1 : 0);
                 }
             }
         }
         return result;
+    }
+
+    private static boolean canUse(SearchSettings settings, EnumMap<Provider, Boolean> available, Provider source) {
+        if (source == Provider.OSM) return true;
+        return available.computeIfAbsent(source, selected -> {
+            try {
+                SearchSettings.Profile profile = settings.load(selected);
+                return profile != null && !profile.key.isEmpty();
+            } catch (IOException unreadable) {
+                return false;
+            }
+        });
     }
 
     @Override public String getType(Uri uri) {

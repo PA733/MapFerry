@@ -51,13 +51,15 @@ def main():
             (folder / (name + ".java")).write_text(body)
         files = [HERE.parent / "history/transport/Handler.java", HERE.parent / "routes/transport/Log.java",
                  HERE.parent / "routes/transport/Looper.java", *folder.glob("*.java")]
-        files += [HOOK / (name + ".java") for name in ("NativeProto", "PaintTile", "PaintQueue", "KeywordRequestShape", "HostSymbols",
+        files += [HOOK / (name + ".java") for name in ("NativeProto", "PaintTile", "PaintQueue", "OsmPaint", "OsmStyle", "KeywordRequestShape", "HostSymbols",
                                                         "NativeQueryExecution", "NativePlaceResponse",
                                                         "NativeSuggestions", "NativeSuggestionsModel")]
         files += [HERE / "SearchClient.java", ROOT / "core/src/main/java/dev/mapsbridge/core/Coordinates.java"]
         files += [ROOT / "core/src/main/java/dev/mapsbridge/core" / (name + ".java")
-                  for name in ("RoadTile", "MainlandRegion", "MainlandBoundaryData", "PearlRiverBoundary")]
-        tests = ["PaintTileTest", "PaintQueueTest", "KeywordRequestShapeTest", "QueryTransportFixture", "SuggestionTransportFixture"]
+                  for name in ("RoadTile", "MainlandRegion", "MainlandBoundaryData", "PearlRiverBoundary",
+                               "OsmPaths", "OsmVectorTile", "MvtReader", "PlaceDetails")]
+        files.append(ROOT / "core/src/test/java/dev/mapsbridge/core/VectorFixture.java")
+        tests = ["PaintTileTest", "PaintQueueTest", "OsmPaintTest", "KeywordRequestShapeTest", "QueryTransportFixture", "SuggestionTransportFixture"]
         files.extend(HERE / (test + ".java") for test in tests)
         subprocess.run(["javac", "--release", "17", "-encoding", "UTF-8", "-cp", android,
                         "-d", folder, *files], check=True)

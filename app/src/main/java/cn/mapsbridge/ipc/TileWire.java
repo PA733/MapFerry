@@ -13,6 +13,7 @@ import java.nio.ByteBuffer;
 import java.util.function.Consumer;
 
 import dev.mapsbridge.core.Provider;
+import dev.mapsbridge.core.OsmVectorTile;
 import dev.mapsbridge.core.RoadTile;
 import dev.mapsbridge.core.RoutePlan;
 
@@ -28,7 +29,8 @@ final class TileWire {
 
     record Request(Provider provider, RoadTile tile, RoutePlan.Mode navigation) {
         Request {
-            if (provider != Provider.AMAP && provider != Provider.BAIDU || tile.zoom() < 12 || !tile.mayBeMainland()) {
+            if (!Provider.online(provider) || tile.zoom() < (provider == Provider.OSM ? OsmVectorTile.MIN_ZOOM : 12)
+                    || !tile.mayBeMainland()) {
                 throw new IllegalArgumentException();
             }
         }

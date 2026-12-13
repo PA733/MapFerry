@@ -67,6 +67,9 @@ final class NativePlaceResponse {
             Wire row = new Wire();
             row.message(1, point(place.latitude, place.longitude));
             row.text(3, place.name);
+            // Distinguish homonymous OSM towers, stations and platforms without
+            // changing the selected title, search query or identity.
+            if (!place.details.category.isEmpty()) row.text(7, place.details.category);
             if (place.address != null && !place.address.isEmpty()) {
                 row.text(4, place.address); // Result list address.
                 if (place.alias != null) row.text(24, place.address); // Formatted place sheet address.
@@ -180,8 +183,11 @@ final class NativePlaceResponse {
         }
 
         void number(int tag, double value) {
+            fixed64(tag, Double.doubleToRawLongBits(value));
+        }
+
+        void fixed64(int tag, long bits) {
             varint(tag << 3 | 1);
-            long bits = Double.doubleToRawLongBits(value);
             for (int shift = 0; shift < Long.SIZE; shift += Byte.SIZE) write((int) (bits >>> shift));
         }
 
@@ -196,12 +202,15 @@ final class NativePlaceResponse {
         }
 
         void decimal(int tag, float value) {
+            fixed32(tag, Float.floatToRawIntBits(value));
+        }
+
+        void fixed32(int tag, int bits) {
             varint(tag << 3 | 5);
-            int bits = Float.floatToRawIntBits(value);
             for (int shift = 0; shift < Integer.SIZE; shift += Byte.SIZE) write(bits >>> shift);
         }
 
-        private void varint(int value) {
+        void varint(int value) {
             varint(Integer.toUnsignedLong(value));
         }
 
