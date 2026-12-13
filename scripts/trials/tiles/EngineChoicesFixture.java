@@ -19,6 +19,8 @@ public final class EngineChoicesFixture {
         settings.select(Engine.BASEMAP, Provider.OSM);
         require(!settings.mayLoadTiles(Provider.OSM, null));
         settings.setEnabled(Preference.BASEMAP, true);
+        settings.setEnabled(Preference.MAP_PLACES, true);
+        require(settings.engines().markers() == null && !settings.isEnabled(Preference.MAP_PLACES));
         require(settings.defaultProvider() == null && settings.mayLoadTiles(Provider.OSM, null));
         require(!settings.routesEnabled() && !settings.suggestionsEnabled() && !settings.nearbyEnabled());
         settings.select(Engine.ROUTES, Provider.OSM);
@@ -38,6 +40,24 @@ public final class EngineChoicesFixture {
         // A v0.14.0 file had no role overrides and implicit search when configured.
         String legacy = "default=AMAP\nAMAP=fixture\nBAIDU=fixture\nproviderRoutes=true\n"
                 + "providerBasemap=true\nwalkingNavigation=true\nproviderSuggestions=true\n";
+        Files.write(file.toPath(), (legacy + "mapSource=OSM\n").getBytes());
+        var original = settings.engines();
+        require(original.markers() == null);
+        settings.setEnabled(Preference.MAP_PLACES, true);
+        var marked = settings.engines();
+        require(marked.allowsMarkers(Provider.OSM, Provider.AMAP) && !marked.allowsMarkers(Provider.OSM, Provider.BAIDU)
+                && !marked.allowsMarkers(Provider.AMAP, Provider.AMAP) && !marked.sameMap(original)
+                && marked.sameSearch(original) && marked.sameRoutes(original) && !settings.nearbyEnabled());
+        String savedMarkers = new String(Files.readAllBytes(file.toPath()));
+        Files.write(file.toPath(), savedMarkers.replace("default=AMAP", "default=BAIDU").getBytes());
+        require(!settings.engines().sameMap(marked) && settings.engines().allowsMarkers(Provider.OSM, Provider.BAIDU));
+        settings.setEnabled(Preference.SEARCH, false);
+        require(settings.engines().markers() == null && settings.engines().basemap());
+        settings.setEnabled(Preference.SEARCH, true);
+        settings.setEnabled(Preference.BASEMAP, false);
+        require(settings.engines().markers() == null && settings.engines().searching());
+        settings.forget(Provider.BAIDU);
+        require(!settings.isEnabled(Preference.MAP_PLACES));
         // Choosing the same provider explicitly must survive a later search change.
         for (Engine pinned : Engine.values()) {
             Files.write(file.toPath(), legacy.getBytes());
@@ -84,6 +104,8 @@ public final class EngineChoicesFixture {
         require(!settings.mayLoadTiles(Provider.AMAP, Mode.WALKING));
         Files.write(file.toPath(), ("default=OSM\nOSM=fixture\nproviderRoutes=true\nproviderBasemap=true\n"
                 + "mapSource=OSM\nrouteSource=OSM\n").getBytes());
+        settings.setEnabled(Preference.MAP_PLACES, true);
+        require(settings.engines().markers() == null);
         settings.forget(Provider.OSM);
         require(settings.defaultProvider() == null && settings.routesEnabled() && settings.mayLoadTiles(Provider.OSM, null));
         Files.delete(file.toPath());

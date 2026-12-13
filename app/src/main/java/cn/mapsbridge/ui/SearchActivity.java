@@ -61,6 +61,7 @@ public final class SearchActivity extends Activity {
     private Switch preferNearby;
     private Switch providerSuggestions;
     private Switch providerBasemap;
+    private Switch mapPlaces;
     private Switch providerRoutes;
     private Switch drivingNavigation;
     private Switch walkingNavigation;
@@ -105,6 +106,7 @@ public final class SearchActivity extends Activity {
         preferNearby = findViewById(R.id.prefer_nearby);
         providerSuggestions = findViewById(R.id.provider_suggestions);
         providerBasemap = findViewById(R.id.provider_basemap);
+        mapPlaces = findViewById(R.id.map_places);
         providerRoutes = findViewById(R.id.provider_routes);
         drivingNavigation = findViewById(R.id.driving_navigation);
         walkingNavigation = findViewById(R.id.walking_navigation);
@@ -271,6 +273,12 @@ public final class SearchActivity extends Activity {
         showPreference(preferNearby, SearchSettings.Preference.NEARBY, engines, providerSearch.isChecked());
         showPreference(providerSuggestions, SearchSettings.Preference.SUGGESTIONS, engines, providerSearch.isChecked());
         showPreference(providerBasemap, SearchSettings.Preference.BASEMAP, engines, map != null);
+        boolean canMark = engines.basemap() && engines.searching() && engines.search().needsKey();
+        showPreference(mapPlaces, SearchSettings.Preference.MAP_PLACES, engines, canMark);
+        ((TextView) findViewById(R.id.map_places_hint)).setText(canMark
+                ? getString(map == Provider.OSM ? R.string.map_places_osm : R.string.map_places_raster,
+                        providerName(engines.search()))
+                : getString(mapPlaces.isChecked() ? R.string.map_places_paused : R.string.map_places_unavailable));
         showPreference(providerRoutes, SearchSettings.Preference.ROUTES, engines, routes != null);
         boolean guide = routes != null && routes.supportsNavigation() && providerRoutes.isChecked();
         findViewById(R.id.navigation_options).setVisibility(guide ? View.VISIBLE : View.GONE);

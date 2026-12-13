@@ -32,7 +32,7 @@ public final class PlaceSearch {
     private static final int MAX_SUGGESTIONS = 10;
     private static final String AMAP_SUGGESTION = "/v3/assistant/inputtips";
     private static final String BAIDU_SUGGESTION = "/place/v3/suggestion";
-    private enum ResponseKind { SEARCH, NEARBY, SUGGESTION }
+    private enum ResponseKind { SEARCH, NEARBY, SUGGESTION, MARKERS }
     private enum SearchScope { FIXED_CITY, RELEVANCE, NEARBY }
     // Prefixes of mainland province-level administrative division codes.
     private static final Pattern MAINLAND_ADCODE = Pattern.compile(
@@ -247,6 +247,49 @@ public final class PlaceSearch {
         return searchWithScope(provider, null, SearchScope.NEARBY, center.toGcj02(), query, key, signingKey);
     }
 
+    /** A single page for the approved display area. No typed query, city or GPS fix. */
+    public List<Place> mapPlaces(Provider provider, MarkerWindow window, String key, String signingKey)
+            throws IOException {
+        if (provider != Provider.AMAP && provider != Provider.BAIDU || key == null || key.trim().isEmpty()
+                || window == null) return Collections.emptyList();
+        int radius = window.radius();
+        if (radius == 0) return Collections.emptyList();
+        Coordinates center = window.point();
+        boolean amap = provider == Provider.AMAP;
+        String types = switch (window.zoom()) {
+            case 9, 10 -> amap ? "110201|110202|150104" : "风景区$公园$火车站$飞机场";
+            case 11, 12 -> amap ? "110201|110202|150104|150200|090101|060101"
+                    : "旅游景点$公园$火车站$高等院校$综合医院$购物中心";
+            case 13, 14 -> amap ? "110201|110202|110101|150500|141201|090101|060101"
+                    : "旅游景点$公园$地铁站$博物馆$高等院校$综合医院$购物中心$酒店";
+            case 15, 16 -> amap ? "120000|150000|110000|140000|090000|060100|100000"
+                    : "房地产$交通设施$旅游景点$教育培训$医疗$购物$酒店";
+            case 17, 18 -> amap ? "120000|150000|110000|140000|090000|060000|100000|050000|070000"
+                    : "房地产$交通设施$旅游景点$教育培训$医疗$购物$酒店$美食$生活服务$公司企业";
+            default -> null;
+        };
+        if (types == null) return Collections.emptyList();
+        String url;
+        if (amap) {
+            url = "https://restapi.amap.com/v5/place/around?location=" + encodedAmapLocation(center)
+                    + "&radius=" + radius + "&sortrule=weight&types=" + encode(types)
+                    + "&page_size=25&page_num=1&key=" + encode(key.trim());
+        } else {
+            url = baiduSignedUrl("/place/v3/around?location=" + encodedBaiduLocation(center)
+                    + "&radius=" + radius + "&radius_limit=true&query=" + encode(types)
+                    + "&coord_type=2&ret_coordtype=gcj02ll&extensions_adcode=true&scope=2"
+                    + "&page_size=20&page_num=0&output=json&ak=" + encode(key.trim()), signingKey);
+        }
+        List<Place> result = new ArrayList<>();
+        Set<String> ids = new HashSet<>();
+        for (Place place : parse(provider, fetch(url), ResponseKind.MARKERS, null)) {
+            if (supportsDetailId(place.id) && place.name.length() <= 120 && center.distanceMetersTo(place.coordinates) <= radius
+                    && ids.add(place.id)) result.add(place);
+            if (result.size() >= (provider == Provider.AMAP ? 25 : 20)) break;
+        }
+        return result;
+    }
+
     /** Asks the selected provider for the city of an authorized location to use as a ranking hint. */
     public String resolveSearchCity(Provider provider, Coordinates center, String key, String signingKey)
             throws IOException {
@@ -426,6 +469,11 @@ public final class PlaceSearch {
             boolean suggestion = BAIDU_SUGGESTION.equals(url.getPath()) || AMAP_SUGGESTION.equals(url.getPath());
             connection.setConnectTimeout(suggestion ? 2000 : 5000);
             connection.setReadTimeout(suggestion ? 2000 : 8000);
+            if (url.getPath().equals("/v5/place/around") && url.getQuery().contains("&sortrule=weight&")
+                    || url.getPath().equals("/place/v3/around") && url.getQuery().contains("&scope=2&")) {
+                connection.setConnectTimeout(1000);
+                connection.setReadTimeout(1200);
+            }
             if (AmapLineColors.PATH.equals(url.getPath())) {
                 connection.setConnectTimeout(800);
                 connection.setReadTimeout(1000);
@@ -490,7 +538,10 @@ public final class PlaceSearch {
                         if (point.latitude == 0 || point.longitude == 0 || !suggestedIds.add(id)) continue;
                         if (address.isEmpty()) address = string(row, "district");
                     }
-                    results.add(new Place(provider, id, name, address, point));
+                    if (kind == ResponseKind.MARKERS) {
+                        results.add(new Place(provider, id, name, address, point,
+                                amap ? PlaceDetails.fromAmap(row) : PlaceDetails.fromBaidu(row), Double.NaN));
+                    } else results.add(new Place(provider, id, name, address, point));
                     if (suggestion && results.size() == MAX_SUGGESTIONS) break;
                 } catch (JSONException | IllegalArgumentException invalidPoint) {
                     // A single unusable POI should not hide other results.

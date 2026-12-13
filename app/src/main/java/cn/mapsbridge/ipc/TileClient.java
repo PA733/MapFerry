@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import dev.mapsbridge.core.Provider;
+import dev.mapsbridge.core.MarkerWindow;
 import dev.mapsbridge.core.RoadTile;
 import dev.mapsbridge.core.RoutePlan;
 
@@ -41,13 +42,31 @@ public final class TileClient implements AutoCloseable {
     }
 
     public void load(Provider provider, RoadTile tile, RoutePlan.Mode navigation, Consumer<byte[]> callback) {
-        if (pending.size() >= TileWire.CAPACITY) {
+        load(provider, tile, navigation, null, null, callback);
+    }
+
+    public void load(Provider provider, RoadTile tile, RoutePlan.Mode navigation, Provider markers,
+                     MarkerWindow window, Consumer<byte[]> callback) {
+        boolean enabled = markers != null && provider == Provider.OSM && tile.supportsMarkers();
+        boolean overview = enabled && tile.overview() && window != null && window.includes(tile);
+        load(new TileWire.Request(provider, tile, navigation, enabled, overview ? markers : null,
+                overview ? window : null), callback);
+    }
+
+    public void loadMarkers(Provider provider, RoadTile tile, Provider markers, MarkerWindow window,
+                            Consumer<byte[]> callback) {
+        load(new TileWire.Request(provider, tile, null, false, markers, window), callback);
+    }
+
+    private void load(TileWire.Request request, Consumer<byte[]> callback) {
+        // Always leave room for incoming road tiles when a pan outruns place search.
+        if (pending.size() >= (request.markersOnly() ? TileWire.CAPACITY / 2 : TileWire.CAPACITY)) {
             callback.accept(null);
             return;
         }
-        Waiting job = new Waiting(++sequence, new TileWire.Request(provider, tile, navigation), callback);
+        Waiting job = new Waiting(++sequence, request, callback);
         pending.put(job.id, job);
-        worker.postDelayed(job, TileWire.TIMEOUT_MS);
+        worker.postDelayed(job, request.markersOnly() ? TileWire.MARKER_TIMEOUT_MS : TileWire.TIMEOUT_MS);
         if (service != null) {
             job.send();
         } else if (connection == null) {

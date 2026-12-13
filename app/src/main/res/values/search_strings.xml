@@ -41,6 +41,11 @@
     <string name="search_provider_suggestions">使用地点来源的搜索联想</string>
     <string name="search_provider_suggestions_help">在大陆输入时，停顿后会把关键词发送给地点来源。开启位置参考且城市留空时，也可发送当前位置。</string>
     <string name="provider_basemap">地图显示</string>
+    <string name="map_places">在地图上显示搜索来源的地点</string>
+    <string name="map_places_unavailable">请开启地图显示和地点搜索，并选择高德或百度作为地点来源。</string>
+    <string name="map_places_paused">已暂停。开启地图显示和地点搜索，并选择高德或百度作为地点来源后恢复。</string>
+    <string name="map_places_osm">在城市概览中显示%1$s的主要地标，放大后显示车站、商户等地点。会向当前地点来源发送浏览区域，消耗搜索额度。</string>
+    <string name="map_places_raster">在原图上添加%1$s的地点图钉，放大后显示更多地点。会向当前地点来源发送浏览区域，消耗搜索额度。</string>
     <string name="provider_basemap_help">浏览大陆街区时发送地图范围和缩放级别，消耗静态图额度。首次开启后请重启 Google 地图。</string>
     <string name="osm_map_help">浏览大陆地图时，向 OpenFreeMap 发送地图范围和缩放级别。首次开启后请重启 Google 地图。</string>
     <string name="provider_routes">路径规划</string>

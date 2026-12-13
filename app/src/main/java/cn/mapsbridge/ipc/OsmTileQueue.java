@@ -7,6 +7,7 @@ import android.util.LruCache;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,9 @@ import dev.mapsbridge.core.RoadTile;
 
 /** Fan out by WGS84 source cell, fan in by GCJ-02 display cell. Confined to the tile handler. */
 final class OsmTileQueue {
+    interface Landmarks {
+        void load(Consumer<List<OsmPaint.Marker>> done);
+    }
     private static final String TAG = "MapsBridgeTile";
     private static final long FRESH_MS = 5 * 60_000;
     private static final long STALE_IF_ERROR_MS = 10 * 60_000;
@@ -51,6 +55,8 @@ final class OsmTileQueue {
     final class Request {
         final RoadTile target;
         final boolean night;
+        final boolean separatePois;
+        final Landmarks landmarks;
         final BooleanSupplier allowed;
         final Consumer<byte[]> callback;
         final List<Fetch> dependencies = new ArrayList<>(4);
@@ -58,8 +64,15 @@ final class OsmTileQueue {
         volatile boolean cancelled;
 
         Request(RoadTile target, boolean night, BooleanSupplier allowed, Consumer<byte[]> callback) {
+            this(target, night, false, null, allowed, callback);
+        }
+
+        Request(RoadTile target, boolean night, boolean separatePois, Landmarks landmarks,
+                BooleanSupplier allowed, Consumer<byte[]> callback) {
             this.target = target;
             this.night = night;
+            this.separatePois = separatePois;
+            this.landmarks = landmarks;
             this.allowed = allowed;
             this.callback = callback;
         }
@@ -89,10 +102,18 @@ final class OsmTileQueue {
         }
 
         private void encode() {
+            if (landmarks != null && !cancelled && allowed.getAsBoolean()) landmarks.load(this::encode);
+            else encode(Collections.emptyList());
+        }
+
+        private void encode(List<OsmPaint.Marker> places) {
+            if (cancelled) return;
             encoder.execute(() -> {
                 byte[] bytes = null;
                 try {
-                    if (!cancelled && allowed.getAsBoolean()) bytes = OsmPaint.render(target, sources, night);
+                    if (!cancelled && allowed.getAsBoolean()) {
+                        bytes = OsmPaint.render(target, sources, night, separatePois, places);
+                    }
                 } catch (IOException | RuntimeException | OutOfMemoryError invalid) {
                     trace("vector-encoding-unavailable");
                 }

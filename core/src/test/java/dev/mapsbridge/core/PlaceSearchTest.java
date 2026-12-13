@@ -32,6 +32,7 @@ public final class PlaceSearchTest {
         Locale original = Locale.getDefault(Locale.Category.FORMAT);
         try {
             Locale.setDefault(Locale.Category.FORMAT, Locale.GERMANY);
+            MapPlacesTest.run();
             checkCityBias(Provider.AMAP, TIANANMEN);
             checkCityBias(Provider.BAIDU, TIANANMEN);
         } finally {

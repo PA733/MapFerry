@@ -21,9 +21,11 @@ final class OsmStyle {
     private final Map<String, Baseline> baselines = new LinkedHashMap<>();
     private final OsmPaint.Plane base, labels;
     private final int zoom;
+    private final boolean providerLabels;
     private final int water, green, road, border, text;
 
-    OsmStyle(OsmPaint.Plane base, OsmPaint.Plane labels, int zoom) {
+    OsmStyle(OsmPaint.Plane base, OsmPaint.Plane labels, int zoom, boolean providerLabels) {
+        this.providerLabels = providerLabels;
         this.base = base;
         this.labels = labels;
         this.zoom = zoom;
@@ -169,6 +171,7 @@ final class OsmStyle {
             case "poi" -> {
                 int rank = Math.max(t.rank(), 1);
                 if (zoom < 14 || zoom < 17 && rank > (zoom == 14 ? 3 : zoom == 15 ? 8 : 18)) return;
+                if (providerLabels && zoom < 16 && (rank > 1 || t.category().equals("bus"))) return;
                 marker = true;
                 color = switch (t.category()) {
                     case "bus", "railway", "ferry_terminal" -> base.color(0x186ac2, 0x8cbcff);
@@ -183,6 +186,16 @@ final class OsmStyle {
                 priority = 10000 - Math.min(160, rank) * 25;
             }
             case "place" -> {
+                // At city scale the source also contains whole grids of villages, towns and
+                // neighbourhoods. Keep administrative labels ahead of nearby landmarks.
+                if (providerLabels && zoom <= 15) {
+                    boolean admin = name.endsWith("区") || name.endsWith("县") || name.endsWith("市");
+                    boolean city = "city".equals(t.category());
+                    if (!admin && !city && zoom <= 13) return;
+                    if (!admin && !city && (t.rank() > 22 || name.endsWith("街道"))) return;
+                    if (zoom >= 13 && city && name.endsWith("市")) return;
+                    if (zoom == 9 && t.rank() > 14) return;
+                }
                 size = switch (t.category()) {
                     case "city" -> 16;
                     case "town" -> 13;
@@ -193,7 +206,10 @@ final class OsmStyle {
                 priority = 11000 + 80 * size;
             }
             case "water_name" -> color = base.color(0x206b97, 0x8ac8ee);
-            case "park", "mountain_peak" -> color = base.color(0x1e7446, 0x80d6ac);
+            case "park", "mountain_peak" -> {
+                if (providerLabels && zoom < 14 && t.layer().equals("mountain_peak") && t.rank() > 1) return;
+                color = base.color(0x1e7446, 0x80d6ac);
+            }
             case "housenumber" -> {
                 if (zoom < 18) return;
                 size = 10;
@@ -205,7 +221,7 @@ final class OsmStyle {
         if (!name.isEmpty() || marker && zoom >= 17) names.add(new Name(xy, name, color, size, priority, marker));
     }
 
-    void finish() {
+    void finish(boolean separatePois) {
         fills.sort(Comparator.comparingInt(Fill::level));
         for (Fill fill : fills) base.area(fill.paths, fill.color, fill.level);
         strokes.sort(Comparator.comparingInt(Stroke::level));
@@ -214,7 +230,8 @@ final class OsmStyle {
         names.sort(Comparator.comparingInt(Name::priority).reversed());
         for (int i = 0; i < Math.min(180, names.size()); i++) {
             Name name = names.get(i);
-            if (name.marker) base.point(name.position, name.color);
+            // A successful replacement can then drop both the original glyph and PointOps together.
+            if (name.marker) (separatePois ? labels : base).point(name.position, name.color);
             if (!name.value.isEmpty()) {
                 // Overview requests can omit the additive plane entirely. Keep
                 // towns, districts and water names on the base with the roads.

@@ -12,6 +12,7 @@ import java.util.zip.InflaterInputStream;
 import dalvik.system.PathClassLoader;
 import cn.mapsbridge.hook.NativePlaceResponse.Wire;
 import dev.mapsbridge.core.OsmVectorTile;
+import dev.mapsbridge.core.RoadTile;
 import dev.mapsbridge.core.VectorFixture;
 
 /** Parse the identical synthetic MVT through both actual Maps APK codecs. No RPCs or live hooks. */
@@ -41,7 +42,54 @@ public final class PaintResponseArt {
         return ((List<?>) field(owner, name)).get(0);
     }
 
+    // Exercise the extension copy used by bkym.f, without rendering or sending an ID.
+    private void verifyFeatureId(long high, long low, boolean present) throws Exception {
+        Class<?> registryType = loader.loadClass("com.google.protobuf.ExtensionRegistryLite");
+        Object registry = registryType.getConstructor().newInstance();
+        Object source = loader.loadClass("ciik").getField("V").get(null);
+        Object target = loader.loadClass("cilk").getField("w").get(null);
+        registryType.getMethod("c", loader.loadClass("cnrf")).invoke(registry, source);
+        Wire data = new Wire();
+        data.fixed64(3, high);
+        data.fixed64(4, low);
+        data.integer(7, 1);
+        Class<?> proto = loader.loadClass("cnrh");
+        Object parsed;
+        if (present) {
+            byte[] vector = OsmPaint.markers(new RoadTile(17, 107914, 49664),
+                    Collections.singletonList(new OsmPaint.Marker(1100, 1700, "测试馆", "公园", high, low)),
+                    false, "测试来源");
+            Object instance = loader.loadClass("ciij").getField("a").get(null);
+            Object tile = proto.getMethod("parseFrom", proto, byte[].class, registryType)
+                    .invoke(null, instance, vector, registry);
+            parsed = first(field(tile, "j"), "c");
+            check("测试馆".equals(field(first(field(parsed, "f"), "c"), "c")));
+        } else {
+            parsed = loader.loadClass("cikj").getField("a").get(null);
+        }
+
+        Class<?> copy = loader.loadClass("cbbb"), feature = loader.loadClass("cilh");
+        Class<?> extension = loader.loadClass("cnqr");
+        Object mapper = copy.getConstructor(loader.loadClass("cnrc"), feature)
+                .newInstance(parsed, feature.getField("a").get(null));
+        copy.getMethod("e", extension, extension).invoke(mapper, source, target);
+        Object result = copy.getMethod("d").invoke(mapper);
+        Wire expected = new Wire();
+        if (present) expected.message(25000019, data);
+        check(Arrays.equals(expected.toByteArray(), (byte[]) serialize.invoke(result)));
+        if (!present) return;
+        Object payload = feature.getMethod("q", extension).invoke(result, target);
+        Object id = loader.loadClass("bkal").getMethod("d", loader.loadClass("ciju"))
+                .invoke(null, payload);
+        check((long) field(id, "b") == high && (long) field(id, "c") == low);
+    }
+
     private void verify() throws Exception {
+        if (!archive) {
+            verifyFeatureId(0x123456789L, -7L, true);
+            verifyFeatureId(-9L, 0x987654321L, true);
+            verifyFeatureId(0, 0, false);
+        }
         GeoXpTiles bridge = new GeoXpTiles(loader, archive ? GeoXpTiles.Revision.MAPS_26_48 : GeoXpTiles.Revision.MAPS_26_49);
         Class<?> status = loader.loadClass(archive ? "azvu" : "azyd");
         for (GeoXpTiles.Failure error : GeoXpTiles.Failure.values()) {

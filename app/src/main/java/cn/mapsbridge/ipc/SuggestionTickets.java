@@ -38,7 +38,7 @@ final class SuggestionTickets {
     synchronized Alias reserve(PlaceAliasStore store) {
         Alias number = numbers == null ? null : numbers.take(store);
         if (number != null) return number;
-        numbers = store.reserveSuggestions();
+        numbers = store.reserveNumbers();
         return numbers.take(store);
     }
 

@@ -210,6 +210,7 @@ final class NativeDetailTransport {
         final long deadline = SystemClock.uptimeMillis() + 25_000;
         final Runnable watch = this::check;
         boolean fetchingOnline, closed, sawPublication;
+        SearchClient.Result localMarker;
         Runnable routerCancel;
 
         Pending(Object handle, Object proto) throws IllegalAccessException {
@@ -293,6 +294,10 @@ final class NativeDetailTransport {
             if (fetchingOnline) return SearchClient.fetchAliasDetails(context, h, l, openedSuggestion(proto), cb);
             return resolve(h, l, new SearchClient.AliasListener() {
                 public void onUnavailable() { cb.onUnavailable(); }
+                @Override public void onMapPlace(PlaceAliasStore.PlaceRef ref, SearchClient.Result snapshot) {
+                    localMarker = snapshot;
+                    cb.onResult(snapshot);
+                }
                 public void onResolved(PlaceAliasStore.PlaceRef ref) {
                     if (ref == null) cb.onMissing();
                     else cb.onUnavailable();
@@ -327,7 +332,7 @@ final class NativeDetailTransport {
         @Override public void onUnavailable() { deliver(null, false); }
         @Override public void onOwned(SearchClient.Result row) {
             if (closed) return;
-            try { deliver(eligible() ? detailResponse(row) : null, false); }
+            try { deliver(row == localMarker || eligible() ? detailResponse(row) : null, false); }
             catch (ReflectiveOperationException | RuntimeException failure) {
                 Log.w(TAG, "detail-response-invalid " + failure.getClass().getSimpleName());
                 onUnavailable();

@@ -58,6 +58,7 @@ public final class SearchClient implements AutoCloseable {
     public interface AliasListener {
         /** A null place is an authoritative miss in the local registry. */
         void onResolved(PlaceAliasStore.PlaceRef place);
+        default void onMapPlace(PlaceAliasStore.PlaceRef place, Result snapshot) { onResolved(place); }
         void onUnavailable();
     }
 
@@ -162,7 +163,11 @@ public final class SearchClient implements AutoCloseable {
                 callback.onUnavailable();
                 return;
             }
-            callback.onResolved(ref);
+            if (ref != null && msg.getData().containsKey(SearchWire.ALIAS_HIGH)) {
+                Result snapshot = new Result(msg.getData());
+                if (matches(snapshot, high, low) && snapshot.id.equals(ref.poiId)) callback.onMapPlace(ref, snapshot);
+                else callback.onUnavailable();
+            } else callback.onResolved(ref);
         });
     }
 
@@ -181,16 +186,20 @@ public final class SearchClient implements AutoCloseable {
             }
             if (msg != null && msg.what == SearchWire.PLACE_DETAILS) {
                 Result place = new Result(msg.getData());
-                if (place.alias != null && place.alias.high == high && place.alias.low == low
-                        && SearchWire.completeId(place.id) && place.name != null && !place.name.trim().isEmpty()
-                        && place.address != null && place.latitude >= -90 && place.latitude <= 90
-                        && place.longitude >= -180 && place.longitude <= 180) {
+                if (matches(place, high, low)) {
                     callback.onResult(place);
                     return;
                 }
             }
             callback.onUnavailable();
         });
+    }
+
+    private static boolean matches(Result place, long high, long low) {
+        return place.alias != null && place.alias.high == high && place.alias.low == low
+                && SearchWire.completeId(place.id) && place.name != null && !place.name.trim().isEmpty()
+                && place.address != null && place.latitude >= -90 && place.latitude <= 90
+                && place.longitude >= -180 && place.longitude <= 180;
     }
 
     private static Runnable requestAlias(Context context, long high, long low, int kind, boolean openedSuggestion,

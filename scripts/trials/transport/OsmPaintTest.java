@@ -23,6 +23,10 @@ final class OsmPaintTest {
     private static final RoadTile CELL = VectorFixture.CELL;
 
     private static Message unpack(byte[] reply) throws IOException {
+        return unpack(reply, CELL, false);
+    }
+
+    private static Message unpack(byte[] reply, RoadTile expected, boolean raster) throws IOException {
         ByteBuffer field = new Message(ByteBuffer.wrap(reply)).message(1).single(3).bytes(2);
         byte[] payload = new byte[field.remaining()];
         field.get(payload);
@@ -31,10 +35,11 @@ final class OsmPaintTest {
         try (var stream = new InflaterInputStream(new ByteArrayInputStream(payload), deflate)) {
             Message tile = new Message(ByteBuffer.wrap(stream.readAllBytes()));
             Message cell = tile.message(1);
-            check(cell.integer(1, 0) == CELL.zoom() && cell.integer(2, 0) == CELL.x() && cell.integer(3, 0) == CELL.y());
+            check(cell.integer(1, 0) == expected.zoom() && cell.integer(2, 0) == expected.x()
+                    && cell.integer(3, 0) == expected.y());
             check(tile.message(2).integer(1, 0) == 3 && tile.message(2).integer(2, 0) == 1);
-            check(tile.integer(14, 0) == 2 && !tile.hasAny(11));
-            check(string(tile.message(13).message(1), 1).contains("OpenStreetMap"));
+            check(tile.integer(14, 0) == 2 && tile.hasAny(11) == raster);
+            if (expected.equals(CELL)) check(string(tile.message(13).message(1), 1).contains("OpenStreetMap"));
             return tile;
         } finally {
             deflate.end();
@@ -161,12 +166,85 @@ final class OsmPaintTest {
         check(delivered.size() == 2 && delivered.get(1) == null);
     }
 
+    private static void markers(boolean vector) throws Exception {
+        Handler.reset();
+        RoadTile cell = new RoadTile(17, 107914, 49664);
+        byte[] jpeg = {(byte) 0xff, (byte) 0xd8, 1, 2, 3, (byte) 0xff, (byte) 0xd9};
+        OsmPaint.Plane base = new OsmPaint.Plane(cell, false), labels = new OsmPaint.Plane(cell, false);
+        base.label(new int[]{22, 23}, "测试区", -1, 12, 12000, false);
+        labels.label(new int[]{33, 44}, "旧标记", -1, 12, 9000, true);
+        var pair = new PaintTile.Planes(base.finish(), labels.finish());
+        byte[] plain = vector ? pair.labels() : PaintTile.response(cell, jpeg);
+        long high = 0xfff10123456789abL;
+        var first = new OsmPaint.Marker(100, 200, "测试馆", "博物馆", high, -1);
+        var second = new OsmPaint.Marker(400, 500, "测试馆", "公园", high, -2);
+        byte[] extra = OsmPaint.markers(cell, List.of(first, second), false, "测试来源");
+        check(OsmPaint.markers(cell, List.of(), false, "测试来源") == null);
+        List<Consumer<byte[]>> overlays = new ArrayList<>();
+        List<byte[]> roads = new ArrayList<>(), shown = new ArrayList<>();
+        var queue = new PaintQueue(new Handler(null), () -> true,
+                (c, done) -> done.accept(vector ? pair.pack(cell) : jpeg), vector, (c, done) -> overlays.add(done));
+        if (!vector) queue.presented(cell);
+        queue.submit(new PaintTile(cell, false), 1, roads::add);
+        check(overlays.isEmpty() && roads.size() == 1);
+        check(Arrays.equals(roads.get(0), vector ? pair.base() : plain));
+        queue.submit(new PaintTile(cell, true), 2, shown::add);
+        check(overlays.size() == 1 && shown.isEmpty());
+        overlays.get(0).accept(extra);
+        overlays.get(0).accept(null);
+        check(shown.size() == 1);
+        Message result = unpack(shown.get(0), cell, !vector);
+        if (!vector) check(result.message(11).message(1).single(1).bytes(2).equals(ByteBuffer.wrap(jpeg)));
+        check(result.message(10).all(1).size() == 2 && !result.hasAny(6, 7, 8));
+        for (int i = 0; i < 2; i++) {
+            Message op = op(result, 10, i), identity = op.message(53863091);
+            check(string(op.message(2).message(1), 1).equals("测试馆"));
+            check(identity.single(3).bytes(1).order(java.nio.ByteOrder.LITTLE_ENDIAN).getLong() == high);
+            check(identity.single(4).bytes(1).order(java.nio.ByteOrder.LITTLE_ENDIAN).getLong() == -1L - i);
+        }
+        for (byte[] missing : new byte[][]{null, new byte[]{1},
+                OsmPaint.markers(cell.parent(), List.of(first), true, "测试来源")}) {
+            int index = overlays.size();
+            queue.submit(new PaintTile(cell, true), index + 2, shown::add);
+            overlays.get(index).accept(missing);
+            check(Arrays.equals(shown.get(index), plain));
+        }
+        queue.submit(new PaintTile(cell, true), 12, shown::add);
+        queue.clear();
+        overlays.get(4).accept(extra);
+        check(shown.size() == 5 && shown.get(4) == null);
+    }
+
+    private static void overview() throws Exception {
+        RoadTile overview = new RoadTile(10, 843, 388);
+        List<OsmPaint.Marker> landmarks = List.of(
+                new OsmPaint.Marker(256, 200, "测试站入口", "地铁出入口", -66, -1),
+                new OsmPaint.Marker(308, 224, "测试公园", "公园", -66, -2),
+                new OsmPaint.Marker(310, 226, "测试馆", "博物馆", -66, -3),
+                new OsmPaint.Marker(2400, 1760, "测试站", "火车站", -66, -4));
+        var pair = PaintTile.Planes.read(overview, OsmPaint.render(overview, List.of(), true, true, landmarks), true);
+        Message base = unpack(pair.base(), overview, false);
+        check(base.hasAny(8) && base.message(10).all(1).size() == 2);
+        check(!unpack(pair.labels(), overview, false).hasAny(10));
+        check(string(op(base, 10, 0).message(2).message(1), 1).equals("测试公园"));
+        check(string(op(base, 10, 1).message(2).message(1), 1).equals("测试站"));
+        check(op(base, 10, 1).message(53863091).single(4).bytes(1)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN).getLong() == -4);
+    }
+
     public static void main(String[] args) throws Exception {
         List<OsmVectorTile> tiles = List.of(OsmVectorTile.decode(CELL, VectorFixture.data()));
         byte[] light = OsmPaint.render(CELL, tiles, false), dark = OsmPaint.render(CELL, tiles, true);
         check(!Arrays.equals(light, dark));
         operations(light);
         operations(dark);
+        var separate = PaintTile.Planes.read(CELL, OsmPaint.render(CELL, tiles, false, true), true);
+        Message geometry = unpack(separate.base()), fallback = unpack(separate.labels());
+        check(!geometry.hasAny(6) && geometry.hasAny(7) && geometry.hasAny(8) && geometry.hasAny(10));
+        check(fallback.hasAny(6) && string(op(fallback, 10, 0).message(2).message(1), 1).equals("测试馆"));
+        markers(false);
+        markers(true);
+        overview();
         rapidPan(light);
         resume(light);
         queue(light, false);

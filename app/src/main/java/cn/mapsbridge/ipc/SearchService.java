@@ -245,6 +245,22 @@ public final class SearchService extends Service {
             }
             PlaceAliasStore.PlaceRef ref;
             try (PlaceAliasStore store = new PlaceAliasStore(this)) {
+                // A label already carried a name, address and position in its viewport response.
+                // Resolving that exact reservation never initiates an online detail request.
+                Place marker = MapPlaceTickets.find(alias, settings.engines().markers());
+                if (marker != null && store.issued(alias)) {
+                    Bundle row = placeRow(marker);
+                    row.putString(SearchWire.ID, marker.id);
+                    row.putString(SearchWire.PROVIDER, marker.provider.name());
+                    row.putString(SearchWire.ALIAS_DISPLAY_NAME, marker.name);
+                    SearchWire.putAlias(row, alias);
+                    SearchWire.putDetails(row, marker.details);
+                    if (job.currentSearch() && MapPlaceTickets.find(alias, settings.engines().markers()) == marker) {
+                        send(reply, request, job.kind == SearchWire.RESOLVE_ALIAS
+                                ? SearchWire.ALIAS_RESOLUTION : SearchWire.PLACE_DETAILS, row);
+                    } else if (!job.stopped()) send(reply, request, SearchWire.ERROR, new Bundle());
+                    return;
+                }
                 boolean openedSuggestion = job.kind == SearchWire.FETCH_ALIAS_DETAILS
                         && input.getBoolean(SearchWire.OPENED_SUGGESTION);
                 if (openedSuggestion && store.issued(alias)) {

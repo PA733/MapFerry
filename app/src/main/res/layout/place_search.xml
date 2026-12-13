@@ -38,6 +38,9 @@
                 style="@style/EngineSwitch" android:text="@string/provider_basemap" />
             <Button android:id="@+id/map_source" style="@style/EngineChoice" />
             <TextView android:id="@+id/basemap_hint" style="@style/EngineHelp" />
+            <Switch android:id="@+id/map_places"
+                style="@style/EngineSwitch" android:text="@string/map_places" />
+            <TextView android:id="@+id/map_places_hint" style="@style/EngineHelp" />
         </LinearLayout>
 
         <LinearLayout android:id="@+id/osm_credit" style="@style/EngineCard">

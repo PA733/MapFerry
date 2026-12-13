@@ -186,6 +186,24 @@ public class TransportStateFixture {
         passed("offline owned place checks local ownership without starting a provider request");
 
         TransportHarness.reset();
+        TransportHarness.allowed = false;
+        h = create(id(-2), null, null);
+        h.l.online = false;
+        call = begin(h, 0, false, -2);
+        call.marker(-2); call.marker(-2);
+        success(h, -2);
+        check(SearchClient.calls.size() == 1, "a marker must not require an online lookup");
+        passed("map label opens a local card once without location or online access");
+
+        TransportHarness.reset();
+        TransportHarness.allowed = false;
+        h = create(id(-2), null, null);
+        call = begin(h, 0, false, -2);
+        call.marker(-3);
+        failed(h);
+        passed("a stale marker snapshot cannot open a different card");
+
+        TransportHarness.reset();
         h = create(id(-1), null, null);
         TransportHarness.allowed = false;
         call = begin(h, 0, false, -1); call.missing();

@@ -66,7 +66,53 @@ final class PaintTileTest {
         if (!accepted) throw new AssertionError();
     }
 
+    private static void mapRecommendations() throws Exception {
+        RoadTile foreign = new RoadTile(14, 8192, 8192);
+        var mixed = new PaintTile.Recommendations(java.util.List.of(CELL, foreign));
+        check(mixed.covered().equals(java.util.Set.of(CELL)));
+        byte[] jpeg = {(byte) 0xff, (byte) 0xd8, 1, (byte) 0xff, (byte) 0xd9};
+        byte[] first = PaintTile.response(CELL, jpeg), outside = PaintTile.response(foreign, jpeg);
+        Wire payload = new Wire(), expected = new Wire();
+        payload.write(first);
+        payload.write(outside);
+        payload.integer(2, 42);
+        expected.write(PaintTile.wrap(PaintTile.header(CELL)));
+        expected.write(outside);
+        expected.integer(2, 42);
+        check(Arrays.equals(expected.toByteArray(), mixed.filter(payload.toByteArray(), mixed.covered())));
+        check(mixed.filter(first, mixed.covered()) == null);
+        var reversed = new PaintTile.Recommendations(java.util.List.of(foreign, CELL));
+        check(reversed.filter(payload.toByteArray(), mixed.covered()) == null);
+        for (int layer : new int[]{29, 42}) {
+            byte[] meta = metadata(4, layer);
+            byte[] multi = request(2, 8, 14, 13489, 6208, 25).toByteArray();
+            var batch = PaintTile.recommendations(multi, meta);
+            check(batch != null && batch.cells().size() == 8 && batch.covered().contains(CELL));
+            Message response = new Message(ByteBuffer.wrap(batch.empty()));
+            check(response.all(1).size() == 8);
+            for (var item : response.all(1)) {
+                ByteBuffer in = item.bytes(2);
+                byte[] bytes = new byte[in.remaining()];
+                in.get(bytes);
+                Wire row = new Wire();
+                row.bytes(1, bytes);
+                Message empty = unpack(row.toByteArray());
+                check(!empty.hasAny(6, 7, 8, 10, 11) && empty.message(1).integer(2, -1) == CELL.x());
+            }
+            check(PaintTile.recommendations(request(2, 9, 14, 13489, 6208).toByteArray(), meta) == null);
+            check(PaintTile.recommendations(request(2, 1, 14, 13489, 6208, 26).toByteArray(), meta) == null);
+            check(PaintTile.recommendations(request(2, 1, 6, 52, 24).toByteArray(), meta) == null);
+            check(PaintTile.recommendations(request(0, 1, 14, 13489, 6208).toByteArray(), meta) == null);
+            check(PaintTile.recommendations(multi, metadata(3, layer)) == null);
+            check(PaintTile.recommendations(new byte[]{-1}, meta) == null);
+            for (int untouched : new int[]{1, 2, 24, 30, 33, 40, 44, 57, 61}) {
+                check(PaintTile.recommendations(multi, metadata(1, untouched)) == null);
+            }
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        mapRecommendations();
         byte[] base = request(0, 1, 14, 13489, 6208).toByteArray();
         byte[] labels = request(2, 1, 14, 13489, 6208).toByteArray();
         for (int i = 0; i < 128; i++) {

@@ -161,7 +161,7 @@ public final class PlaceAliasStore implements AutoCloseable {
         }
     }
 
-    Reservation reserveSuggestions() {
+    Reservation reserveNumbers() {
         db.beginTransaction();
         try {
             long first = nextLow();

@@ -23,7 +23,7 @@ import dev.mapsbridge.core.Provider;
 
 /** Isolated main-looper test with an in-process Messenger peer. No application or location access. */
 public final class AliasClientFixture extends ContextWrapper implements SearchClient.AliasListener, SearchClient.DetailListener {
-    private enum Reply { FOUND, LEGACY_FOUND, MISSING, ERROR, CANCEL, SILENT, WRONG_HIGH, WRONG_LOW, ZERO_HIGH, ZERO_LOW }
+    private enum Reply { FOUND, LEGACY_FOUND, MISSING, ERROR, CANCEL, SILENT, WRONG_HIGH, WRONG_LOW, ZERO_HIGH, ZERO_LOW, MARKER }
     private static final long HIGH = 0xfff123456789abcdL;
     private static final long LOW = 0xffffffffffffffffL;
 
@@ -73,9 +73,12 @@ public final class AliasClientFixture extends ContextWrapper implements SearchCl
         Messenger destination = message.replyTo;
         Message response = Message.obtain(null, SearchWire.ERROR, message.arg1, 0);
         if (reply != Reply.ERROR) {
-            if (details) {
-                response.what = reply == Reply.MISSING ? SearchWire.ALIAS_MISSING : SearchWire.PLACE_DETAILS;
+            if (details || reply == Reply.MARKER || reply == Reply.WRONG_HIGH || reply == Reply.WRONG_LOW) {
+                response.what = !details ? SearchWire.ALIAS_RESOLUTION :
+                        reply == Reply.MISSING ? SearchWire.ALIAS_MISSING : SearchWire.PLACE_DETAILS;
                 Bundle row = new Bundle();
+                row.putString(SearchWire.PROVIDER, Provider.AMAP.name());
+                row.putString(SearchWire.ALIAS_DISPLAY_NAME, "广州塔");
                 row.putString(SearchWire.ID, "public-fixture");
                 row.putString(SearchWire.NAME, "广州塔");
                 row.putString(SearchWire.ADDRESS, "阅江西路");
@@ -87,7 +90,7 @@ public final class AliasClientFixture extends ContextWrapper implements SearchCl
                 }
                 SearchWire.putAlias(row, new PlaceAliasStore.Alias(reply == Reply.WRONG_HIGH ? HIGH ^ 1 : HIGH,
                         reply == Reply.WRONG_LOW ? LOW ^ 1 : LOW));
-                if (response.what == SearchWire.PLACE_DETAILS) response.setData(row);
+                if (response.what != SearchWire.ALIAS_MISSING) response.setData(row);
             } else {
                 response.what = SearchWire.ALIAS_RESOLUTION;
                 if (reply == Reply.LEGACY_FOUND) {
@@ -121,6 +124,13 @@ public final class AliasClientFixture extends ContextWrapper implements SearchCl
         }
     }
 
+    @Override public void onMapPlace(PlaceAliasStore.PlaceRef ref, SearchClient.Result place) {
+        notifications++;
+        require(!details && reply == Reply.MARKER && ref.provider == Provider.AMAP
+                && place.alias.high == HIGH && place.alias.low == LOW && place.name.equals(ref.displayName)
+                && "广州塔".equals(place.name) && place.id.equals(ref.poiId) && "阅江西路".equals(place.address));
+    }
+
     @Override public void onResult(SearchClient.Result place) {
         notifications++;
         require(details && (reply == Reply.FOUND || reply == Reply.LEGACY_FOUND)
@@ -142,7 +152,7 @@ public final class AliasClientFixture extends ContextWrapper implements SearchCl
     @Override public void onUnavailable() {
         notifications++;
         require(reply == Reply.ERROR || reply == Reply.SILENT || requestHigh() == 0 || requestLow() == 0
-                || (details && (reply == Reply.WRONG_HIGH || reply == Reply.WRONG_LOW)));
+                || reply == Reply.WRONG_HIGH || reply == Reply.WRONG_LOW);
     }
 
     private static void require(boolean valid) {
@@ -181,7 +191,7 @@ public final class AliasClientFixture extends ContextWrapper implements SearchCl
             List<AliasClientFixture> peers = new ArrayList<>();
             for (boolean details : new boolean[]{false, true}) {
                 for (Reply reply : Reply.values()) {
-                    if (!details && (reply == Reply.WRONG_HIGH || reply == Reply.WRONG_LOW)) continue;
+                    if (details && reply == Reply.MARKER) continue;
                     AliasClientFixture peer = new AliasClientFixture(reply, details);
                     peers.add(peer);
                     peer.cancel = details ? SearchClient.fetchAliasDetails(peer, peer.requestHigh(), peer.requestLow(), peer)

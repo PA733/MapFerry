@@ -24,6 +24,13 @@ public final class VectorNetworkFixture {
 
     public int unique() { return calls.size(); }
 
+    public static java.util.List<Place> markers() {
+        return java.util.List.of(new Place(Provider.AMAP, "fixture-1", "测试馆", "甲入口",
+                        Coordinates.gcj02(39.908051, 116.395203)),
+                new Place(Provider.AMAP, "fixture-2", "测试馆", "乙入口",
+                        Coordinates.gcj02(39.908051, 116.398900)));
+    }
+
     private final class Connection extends HttpURLConnection {
         private final boolean catalog;
 

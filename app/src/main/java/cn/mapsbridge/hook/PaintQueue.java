@@ -39,29 +39,37 @@ final class PaintQueue {
     private final Handler worker;
     private final BooleanSupplier visible;
     private final Loader loader;
+    private final Loader markers;
     private final boolean vector;
     private final Map<RoadTile, Pair> pending = new HashMap<>();
     private final Map<RoadTile, Long> presented = new LinkedHashMap<>();
     private record Cached(PaintTile.Planes planes, long expires) {}
     private final Map<RoadTile, Cached> vectors = new LinkedHashMap<>(32, .75f, true);
     private int retainedBytes;
+    private int generation;
 
     PaintQueue(Handler worker, BooleanSupplier visible, Loader loader) {
         this(worker, visible, loader, false);
     }
 
     PaintQueue(Handler worker, BooleanSupplier visible, Loader loader, boolean vector) {
+        this(worker, visible, loader, vector, null);
+    }
+
+    PaintQueue(Handler worker, BooleanSupplier visible, Loader loader, boolean vector, Loader markers) {
         this.worker = worker;
         this.visible = visible;
         this.loader = loader;
         this.vector = vector;
+        this.markers = markers;
     }
 
     void submit(PaintTile tile, long id, Consumer<byte[]> result) {
         if (vector && visible.getAsBoolean()) {
             Cached hit = vectors.get(tile.cell());
             if (hit != null && hit.expires > SystemClock.uptimeMillis()) {
-                result.accept(tile.labels() ? hit.planes.labels() : hit.planes.base());
+                if (tile.labels()) labels(tile.cell(), hit.planes.labels(), null, result);
+                else result.accept(hit.planes.base());
                 return;
             }
             if (hit != null) retainedBytes -= vectors.remove(tile.cell()).planes.size();
@@ -77,6 +85,42 @@ final class PaintQueue {
             pending.put(pair.cell, pair);
         }
         pair.attach(tile.labels(), id, result);
+    }
+
+    // Only a successful, visible label request can spend search quota. Geometry never waits for it.
+    private void labels(RoadTile cell, byte[] original, byte[] jpeg, Consumer<byte[]> result) {
+        if (markers == null || cell.overview() || !visible.getAsBoolean() || !cell.supportsMarkers()) {
+            result.accept(original);
+            return;
+        }
+        int ticket = generation;
+        class Overlay implements Consumer<byte[]> {
+            boolean complete;
+
+            @Override public void accept(byte[] data) {
+                if (complete) return;
+                complete = true;
+                if (ticket != generation || !visible.getAsBoolean()) {
+                    result.accept(null);
+                    return;
+                }
+                byte[] response = original;
+                if (data != null) {
+                    try {
+                        response = PaintTile.withMarkers(cell, jpeg, data);
+                    } catch (IOException | RuntimeException | OutOfMemoryError invalid) {
+                        // Keep the original label plane on any optional overlay failure.
+                    }
+                }
+                result.accept(response);
+            }
+        }
+        Overlay overlay = new Overlay();
+        try {
+            markers.load(cell, overlay);
+        } catch (RuntimeException | LinkageError unavailable) {
+            overlay.accept(null);
+        }
     }
 
     private void remember(RoadTile cell, PaintTile.Planes planes) {
@@ -110,6 +154,7 @@ final class PaintQueue {
     }
 
     void clear() {
+        generation++;
         presented.clear();
         for (Pair pair : new ArrayList<>(pending.values())) {
             pair.release();
@@ -146,6 +191,7 @@ final class PaintQueue {
         final ArrayList<Slot> slots = new ArrayList<>(2);
         boolean roads, labels;
         PaintTile.Planes planes;
+        byte[] jpeg;
         boolean resolved, waiting;
         int attempts;
 
@@ -194,7 +240,10 @@ final class PaintQueue {
             if (bytes != null && visible.getAsBoolean()) {
                 try {
                     planes = PaintTile.Planes.read(cell, bytes, vector);
-                    if (!vector) retainedBytes += planes.size();
+                    if (!vector) {
+                        if (markers != null && cell.supportsMarkers()) jpeg = bytes;
+                        retainedBytes += retainedSize();
+                    }
                 } catch (IOException | RuntimeException | OutOfMemoryError invalid) {
                     // Invalid images and allocation failures keep the host map.
                 }
@@ -236,20 +285,31 @@ final class PaintQueue {
             if (!waiting) return;
             waiting = false;
             worker.removeCallbacks(timeout);
-            retainedBytes -= planes.size();
+            retainedBytes -= retainedSize();
             planes = null;
+            jpeg = null;
             respond(null);
             if (cell.zoom() > LABEL_LIMIT) release();
             else worker.postDelayed(expiry, PEER_LIFETIME_MS);
         }
 
         void respond(PaintTile.Planes response) {
-            for (Slot slot : slots) if (slot.label) slot.respond(response == null ? null : response.labels());
+            for (Slot slot : slots) {
+                if (!slot.label || slot.result == null) continue;
+                if (response == null) slot.respond(null);
+                else {
+                    Consumer<byte[]> sender = slot.result;
+                    slot.result = null;
+                    labels(cell, response.labels(), jpeg, sender);
+                }
+            }
             for (Slot slot : slots) if (!slot.label) slot.respond(response == null ? null : response.base());
         }
 
+        int retainedSize() { return planes.size() + (jpeg == null ? 0 : jpeg.length); }
+
         void release() {
-            if (pending.remove(cell, this) && !vector && planes != null) retainedBytes -= planes.size();
+            if (pending.remove(cell, this) && !vector && planes != null) retainedBytes -= retainedSize();
             worker.removeCallbacks(retryVisibility);
             worker.removeCallbacks(timeout);
             worker.removeCallbacks(expiry);

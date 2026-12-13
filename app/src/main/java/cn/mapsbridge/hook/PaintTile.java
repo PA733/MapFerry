@@ -3,6 +3,11 @@ package cn.mapsbridge.hook;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.zip.Inflater;
 import java.util.zip.Deflater;
 import java.util.zip.DeflaterOutputStream;
 
@@ -15,6 +20,8 @@ import dev.mapsbridge.core.OsmVectorTile;
 record PaintTile(RoadTile cell, Kind kind) {
     static final int BASE = 1;
     static final int ADDITIVE_LABELS = 57;
+    private static final int LOCAL_RECOMMENDATIONS = 29;
+    private static final int BASEMAP_PHOTOS = 42;
     enum Kind { ROADS, LABELS, ROAD_PREFETCH }
     enum Action { LOAD, DEFER, ORIGINAL }
 
@@ -23,6 +30,104 @@ record PaintTile(RoadTile cell, Kind kind) {
     }
 
     boolean labels() { return kind == Kind.LABELS; }
+
+    /** Independent of the static-label request. These two optional Maps layers can arrive
+     * as a batch. Do not change personal places, category searches, traffic or alerts. */
+    record Recommendations(List<RoadTile> cells) {
+        Set<RoadTile> covered() {
+            Set<RoadTile> eligible = new HashSet<>();
+            for (RoadTile cell : cells) {
+                if (!OsmVectorTile.covering(cell).isEmpty()) eligible.add(cell);
+            }
+            return eligible;
+        }
+
+        byte[] empty() throws IOException {
+            Wire batch = new Wire();
+            for (RoadTile cell : cells) {
+                byte[] item = wrap(header(cell));
+                batch.write(item, 0, item.length);
+            }
+            return batch.toByteArray();
+        }
+
+        /** A border batch can include both suppliers. Verify each returned XYZ against the
+         * request before copying any bytes. Keep the complete envelope for unmatched cells. */
+        byte[] filter(byte[] raw, Set<RoadTile> eligible) throws IOException {
+            if (eligible.isEmpty() || raw.length > 2 * 1024 * 1024) return null;
+            Message batch = new Message(ByteBuffer.wrap(raw));
+            if (batch.all(1).size() != cells.size()) return null;
+            Wire filtered = new Wire();
+            int start = 0, n = 0;
+            for (int i = 0; i < batch.fields.size(); i++) {
+                var field = batch.fields.get(i);
+                if (field.number != 1) continue;
+                RoadTile expected = cells.get(n++);
+                Message item = new Message(field.bytes(2));
+                var data = item.single(3);
+                if (data == null) continue;
+                if (!matches(data.bytes(2), expected)) return null;
+                if (!eligible.contains(expected)) continue;
+                filtered.write(raw, start, field.offset - start);
+                byte[] empty = wrap(header(expected));
+                filtered.write(empty, 0, empty.length);
+                start = i + 1 == batch.fields.size() ? raw.length : batch.fields.get(i + 1).offset;
+            }
+            if (start == 0) return null;
+            filtered.write(raw, start, raw.length - start);
+            return filtered.toByteArray();
+        }
+
+        private static boolean matches(ByteBuffer data, RoadTile expected) {
+            // Only decode the leading XYZ field, never POI text or feature IDs.
+            byte[] prefix = new byte[Math.min(data.remaining(), 512)];
+            data.get(prefix);
+            for (int i = 0; i < prefix.length; i++) prefix[i] ^= 0x5f;
+            Inflater inflater = new Inflater(true);
+            try {
+                inflater.setInput(prefix);
+                byte[] header = new byte[96];
+                int read = inflater.inflate(header);
+                if (read < 2 || header[0] != 10 || header[1] <= 0 || header[1] > read - 2) return false;
+                Message xyz = new Message(ByteBuffer.wrap(header, 2, header[1]));
+                return xyz.integer(1, -1) == expected.zoom() && xyz.integer(2, -1) == expected.x()
+                        && xyz.integer(3, -1) == expected.y();
+            } catch (java.util.zip.DataFormatException invalid) {
+                return false;
+            } finally {
+                inflater.end();
+            }
+        }
+    }
+
+    static Recommendations recommendations(byte[] paint, byte[] metadata) {
+        if (paint == null || metadata == null || paint.length > 131072 || metadata.length > 2048) return null;
+        try {
+            Message meta = new Message(ByteBuffer.wrap(metadata));
+            long layer = meta.integer(4, -1), reason = meta.integer(1, -1);
+            if (layer != LOCAL_RECOMMENDATIONS && layer != BASEMAP_PHOTOS || reason != 1 && reason != 4) return null;
+            Message body = new Message(ByteBuffer.wrap(paint));
+            if (body.integer(4, -1) != 1 || body.message(2).integer(1, -1) != 2) return null;
+            var rows = body.all(1);
+            if (rows.isEmpty() || rows.size() > 8) return null;
+            List<RoadTile> cells = new ArrayList<>(rows.size());
+            for (var row : rows) {
+                Message item = new Message(row.bytes(2));
+                var extra = item.single(25);
+                if (item.fields.size() != (extra == null ? 1 : 2) || extra != null && extra.type != 2) return null;
+                Message xyz = item.message(1);
+                if (xyz.fields.size() != 3) return null;
+                RoadTile cell = new RoadTile(Math.toIntExact(xyz.integer(1, -1)), Math.toIntExact(xyz.integer(2, -1)),
+                        Math.toIntExact(xyz.integer(3, -1)));
+                if (!cell.supportsMarkers() || !cells.isEmpty() && cell.zoom() != cells.get(0).zoom()) return null;
+                cells.add(cell);
+            }
+            for (RoadTile cell : cells) if (cell.mayBeMainland()) return new Recommendations(cells);
+            return null;
+        } catch (RuntimeException unsupported) {
+            return null;
+        }
+    }
 
     /** Tile worker only. Selection can still be pending when the factory first calls read(). */
     Action action(boolean vector) {
@@ -95,10 +200,28 @@ record PaintTile(RoadTile cell, Kind kind) {
                 || jpeg[jpeg.length - 2] != (byte) 0xff || jpeg[jpeg.length - 1] != (byte) 0xd9) {
             throw new IOException("Incomplete raster");
         }
-        Wire vector = header(cell), raster = new Wire(), group = new Wire();
+        Wire vector = header(cell);
+        raster(vector, jpeg);
+        return wrap(vector);
+    }
+
+    private static void raster(Wire vector, byte[] jpeg) {
+        Wire raster = new Wire(), group = new Wire();
         raster.bytes(1, jpeg);
         group.message(1, raster);
         vector.message(11, group);
+    }
+
+    /** The optional plane replaces only OSM's POIs. Raster labels still carry the original JPEG. */
+    static byte[] withMarkers(RoadTile cell, byte[] jpeg, byte[] markers) throws IOException {
+        if (markers.length > 64 * 1024) throw new IOException("Oversized marker plane");
+        Message body = new Message(ByteBuffer.wrap(markers)), xyz = body.message(1);
+        if (xyz.integer(1, -1) != cell.zoom() || xyz.integer(2, -1) != cell.x()
+                || xyz.integer(3, -1) != cell.y() || !body.message(10).hasAny(1)
+                || body.hasAny(6, 7, 8, 11, 14)) throw new IOException("Wrong marker plane");
+        Wire vector = new Wire();
+        vector.write(markers, 0, markers.length);
+        if (jpeg != null) raster(vector, jpeg);
         return wrap(vector);
     }
 

@@ -1,6 +1,8 @@
 package cn.mapsbridge.hook;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,8 +21,18 @@ public final class OsmPaint {
     private OsmPaint() {}
 
     public static byte[] render(RoadTile cell, List<OsmVectorTile> sources, boolean night) throws IOException {
+        return render(cell, sources, night, false);
+    }
+
+    public static byte[] render(RoadTile cell, List<OsmVectorTile> sources, boolean night, boolean separatePois)
+            throws IOException {
+        return render(cell, sources, night, separatePois, Collections.emptyList());
+    }
+
+    public static byte[] render(RoadTile cell, List<OsmVectorTile> sources, boolean night, boolean separatePois,
+                                List<Marker> landmarks) throws IOException {
         Plane roads = new Plane(cell, night), labels = new Plane(cell, night);
-        OsmStyle style = new OsmStyle(roads, labels, cell.zoom());
+        OsmStyle style = new OsmStyle(roads, labels, cell.zoom(), separatePois);
         int remaining = MAX_FEATURES;
         for (OsmVectorTile source : sources) {
             for (Feature feature : source.clip(cell)) {
@@ -29,8 +41,77 @@ public final class OsmPaint {
                 if (roads.size() > MAX_PLANE || labels.size() > MAX_PLANE) throw new IOException("Oversized Paint");
             }
         }
-        style.finish();
+        style.finish(separatePois);
+        if (cell.overview() && !landmarks.isEmpty()) drawMarkers(roads, cell.zoom(), landmarks);
         return new PaintTile.Planes(roads.finish(), labels.finish()).pack(cell);
+    }
+
+    /** Only tile-local geometry, label text and the module-issued handle enter Paint. */
+    public record Marker(int x, int y, String name, String category, long high, long low) {}
+
+    public static byte[] markers(RoadTile cell, List<Marker> places, boolean night, String credit) throws IOException {
+        if (places.isEmpty() || places.size() > 25 || !cell.supportsMarkers()) return null;
+        Plane labels = new Plane(cell, night);
+        if (!drawMarkers(labels, cell.zoom(), places)) return null;
+        return labels.vector(credit).toByteArray();
+    }
+
+    private static boolean drawMarkers(Plane labels, int zoom, List<Marker> places) throws IOException {
+        int limit = zoom <= 9 ? 4 : zoom <= 11 ? 6 : zoom <= 13 ? 10 : zoom <= 15 ? 14 : 25;
+        List<Marker> shown = new ArrayList<>(limit);
+        for (Marker place : places) {
+            if (place.x < 0 || place.y < 0 || place.x >= 4096 || place.y >= 4096 || place.name.isEmpty()
+                    || place.name.length() > 120 || place.high == 0 || place.low == 0) throw new IOException("Invalid marker");
+            if (zoom <= 15 && !visibleAtScale(place, zoom, shown)) continue;
+            Kind kind = Kind.of(place.category);
+            int priority = (zoom <= 15 ? 11400 : 10900) - shown.size();
+            labels.label(new int[]{place.x, place.y}, place.name, labels.color(kind.day, kind.dark),
+                    zoom <= 13 ? 14 : 13, priority, true, place);
+            shown.add(place);
+            if (shown.size() == limit) break;
+        }
+        return !shown.isEmpty();
+    }
+
+    private static boolean visibleAtScale(Marker place, int zoom, List<Marker> shown) {
+        String type = place.category;
+        if (type.contains("入口") || type.contains("出口") || type.contains("售票")
+                || type.contains("站台") || type.contains("候车") || type.contains("停车")
+                || type.contains("货运") || type.contains("内部设施")) return false;
+        if (zoom <= 14 && (place.name.length() > 16 || place.name.contains("候机楼")
+                || place.name.contains("航站楼") || place.name.contains("社区卫生")
+                || place.name.contains("门诊") || place.name.contains("住院部") || place.name.contains("地铁站-")
+                || place.name.contains("停车场") || place.name.endsWith("售票处"))) return false;
+        int spacing = zoom <= 11 ? 600 : zoom <= 13 ? 230 : 170;
+        for (Marker previous : shown) {
+            if (previous.name.equals(place.name) || Math.hypot(previous.x - place.x, previous.y - place.y) < spacing)
+                return false;
+        }
+        return true;
+    }
+
+    /** Local, font-based symbols participate in the same collision and click target as the title. */
+    private enum Kind {
+        TRANSPORT("◆", 0x1554b0, 0x82bdff), HEALTH("✚", 0xaf2e49, 0xff94ac),
+        PARK("▲", 0x12603f, 0x72de98), SIGHT("★", 0x884624, 0xf2b387),
+        SCHOOL("◆", 0x006787, 0x78ddf1), SHOP("■", 0x8033aa, 0xdab0ff),
+        FOOD("●", 0x9c4b00, 0xffb76b), OTHER("●", 0x3b617d, 0xabcbea);
+
+        final String symbol;
+        final int day, dark;
+        Kind(String symbol, int day, int dark) { this.symbol = symbol; this.day = day; this.dark = dark; }
+
+        static Kind of(String type) {
+            if (type.contains("站") || type.contains("机场") || type.contains("码头")) return TRANSPORT;
+            if (type.contains("医院") || type.contains("药房") || type.contains("医疗")) return HEALTH;
+            if (type.contains("公园") || type.contains("植物园") || type.contains("动物园")) return PARK;
+            if (type.contains("景点") || type.contains("景区") || type.contains("名胜")
+                    || type.contains("遗产") || type.contains("博物馆") || type.contains("古迹")) return SIGHT;
+            if (type.contains("学校") || type.contains("院校") || type.contains("大学")) return SCHOOL;
+            if (type.contains("购物") || type.contains("商场") || type.contains("酒店") || type.contains("宾馆")) return SHOP;
+            if (type.contains("餐") || type.contains("咖啡") || type.contains("美食")) return FOOD;
+            return OTHER;
+        }
     }
 
     private record Style(int type, int argb, int size) {}
@@ -165,6 +246,10 @@ public final class OsmPaint {
         }
 
         void label(int[] xy, String name, int color, int size, int priority, boolean marker) {
+            label(xy, name, color, size, priority, marker, null);
+        }
+
+        private void label(int[] xy, String name, int color, int size, int priority, boolean marker, Marker place) {
             Wire op = new Wire(), anchor = new Wire();
             int font = style(3, color, size);
             if (xy.length > 2) {
@@ -180,8 +265,8 @@ public final class OsmPaint {
             if (marker) {
                 // The 26.49 GeoXP surface can omit standalone PointOps. A small
                 // anchored glyph remains visible and participates in label collision.
-                int symbol = style(3, color, 9);
-                op.message(1, text("●", symbol));
+                int symbol = style(3, color, place == null ? 9 : 12);
+                op.message(1, text(place == null ? "●" : Kind.of(place.category).symbol, symbol));
                 Wire title = text(name, font);
                 title.integer(4, 2);
                 op.message(2, title);
@@ -192,20 +277,31 @@ public final class OsmPaint {
             }
             op.fixed32(10, 0x8c61ecc0);
             op.integer(11, priority);
+            if (place != null) {
+                Wire feature = new Wire();
+                feature.fixed64(3, place.high);
+                feature.fixed64(4, place.low);
+                feature.integer(7, 1);
+                op.message(53863091, feature);
+            }
             labelOps.message(1, op);
         }
 
         byte[] finish() throws IOException {
+            return PaintTile.wrap(vector(ATTRIBUTION));
+        }
+
+        private Wire vector(String credit) throws IOException {
             if (size() > MAX_PLANE) throw new IOException("Oversized Paint");
             if (pointOps.size() > 0) vector.message(6, pointOps);
             if (lineOps.size() > 0) vector.message(7, lineOps);
             if (areaOps.size() > 0) vector.message(8, areaOps);
             if (labelOps.size() > 0) vector.message(10, labelOps);
             Wire credits = new Wire(), item = new Wire();
-            item.text(1, ATTRIBUTION);
+            item.text(1, credit);
             credits.message(1, item);
             vector.message(13, credits);
-            return PaintTile.wrap(vector);
+            return vector;
         }
     }
 

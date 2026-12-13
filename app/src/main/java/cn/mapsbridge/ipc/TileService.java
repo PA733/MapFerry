@@ -17,14 +17,19 @@ import android.util.LruCache;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
+import cn.mapsbridge.hook.OsmPaint;
 import cn.mapsbridge.ui.SearchSettings;
+import dev.mapsbridge.core.PlaceSearch;
 import dev.mapsbridge.core.Provider;
 import dev.mapsbridge.core.RoadTile;
 import dev.mapsbridge.core.RoutePlan;
@@ -35,7 +40,9 @@ public final class TileService extends Service {
     private static final long BLOCK_LIFETIME_MS = 5 * 60_000;
     private static final int PARALLEL = 3;
     private static final String TAG = "MapsBridgeTile";
-    private static final AtomicLong VERSION = new AtomicLong();
+    // A newly started module process has no tickets for the previous process's visible labels.
+    private static final AtomicLong VERSION = new AtomicLong(SystemClock.elapsedRealtimeNanos());
+
     private static volatile WeakReference<TileService> live = new WeakReference<>(null);
     // Keep the rate limit when Maps unbinds and immediately opens another connection.
     private static final TileQuota quota = new TileQuota();
@@ -65,6 +72,9 @@ public final class TileService extends Service {
     private final Map<Block, Job> jobs = new LinkedHashMap<>();
     private final Map<Client, Request> requests = new LinkedHashMap<>();
     private final Map<Client, OsmTileQueue.Request> vectors = new LinkedHashMap<>();
+    private final Map<Client, MapPlaceQueue.Request> markers = new LinkedHashMap<>();
+    private final ExecutorService places = Executors.newSingleThreadExecutor();
+    private MapPlaceQueue mapPlaces;
     private OsmTileQueue osm;
     private final LruCache<Block, Image> cache = new LruCache<>(28 * 1024 * 1024) {
         @Override protected int sizeOf(Block block, Image value) {
@@ -90,12 +100,24 @@ public final class TileService extends Service {
         endpoint = new Messenger(queue);
         settings = new SearchSettings(this);
         osm = new OsmTileQueue(queue, downloads, encoder);
+        mapPlaces = new MapPlaceQueue(queue, places, (provider, window, allowed) -> {
+            SearchSettings.Profile profile = settings.load(provider);
+            if (profile == null || !allowed.getAsBoolean()) return null;
+            var page = new PlaceSearch().mapPlaces(provider, window, profile.key, profile.signingKey);
+            if (page.isEmpty() || !allowed.getAsBoolean()) return Collections.emptyList();
+            try (PlaceAliasStore store = new PlaceAliasStore(this)) {
+                return MapPlaceTickets.issue(store, page, allowed);
+            }
+        });
         version = VERSION.get();
         live = new WeakReference<>(this);
     }
 
+    static long generation() { return VERSION.get(); }
+
     static void settingsChanged() {
         VERSION.incrementAndGet();
+        MapPlaceTickets.clear();
         TileService service = live.get();
         if (service != null) service.queue.post(service::checkVersion);
     }
@@ -129,15 +151,42 @@ public final class TileService extends Service {
         return true;
     }
 
+    private void loadPlaces(Request request, TileWire.Request input, Consumer<List<OsmPaint.Marker>> done) {
+        MapPlaceQueue.Request labels = mapPlaces.new Request(input.tile(), input.markers(), input.window(),
+                () -> !closed && request.version == VERSION.get() && request.client.binder.isBinderAlive()
+                        && SystemClock.elapsedRealtime() < request.deadline
+                        && settings.engines().allowsMarkers(input.provider(), input.markers()), done);
+        markers.put(request.client, labels);
+        labels.start();
+    }
+
     private boolean enqueue(Client client, Messenger reply, TileWire.Request input) {
         if (!settings.mayLoadTiles(input.provider(), input.navigation())) return false;
         long now = SystemClock.elapsedRealtime();
         Request request = new Request(client, reply, input.tile(), now + TileWire.TIMEOUT_MS - 400, version);
+        // Both static map providers supply light imagery even when Android uses dark mode.
+        boolean night = input.provider() == Provider.OSM
+                && (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        if (input.markersOnly()) {
+            if (!settings.engines().allowsMarkers(input.provider(), input.markers())) return false;
+            requests.put(client, request);
+            loadPlaces(request, input, labels -> {
+                byte[] data = null;
+                try {
+                    data = OsmPaint.markers(input.tile(), labels, night,
+                            input.markers() == Provider.AMAP ? "高德地图" : "百度地图");
+                } catch (IOException | RuntimeException | OutOfMemoryError invalid) {
+                    // Do not replace the original plane if the optional labels cannot be encoded.
+                }
+                finish(request, data);
+            });
+            return true;
+        }
         if (input.provider() == Provider.OSM) {
             requests.put(client, request);
-            boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                    == Configuration.UI_MODE_NIGHT_YES;
-            OsmTileQueue.Request vector = osm.new Request(input.tile(), night,
+            OsmTileQueue.Request vector = osm.new Request(input.tile(), night, input.separatePois(),
+                    input.markers() == null ? null : done -> loadPlaces(request, input, done),
                     () -> !closed && request.version == VERSION.get() && request.client.binder.isBinderAlive()
                             && SystemClock.elapsedRealtime() < request.deadline
                             && settings.mayLoadTiles(Provider.OSM, input.navigation()),
@@ -284,6 +333,8 @@ public final class TileService extends Service {
 
     private void cancel(Client client) {
         if (requests.remove(client) == null) return;
+        MapPlaceQueue.Request labels = markers.remove(client);
+        if (labels != null) labels.cancel();
         OsmTileQueue.Request vector = vectors.remove(client);
         if (vector != null) {
             vector.cancel();
@@ -315,6 +366,7 @@ public final class TileService extends Service {
         for (Request request : new ArrayList<>(requests.values())) finish(request, null);
         cache.evictAll();
         osm.clear();
+        mapPlaces.clear();
     }
 
     @Override public void onDestroy() {
@@ -323,6 +375,7 @@ public final class TileService extends Service {
         queue.post(() -> {
             reset();
             downloads.shutdownNow();
+            places.shutdownNow();
             encoder.shutdownNow();
             thread.quitSafely();
         });

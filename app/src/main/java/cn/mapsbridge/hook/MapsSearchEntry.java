@@ -68,6 +68,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private HostHooks suggestionHooks, routeHooks;
     private NativeRouteTransport routes;
     private NativeBasemap basemap;
+    private MapPlaceCamera mapPlaceCamera;
     private boolean creditedOsmMap;
     private BasemapTrip dashboard;
     private WeakReference<Activity> modeOwner = new WeakReference<>(null);
@@ -248,9 +249,19 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
                 // The guider may publish its first progress model after the camera
                 // has already submitted its initial tiles.
                 main.postDelayed(this::checkGuidanceMap, 300);
-            }, () -> main.post(this::showMapCredit));
+            }, () -> main.post(this::showMapCredit), () -> detailTransport != null && mapPlaceCamera != null,
+                    () -> {
+                        Activity owner = resumedActivity;
+                        return owner == null || pins == null || mapPlaceCamera == null ? null
+                                : mapPlaceCamera.read(owner, pins.layerController(owner));
+                    });
             basemap.install();
             if (!verifiedReferenceApk) return;
+            try {
+                mapPlaceCamera = new MapPlaceCamera(new HostSymbols(app.getClassLoader()));
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                Log.w(TAG, "Map place projection unavailable");
+            }
             dashboard = new BasemapTrip(new HostSymbols(app.getClassLoader()), () -> main.post(() -> {
                 Activity activity = resumedActivity;
                 if (activity != null && !activity.isDestroyed() && !activity.isFinishing()) {

@@ -48,7 +48,7 @@ public final class SourceAccess extends ContentProvider {
         }
     }
 
-    public record MapChoice(Provider source, boolean followTrip) {}
+    public record MapChoice(Provider source, boolean followTrip, Provider markers, long generation) {}
 
     public record Selection(boolean search, boolean suggestions, Provider routes, Set<RoutePlan.Mode> navigation,
                             MapChoice map) {}
@@ -56,13 +56,15 @@ public final class SourceAccess extends ContentProvider {
     /** Read all role grants from a single atomic snapshot off the Maps UI thread. */
     public static Selection selection(Context maps) {
         String[] columns = {"search", "suggestions", "routeSource", "navigation", "walkingNavigation",
-                "transitNavigation", "mapSource", "followTrip"};
+                "transitNavigation", "mapSource", "followTrip", "mapPlaces", "mapGeneration"};
         try (Cursor c = maps.getContentResolver().query(CURRENT, columns, null, null, null)) {
             if (c != null && c.moveToFirst()) {
                 boolean search = c.getInt(c.getColumnIndexOrThrow("search")) == 1;
                 boolean suggestions = c.getInt(c.getColumnIndexOrThrow("suggestions")) == 1;
                 Provider route = Provider.onlineNamed(c.getString(c.getColumnIndexOrThrow("routeSource")));
                 Provider map = Provider.onlineNamed(c.getString(c.getColumnIndexOrThrow("mapSource")));
+                Provider markers = Provider.onlineNamed(c.getString(c.getColumnIndexOrThrow("mapPlaces")));
+                long generation = c.getLong(c.getColumnIndexOrThrow("mapGeneration"));
                 boolean follow = c.getInt(c.getColumnIndexOrThrow("followTrip")) == 1;
                 EnumSet<RoutePlan.Mode> modes = EnumSet.noneOf(RoutePlan.Mode.class);
                 if (route != null && route.supportsNavigation()) {
@@ -72,7 +74,7 @@ public final class SourceAccess extends ContentProvider {
                 }
                 if (map != null) keepGrant(maps);
                 return new Selection(search, search && suggestions, route, modes,
-                        map == null ? null : new MapChoice(map, follow));
+                        map == null ? null : new MapChoice(map, follow, search ? markers : null, generation));
             }
         } catch (RuntimeException unavailable) {
             // Unrecognized columns, unavailable settings and revoked grants use the host flows.
@@ -111,7 +113,7 @@ public final class SourceAccess extends ContentProvider {
         if (!SearchWire.MAPS.equals(getCallingPackage())) throw new SecurityException("Maps access only");
         String[] columns = projection == null ? new String[]{"source", "suggestions", "routes", "navigation",
                 "walkingNavigation", "transitNavigation", "basemap", "search", "routeSource", "mapSource",
-                "followTrip"} : projection;
+                "followTrip", "mapPlaces", "mapGeneration"} : projection;
         MatrixCursor result = new MatrixCursor(columns, 1);
         SearchSettings settings = new SearchSettings(getContext());
         SearchSettings.Engines engines = settings.engines();
@@ -123,6 +125,9 @@ public final class SourceAccess extends ContentProvider {
         for (String column : columns) {
             switch (column) {
                 case "source" -> row.add(search == null ? null : search.name());
+                case "mapPlaces" -> row.add(engines.markers() != null && canUse(settings, usable, search)
+                        ? search.name() : null);
+                case "mapGeneration" -> row.add(TileService.generation());
                 case "mapSource" -> row.add(engines.basemap() && canUse(settings, usable, map) ? map.name() : null);
                 case "routeSource" -> row.add(engines.routes() && canUse(settings, usable, route) ? route.name() : null);
                 case "followTrip" -> row.add(engines.followTrip() ? 1 : 0);

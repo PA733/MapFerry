@@ -211,6 +211,7 @@ public final class TileFixture extends ContextWrapper {
         cases[0].settings();
         cn.mapsbridge.ui.EngineChoicesFixture.check(cases[0]);
         OsmQueueFixture.start();
+        MapPlaceFixture.start(cases[0].directory, cases[0].handler);
         var osm = new TileWire.Request(Provider.OSM, CELL, null);
         var packet = osm.message(7, new Messenger(cases[0].handler)).getData();
         check(packet.size() == 4 && TileWire.Request.read(packet).equals(osm));

@@ -13,6 +13,7 @@ import java.nio.ByteBuffer;
 import java.util.function.Consumer;
 
 import dev.mapsbridge.core.Provider;
+import dev.mapsbridge.core.MarkerWindow;
 import dev.mapsbridge.core.OsmVectorTile;
 import dev.mapsbridge.core.RoadTile;
 import dev.mapsbridge.core.RoutePlan;
@@ -25,15 +26,30 @@ final class TileWire {
     // A cold GeoXP view requests multiple zooms, sometimes more than 20 blocks.
     // This is an upper bound for the queue; each HTTP attempt is much shorter.
     static final int TIMEOUT_MS = 13_000;
+    static final int MARKER_TIMEOUT_MS = 3200;
     static final int CAPACITY = 64;
 
-    record Request(Provider provider, RoadTile tile, RoutePlan.Mode navigation) {
+    record Request(Provider provider, RoadTile tile, RoutePlan.Mode navigation, boolean separatePois,
+                   Provider markers, MarkerWindow window) {
+        Request(Provider provider, RoadTile tile, RoutePlan.Mode navigation) {
+            this(provider, tile, navigation, false, null, null);
+        }
+
         Request {
             if (!Provider.online(provider) || tile.zoom() < (provider == Provider.OSM ? OsmVectorTile.MIN_ZOOM : 12)
                     || !tile.mayBeMainland()) {
                 throw new IllegalArgumentException();
             }
+            if ((markers == null) != (window == null) || markers != null && (!markers.needsKey()
+                    || navigation != null || !window.includes(tile) || tile.overview() != separatePois)) {
+                throw new IllegalArgumentException("Invalid marker request");
+            }
+            if (separatePois && (provider != Provider.OSM || !tile.supportsMarkers() || navigation != null)) {
+                throw new IllegalArgumentException("Invalid point layer");
+            }
         }
+
+        boolean markersOnly() { return markers != null && !separatePois; }
 
         Message message(int id, Messenger reply) {
             Message m = Message.obtain(null, LOAD, id, 0);
@@ -44,14 +60,25 @@ final class TileWire {
             b.putInt("y", tile.y());
             b.putInt("z", tile.zoom());
             if (navigation != null) b.putString("trip", navigation.name());
+            if (separatePois) b.putBoolean("separatePois", true);
+            if (markers != null) {
+                b.putString("markers", markers.name());
+                b.putInt("viewZ", window.center().zoom());
+                b.putInt("viewX", window.center().x());
+                b.putInt("viewY", window.center().y());
+            }
             return m;
         }
 
         static Request read(Bundle b) {
             String trip = b.getString("trip");
+            String markers = b.getString("markers");
             return new Request(Provider.valueOf(b.getString("source")),
                     new RoadTile(b.getInt("z", -1), b.getInt("x", -1), b.getInt("y", -1)),
-                    trip == null ? null : RoutePlan.Mode.valueOf(trip));
+                    trip == null ? null : RoutePlan.Mode.valueOf(trip), b.getBoolean("separatePois"),
+                    markers == null ? null : Provider.valueOf(markers),
+                    markers == null ? null : new MarkerWindow(new RoadTile(b.getInt("viewZ", -1),
+                            b.getInt("viewX", -1), b.getInt("viewY", -1))));
         }
     }
 

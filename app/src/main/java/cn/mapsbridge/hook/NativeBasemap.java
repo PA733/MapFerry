@@ -4,15 +4,19 @@ import android.app.Activity;
 import android.content.Context;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 
+import java.util.ArrayList;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import cn.mapsbridge.ipc.SourceAccess;
 import cn.mapsbridge.ipc.TileClient;
+import dev.mapsbridge.core.MarkerWindow;
 import dev.mapsbridge.core.OsmVectorTile;
 import dev.mapsbridge.core.Provider;
 import dev.mapsbridge.core.RoutePlan;
@@ -23,13 +27,18 @@ final class NativeBasemap {
     private static final String TAG = "MapsBridgeTile";
     private final class Source {
         final Provider provider;
+        final Provider markers;
         final RoutePlan.Mode navigation;
         final PaintQueue queue;
         private long nextCheck;
         private boolean credited;
+        private final ArrayList<Consumer<MarkerWindow>> waiting = new ArrayList<>();
+        private MarkerWindow lastView;
+        private long sampledAt;
 
-        Source(Provider provider, RoutePlan.Mode navigation) {
+        Source(Provider provider, RoutePlan.Mode navigation, Provider markers) {
             this.provider = provider;
+            this.markers = markers;
             this.navigation = navigation;
             queue = new PaintQueue(tiles, () -> active == this && roadVisible.getAsBoolean(), (tile, done) -> {
                 // Check only on a visible mainland request, once per burst. No
@@ -39,31 +48,93 @@ final class NativeBasemap {
                     nextCheck = now + 1000;
                     checkGuidance.run();
                 }
-                client.load(provider, tile, navigation, done);
-            }, provider == Provider.OSM);
+                if (markers != null && tile.overview() && cardsReady.getAsBoolean()) {
+                    settled(window -> {
+                        if (active != this || !roadVisible.getAsBoolean()) done.accept(null);
+                        else client.load(provider, tile, navigation, markers,
+                                window == null ? null : window.forOverview(), done);
+                    });
+                } else client.load(provider, tile, navigation, markers, null, done);
+            }, provider == Provider.OSM, markers == null ? null : (tile, done) -> {
+                if (active == this && cardsReady.getAsBoolean() && roadVisible.getAsBoolean()) {
+                    settled(window -> {
+                        if (active == this && roadVisible.getAsBoolean() && window != null && window.includes(tile)) {
+                            client.loadMarkers(provider, tile, markers, window, done);
+                        } else done.accept(null);
+                    });
+                } else done.accept(null);
+            });
+        }
+
+        // Share projection reads for the whole visible burst. Do not start a search
+        // for every intermediate frame while Maps flies between two cities.
+        private void settled(Consumer<MarkerWindow> reply) {
+            if (waiting.size() >= 96) {
+                reply.accept(null);
+                return;
+            }
+            waiting.add(reply);
+            if (waiting.size() == 1) main.post(() -> {
+                if (active == this && lastView != null && SystemClock.uptimeMillis() - sampledAt < 1200
+                        && lastView.equals(camera.get())) {
+                    deliver(lastView);
+                } else main.postDelayed(() -> sample(null, 0, 0), 350);
+            });
+        }
+
+        private void sample(MarkerWindow last, int matches, int attempt) {
+            MarkerWindow now = active == this ? camera.get() : null;
+            int count = now != null && now.equals(last) ? matches + 1 : 0;
+            boolean stable = count >= 3;
+            if (!stable && active == this && attempt < 11) {
+                main.postDelayed(() -> sample(now, count, attempt + 1), 160);
+                return;
+            }
+            lastView = stable ? now : null;
+            sampledAt = SystemClock.uptimeMillis();
+            deliver(lastView);
+        }
+
+        private void deliver(MarkerWindow settled) {
+            tiles.post(() -> {
+                var batch = new ArrayList<>(waiting);
+                waiting.clear();
+                for (var reply : batch) reply.accept(active == this ? settled : null);
+            });
         }
     }
 
     private final XposedModule module;
     private final GeoXpTiles bridge;
     private final BooleanSupplier roadVisible;
+    private final BooleanSupplier cardsReady;
+    private final Supplier<MarkerWindow> camera;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final boolean supportsMarkers;
     private final Consumer<Activity> rememberMapType;
     private final Runnable checkGuidance;
     private final Runnable showCredit;
     private final Handler tiles;
     private final TileClient client;
     private HostHooks hooks;
+    private volatile RecommendationReplies mixed;
     private volatile Object isolated;
     private volatile Source active;
     private volatile boolean preparing = true;
     private volatile Boolean road;
     private volatile Provider selected;
+    private Provider selectedMarkers;
+    private long markerGeneration;
     private boolean redraw;
 
     NativeBasemap(XposedModule module, Context app, GeoXpTiles.Revision revision, BooleanSupplier roadVisible,
-                  Consumer<Activity> rememberMapType, Runnable checkGuidance, Runnable showCredit)
+                  Consumer<Activity> rememberMapType, Runnable checkGuidance, Runnable showCredit,
+                  BooleanSupplier cardsReady, Supplier<MarkerWindow> camera)
             throws ReflectiveOperationException {
         this.module = module;
+        this.cardsReady = cardsReady;
+        this.camera = camera;
+        supportsMarkers = revision == GeoXpTiles.Revision.MAPS_26_49;
         this.roadVisible = roadVisible;
         this.rememberMapType = rememberMapType;
         this.checkGuidance = checkGuidance;
@@ -100,6 +171,13 @@ final class NativeBasemap {
                             GeoXpTiles.Call call = bridge.new Call(network, (Long) chain.getArg(0), body, meta,
                                     (Boolean) chain.getArg(3));
                             if (tiles.post(() -> enqueue(source, tile, call, 0))) return null;
+                        } else if (supportsMarkers && (source == null || replacing(source))) {
+                            var recommendations = PaintTile.recommendations(body, meta);
+                            if (recommendations != null) {
+                                GeoXpTiles.Call call = bridge.new Call(network, (Long) chain.getArg(0), body, meta,
+                                        (Boolean) chain.getArg(3));
+                                if (tiles.post(() -> recommendations(source, recommendations, call, 0))) return null;
+                            }
                         }
                     } catch (ReflectiveOperationException | RuntimeException | LinkageError unsupported) {
                         trace("original-request");
@@ -127,6 +205,9 @@ final class NativeBasemap {
         preparing = false;
         Source old = active;
         active = null;
+        RecommendationReplies observer = mixed;
+        mixed = null;
+        if (observer != null) observer.close();
         if (old == null) return;
         tiles.post(() -> {
             old.queue.clear();
@@ -148,17 +229,29 @@ final class NativeBasemap {
                 mode = null;
             }
         }
-        if (selected != provider) {
+        Provider markers = supportsMarkers && choice != null && mode == null && (trip == null || !trip.visible())
+                ? choice.markers() : null;
+        long generation = markers == null ? 0 : choice.generation();
+        if (selected != provider || selectedMarkers != markers || markerGeneration != generation) {
             if (isolated != null && (selected != null || hooks == null)) redraw = true;
             if (active != null) suspend();
             selected = provider;
+            selectedMarkers = markers;
+            markerGeneration = generation;
         }
         if (provider == null) {
             if (hooks != null) hooks.discard();
             hooks = null;
         } else {
             if (active != null && active.navigation != mode) suspend();
-            if (active == null) active = new Source(provider, mode);
+            if (active == null) active = new Source(provider, mode, markers);
+            if (provider == Provider.OSM && markers != null && mixed == null) {
+                try {
+                    mixed = new RecommendationReplies(module, bridge.create.getDeclaringClass().getClassLoader());
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError unsupported) {
+                    trace("mixed-batch-unavailable");
+                }
+            }
             if (hooks == null) install();
         }
         preparing = false;
@@ -173,7 +266,7 @@ final class NativeBasemap {
         // downloads are separate. Flush both directions, retaining the module cache.
         Source old = active;
         if (old != null) {
-            active = new Source(old.provider, old.navigation);
+            active = new Source(old.provider, old.navigation, old.markers);
             tiles.post(() -> {
                 old.queue.clear();
                 client.cancelAll();
@@ -199,6 +292,52 @@ final class NativeBasemap {
                 Log.w(TAG, "Map refresh unavailable");
             }
         }
+    }
+
+    private static boolean replacing(Source source) {
+        return source != null && source.provider == Provider.OSM && source.markers != null;
+    }
+
+    private void recommendations(Source source, PaintTile.Recommendations batch, GeoXpTiles.Call call, int attempts) {
+        if (isolated != call.network || source != null && active != source) {
+            call.unavailable(GeoXpTiles.Failure.CANCELED);
+            return;
+        }
+        if (source == null && active != null) {
+            recommendations(active, batch, call, attempts);
+            return;
+        }
+        if (attempts < 40 && (source == null && preparing || replacing(source) && !roadVisible.getAsBoolean())) {
+            tiles.postDelayed(() -> recommendations(source, batch, call, attempts + 1), 50);
+            return;
+        }
+        if (replacing(source) && roadVisible.getAsBoolean() && cardsReady.getAsBoolean()) {
+            try {
+                var eligible = batch.covered();
+                if (eligible.size() == batch.cells().size()) {
+                    byte[] bytes = batch.empty();
+                    call.execute(() -> {
+                        try {
+                            if (active != source || isolated != call.network || !roadVisible.getAsBoolean()) {
+                                call.unavailable(GeoXpTiles.Failure.CANCELED);
+                            } else if (!call.send(bytes)) call.restore();
+                        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                            call.restore();
+                        }
+                    });
+                    return;
+                }
+                RecommendationReplies replies = mixed;
+                if (!eligible.isEmpty() && replies != null) {
+                    Object network = call.network;
+                    replies.expect(call, batch, eligible,
+                            () -> active == source && isolated == network && roadVisible.getAsBoolean());
+                }
+            } catch (java.io.IOException | RuntimeException | LinkageError unsupported) {
+                // Unverified batches keep their original owner.
+            }
+        }
+        call.restore();
     }
 
     private void enqueue(Source source, PaintTile tile, GeoXpTiles.Call call, int attempts) {

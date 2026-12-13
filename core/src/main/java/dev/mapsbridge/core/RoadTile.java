@@ -12,6 +12,23 @@ public record RoadTile(int zoom, int x, int y) {
         return new RoadTile(zoom - 1, x >> 1, y >> 1);
     }
 
+    /** GeoXP reuses the z18 label layer while the camera zooms farther in. */
+    public boolean supportsMarkers() { return zoom >= 9 && zoom <= 18; }
+
+    /** Maps 26.49 can display these OSM levels without requesting a separate label plane. */
+    public boolean overview() { return zoom >= 9 && zoom <= 11; }
+
+    /** Half-open GCJ-02 cell. Round only after choosing the unique owner. */
+    public int[] anchor(Coordinates point) {
+        if (point.crs != Coordinates.Crs.GCJ02) throw new IllegalArgumentException("Expected a display point");
+        double scale = 1 << zoom;
+        double u = (point.longitude + 180) / 360 * scale - x;
+        double v = (1 - Math.log(Math.tan(Math.PI / 4 + Math.toRadians(point.latitude) / 2))
+                / Math.PI) * scale / 2 - y;
+        if (!(u >= 0 && u < 1 && v >= 0 && v < 1)) return null;
+        return new int[]{Math.min(4095, (int) Math.round(u * 4096)), Math.min(4095, (int) Math.round(v * 4096))};
+    }
+
     // The existing Maps road renderer, including its location dot, uses shifted display
     // coordinates in mainland China. Retain the same grid on both sides of a fallback.
     Coordinates point(double u, double v) {

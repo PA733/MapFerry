@@ -101,6 +101,14 @@ public final class SearchSettings {
         public boolean basemap() { return enabled(Preference.BASEMAP) && selected(Engine.BASEMAP) != null; }
         public boolean searching() { return enabled(Preference.SEARCH); }
         public boolean suggestions() { return enabled(Preference.SUGGESTIONS) && searching(); }
+        public Provider markers() {
+            Provider source = search();
+            return enabled(Preference.MAP_PLACES) && basemap() && searching() && source.needsKey() ? source : null;
+        }
+
+        public boolean allowsMarkers(Provider map, Provider places) {
+            return places != null && markers() == places && selected(Engine.BASEMAP) == map;
+        }
 
         private boolean sameProfile(Engines other, Provider source) {
             return source == null || Objects.equals(values.getProperty(source.name()), other.values.getProperty(source.name()));
@@ -121,6 +129,7 @@ public final class SearchSettings {
         public boolean sameMap(Engines other) {
             Provider source = selected(Engine.BASEMAP);
             return source == other.selected(Engine.BASEMAP) && basemap() == other.basemap()
+                    && markers() == other.markers() && sameProfile(other, markers())
                     && (source == Provider.OSM || sameProfile(other, source))
                     && followTrip() == other.followTrip() && (!followTrip() || navigation().equals(other.navigation()));
         }
@@ -206,7 +215,7 @@ public final class SearchSettings {
     enum Preference {
         SEARCH("providerSearch"),
         NEARBY("nearby"), SUGGESTIONS("providerSuggestions"), BASEMAP("providerBasemap"),
-        ROUTES("providerRoutes"),
+        MAP_PLACES("mapPlaces"), ROUTES("providerRoutes"),
         NAVIGATION("drivingNavigation", RoutePlan.Mode.DRIVING),
         WALKING_NAVIGATION("walkingNavigation", RoutePlan.Mode.WALKING),
         TRANSIT_NAVIGATION("transitNavigation", RoutePlan.Mode.TRANSIT);
@@ -228,6 +237,10 @@ public final class SearchSettings {
     void setEnabled(Preference preference, boolean enabled) throws IOException {
         synchronized (LOCK) {
             Properties settings = read();
+            if (preference == Preference.MAP_PLACES && enabled) {
+                Engines current = new Engines(settings);
+                if (!current.basemap() || !current.searching() || !current.search().needsKey()) return;
+            }
             if (preference.mode != null && enabled) {
                 Engines current = new Engines(settings);
                 if (!current.routes() || !current.selected(Engine.ROUTES).supportsNavigation()) return;
@@ -329,7 +342,10 @@ public final class SearchSettings {
                 disable(profiles, engine);
             }
             profiles.remove(provider.name());
-            if (provider.name().equals(profiles.getProperty("default"))) profiles.remove("default");
+            if (provider.name().equals(profiles.getProperty("default"))) {
+                profiles.remove("default");
+                profiles.remove(Preference.MAP_PLACES.key);
+            }
             write(profiles);
         }
     }
