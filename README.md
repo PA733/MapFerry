@@ -1,6 +1,6 @@
 # Google Maps 大陆底图、地点搜索与路线规划
 
-这个 LSPosed 现代 API 102 模块可以在 Google Maps 中分别选择大陆的地点搜索、路径规划和地图来源。**OpenStreetMap** 无需密钥。可以只换底图，或用高德搜地点、百度规划路线、OpenStreetMap 显示地图。**0.16.1** 从城市概览到街区都能直接点开高德或百度的标记，缩小时优先显示地标。[附近地点标记](#在地图上显示搜索来源的地点) · [OSM 使用与真机截图](docs/openstreetmap.md) · [跨版本适配](docs/maps-discovery.md) · [接入点审查](docs/hook-audit.md)
+这个 LSPosed 现代 API 102 模块可以在 Google Maps 中分别选择大陆的地点搜索、路径规划和地图来源。**OpenStreetMap** 无需密钥。可以只换底图，或用高德搜地点、百度规划路线、OpenStreetMap 显示地图。**0.17.0** 将 OSM 概览扩展到 7 级，改善缩放时的混图和限流后的自动补图。[附近地点标记](#在地图上显示搜索来源的地点) · [OSM 使用与真机截图](docs/openstreetmap.md) · [跨版本适配](docs/maps-discovery.md) · [接入点审查](docs/hook-audit.md)
 
 | 来源 | 地点搜索与可选联想 | 路径规划 | 地图显示 |
 | --- | --- | --- | --- |
@@ -23,10 +23,12 @@
 
 选择 Maps 的默认地图，查看北京、广州或上海。地图按**视口**判断，手机可以在境外或没有定位。地图服务会收到正在浏览的区域及缩放级别。边界不确定、境外、未支持的概览级别、卫星图和地形图沿用 Google。搜索城市不会限制底图。
 
-- [OpenStreetMap 矢量底图](docs/openstreetmap.md)处理 Maps 请求的 XYZ 9 至 22 级。道路、建筑、水域和标注分别交给 Maps。地图数据来自 [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)，由 [OpenFreeMap](https://openfreemap.org/) 按 [OpenMapTiles](https://openmaptiles.org/schema/) 结构提供。
+- [OpenStreetMap 矢量底图](docs/openstreetmap.md)处理 Maps 请求的 XYZ 7 至 22 级。道路、建筑、水域和标注分别交给 Maps。地图数据来自 [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)，由 [OpenFreeMap](https://openfreemap.org/) 按 [OpenMapTiles](https://openmaptiles.org/schema/) 结构提供。
 - [高德和百度栅格底图](docs/basemap.md)处理 12 至 22 级，会消耗静态图额度。图上的文字随地图旋转，图片中的店名不能直接打开商户卡。
 
-升级后完全退出并重新打开 Google 地图一次，清除旧进程内已显示的图块，无需清除应用数据或离线地图。地图功能会暂停 Maps 在线地图的磁盘缓存。关闭后重启 Maps 恢复。冷启动或弱网时可能先看到较粗的概览图。无法确认在大陆的图块仍由 Google 提供，交界处可能同时看到两种图源。26.49 的三个来源共用瓦片网络入口和地图工厂配置。开启 OSM 地点替换时另核对混合区域的地图回包，合计最多 9 个 Hook。
+升级后完全退出并重新打开 Google 地图一次，清除旧进程内已显示的图块，无需清除应用数据或离线地图。地图功能会暂停 Maps 在线地图的磁盘缓存。关闭后重启 Maps 恢复。26.49 的三个来源共用瓦片网络入口和地图工厂配置。开启 OSM 地点替换时另核对混合区域的地图回包，合计最多 9 个 Hook。
+
+快速滑动时可能先看到概览。Maps 26.49 上出现「OpenStreetMap 加载暂停，稍后自动重试」时，可停在原处等图面恢复。没有已加载的概览时，部分区域可能暂时空白。无法确认在大陆的网格仍由 Google 提供，沿海、边界处可能同时看到两种图源。[回退范围和真机对照](docs/openstreetmap.md#缩放与限流恢复)
 
 ## 在地图上显示搜索来源的地点
 
@@ -143,6 +145,7 @@ python3 scripts/trials/tiles/verify_paint.py --serial SERIAL
 
 | 阶段 | 已有记录 |
 | --- | --- |
+| OSM 区域概览与恢复（0.17.0） | 26.49 实测低倍往返、快速平移、前后台切换和模拟限流。26.48 与 26.49 均通过低倍矢量响应解析。[复测记录](docs/openstreetmap.md#缩放与限流恢复) |
 | 分级地点标记（0.16.1） | 对照高德客户端，验证 26.49 城市和城区的标注、跨级缩放、同批图块分流和地点卡。[复测记录](docs/map-places.md#0161-真机验证) |
 | 附近地点标记（0.16.0） | 26.49 在北京、广州验证两家地点来源、OSM 标注替换、静态图叠加、点击和开关恢复。[复测记录](docs/map-places.md#0160-真机验证) |
 | OSM 城市概览（0.15.2） | 26.49 实测平移、前后台切换和手势缩放。原先被预加载占用的四个网格都在实际显示时收到了 OSM 数据。26.48 与 26.49 均通过请求解析检查。[复现与验证](docs/openstreetmap.md#城市概览预加载) |

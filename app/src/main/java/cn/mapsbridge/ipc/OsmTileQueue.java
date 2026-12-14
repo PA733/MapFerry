@@ -27,6 +27,9 @@ final class OsmTileQueue {
         void load(Consumer<List<OsmPaint.Marker>> done);
     }
     private static final String TAG = "MapsBridgeTile";
+    // A disconnect must not bypass the provider's cooldown. This object holds
+    // only the public catalog and deadlines, never a viewport or credentials.
+    private static final OpenFreeMap NETWORK = new OpenFreeMap();
     private static final long FRESH_MS = 5 * 60_000;
     private static final long STALE_IF_ERROR_MS = 10 * 60_000;
     private static final long RETRY_DELAY_MS = 350;
@@ -34,20 +37,46 @@ final class OsmTileQueue {
     private final Executor downloads, encoder;
     private final OpenFreeMap source;
     private final LongSupplier clock;
+    private final Store store;
     private final Map<RoadTile, Fetch> pending = new HashMap<>();
     private record Cached(OsmVectorTile tile, long expires) {}
-    private final LruCache<RoadTile, Cached> cache = new LruCache<>(24 * 1024 * 1024) {
-        @Override protected int sizeOf(RoadTile key, Cached value) { return value.tile.estimatedBytes(); }
-    };
 
-    OsmTileQueue(Handler handler, Executor downloads, Executor encoder) {
-        this(handler, downloads, encoder, new OpenFreeMap(), SystemClock::elapsedRealtime);
+    /** Only decoded public MVTs. No Context, in-flight requests, rendered labels or provider tickets. */
+    static final class Store {
+        // A run of large street tiles must not evict all the native fallback levels.
+        private final LruCache<RoadTile, Cached> regional = cache(8);
+        private final LruCache<RoadTile, Cached> detail = cache(24);
+
+        private static LruCache<RoadTile, Cached> cache(int mib) {
+            return new LruCache<>(mib * 1024 * 1024) {
+                @Override protected int sizeOf(RoadTile key, Cached value) { return value.tile.estimatedBytes(); }
+            };
+        }
+
+        private LruCache<RoadTile, Cached> cache(RoadTile cell) {
+            return cell.zoom() <= 10 ? regional : detail;
+        }
+
+        OsmVectorTile get(RoadTile cell, long now, boolean fallback) {
+            Cached entry = cache(cell).get(cell);
+            return entry != null && entry.expires + (fallback ? STALE_IF_ERROR_MS : 0) > now ? entry.tile : null;
+        }
+
+        void put(RoadTile cell, OsmVectorTile data, long now) {
+            cache(cell).put(cell, new Cached(data, now + FRESH_MS));
+        }
     }
 
-    OsmTileQueue(Handler handler, Executor downloads, Executor encoder, OpenFreeMap source, LongSupplier clock) {
+    OsmTileQueue(Handler handler, Executor downloads, Executor encoder, Store store) {
+        this(handler, downloads, encoder, store, NETWORK, SystemClock::elapsedRealtime);
+    }
+
+    OsmTileQueue(Handler handler, Executor downloads, Executor encoder, Store store, OpenFreeMap source,
+                 LongSupplier clock) {
         this.handler = handler;
         this.downloads = downloads;
         this.encoder = encoder;
+        this.store = store;
         this.source = source;
         this.clock = clock;
     }
@@ -62,6 +91,7 @@ final class OsmTileQueue {
         final List<Fetch> dependencies = new ArrayList<>(4);
         final List<OsmVectorTile> sources = new ArrayList<>(4);
         volatile boolean cancelled;
+        private boolean inCoverage;
 
         Request(RoadTile target, boolean night, BooleanSupplier allowed, Consumer<byte[]> callback) {
             this(target, night, false, null, allowed, callback);
@@ -83,14 +113,24 @@ final class OsmTileQueue {
                 callback.accept(null);
                 return;
             }
+            inCoverage = true;
+            boolean paused = source.retryDelayMillis() > 0;
+            long now = clock.getAsLong();
             for (RoadTile cell : cells) {
-                Cached cached = cache.get(cell);
-                if (cached != null && cached.expires > clock.getAsLong()) {
-                    sources.add(cached.tile);
+                OsmVectorTile cached = store.get(cell, now, paused);
+                if (cached != null) {
+                    sources.add(cached);
                     continue;
                 }
                 Fetch fetch = pending.get(cell);
                 if (fetch == null) {
+                    if (paused) {
+                        // Do not send a succession of doomed transfers to the
+                        // download workers while the renderer is trying parents.
+                        cancel();
+                        callback.accept(null);
+                        return;
+                    }
                     fetch = new Fetch(cell);
                     pending.put(cell, fetch);
                 }
@@ -99,6 +139,10 @@ final class OsmTileQueue {
                 if (fetch.clients.size() == 1) downloads.execute(fetch);
             }
             if (dependencies.isEmpty()) encode();
+        }
+
+        int retryDelayMillis() {
+            return inCoverage ? source.retryDelayMillis() : 0;
         }
 
         private void encode() {
@@ -161,7 +205,7 @@ final class OsmTileQueue {
             } catch (OpenFreeMap.InterruptedTransfer interrupted) {
                 handler.post(() -> {
                     if (pending.get(cell) != this) return;
-                    if (!retried && authorized()) {
+                    if (!retried && source.retryDelayMillis() == 0 && authorized()) {
                         retried = true;
                         trace("vector-source-retry");
                         handler.postDelayed(retry, RETRY_DELAY_MS);
@@ -179,15 +223,12 @@ final class OsmTileQueue {
             if (!pending.remove(cell, this)) return;
             long now = clock.getAsLong();
             if (tile != null) {
-                cache.put(cell, new Cached(tile, now + FRESH_MS));
+                store.put(cell, tile, now);
             } else {
                 // Keep the old expiry. A failed refresh must not extend the
                 // lifetime of the last verified tile or admit a different XYZ.
-                Cached last = cache.get(cell);
-                if (last != null && last.expires + STALE_IF_ERROR_MS > now) {
-                    tile = last.tile;
-                    trace("vector-source-reused");
-                }
+                tile = store.get(cell, now, true);
+                if (tile != null) trace("vector-source-reused");
             }
             for (Request request : clients) {
                 request.dependencies.remove(this);
@@ -206,7 +247,6 @@ final class OsmTileQueue {
     void clear() {
         for (Fetch fetch : pending.values()) fetch.cancel();
         pending.clear();
-        cache.evictAll();
     }
 
     private static void trace(String event) {

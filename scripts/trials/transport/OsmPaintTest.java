@@ -16,6 +16,7 @@ import java.util.zip.InflaterInputStream;
 import cn.mapsbridge.hook.NativeProto.Message;
 import dev.mapsbridge.core.OsmVectorTile;
 import dev.mapsbridge.core.RoadTile;
+import dev.mapsbridge.core.RoadViewport;
 import dev.mapsbridge.core.VectorFixture;
 
 /** Verify the bytes accepted by the Paint callback independently of the module's pair codec. */
@@ -90,7 +91,11 @@ final class OsmPaintTest {
         List<Consumer<byte[]>> loaders = new ArrayList<>();
         List<byte[]> roads = new ArrayList<>(), names = new ArrayList<>();
         PaintQueue queue = new PaintQueue(new Handler(null), () -> true, (t, done) -> loaders.add(done), true);
+        PaintTile prefetch = new PaintTile(CELL, PaintTile.Kind.ROAD_PREFETCH);
+        queue.submit(prefetch, 10, data -> check(data == null));
+        check(loaders.isEmpty());
         queue.submit(new PaintTile(CELL, firstLabels), 1, (firstLabels ? names : roads)::add);
+        queue.submit(prefetch, 11, data -> check(data == null));
         loaders.get(0).accept(packed);
         // Independently drawable. Even a base-only navigation view must not
         // wait on the raster-only static-label timeout.
@@ -98,11 +103,14 @@ final class OsmPaintTest {
         Handler.advance(1200);
         queue.submit(new PaintTile(CELL, !firstLabels), 2, (firstLabels ? roads : names)::add);
         check(loaders.size() == 1 && names.size() == 1 && roads.size() == 1);
+        queue.submit(prefetch, 12, data -> check(data == roads.get(0)));
+        queue.submit(new PaintTile(CELL.parent(), PaintTile.Kind.ROAD_PREFETCH), 13, data -> check(data == null));
         check(unpack(roads.get(0)).hasAny(8) && !unpack(names.get(0)).hasAny(8));
         Handler.advance(16_000);
         queue.submit(new PaintTile(CELL, false), 3, roads::add);
         check(loaders.size() == 1 && roads.get(1) == roads.get(0));
         queue.clear();
+        queue.submit(prefetch, 14, data -> check(data == null));
         queue.submit(new PaintTile(CELL, false), 4, roads::add);
         check(loaders.size() == 2);
         queue.clear();
@@ -147,6 +155,66 @@ final class OsmPaintTest {
             queue.submit(new PaintTile(tile, false), i, delivered::add);
         }
         check(starts[0] == 220 && delivered.size() == 220 && !delivered.contains(null));
+    }
+
+    private static void regional() throws Exception {
+        for (RoadTile cell : List.of(new RoadTile(7, 100, 50), new RoadTile(8, 201, 100))) {
+            var src = OsmVectorTile.decode(cell, VectorFixture.data());
+            var pair = PaintTile.Planes.read(cell, OsmPaint.render(cell, List.of(src), true), true);
+            Message base = unpack(pair.base(), cell, false);
+            check(base.hasAny(8) && !base.hasAny(6) && base.hasAny(7) == (cell.zoom() == 8));
+            check(string(op(base, 10, 0).message(1).message(1), 1).equals("测试市"));
+            check(!unpack(pair.labels(), cell, false).hasAny(6, 7, 8, 10));
+        }
+    }
+
+    private static void recovery(byte[] packed) {
+        Handler.reset();
+        Handler worker = new Handler(null);
+        var view = new RoadViewport(14, CELL.x() * 4 + 2, CELL.y() * 4 + 2);
+        List<Consumer<RoadViewport>> samples = new ArrayList<>();
+        List<byte[]> results = new ArrayList<>();
+        var recovery = new OsmRecovery(worker, samples::add, (cell, window, done) -> {
+            check(cell.equals(CELL) && window == view);
+            done.accept(packed);
+        });
+        RoadTile moved = new RoadTile(14, CELL.x() + 10, CELL.y());
+        List<byte[]> first = new ArrayList<>();
+        recovery.defer(CELL, 60_000, first::add);
+        recovery.defer(moved, 60_000, first::add);
+        check(recovery.affects(view) && !recovery.affects(null));
+        check(!recovery.affects(RoadViewport.at(23.1091, 113.325, 14)));
+        check(!recovery.affects(RoadViewport.at(39.9087, 116.3974, 16)));
+        Handler.advance(8_000);
+        recovery.defer(CELL, 52_000, first::add); // still too early
+        Handler.advance(40_000);
+        check(first.size() == 3 && first.stream().allMatch(data -> data == null) && samples.isEmpty());
+        recovery.defer(CELL, 12_000, results::add);
+        Handler.advance(2_000);
+        recovery.defer(moved, 10_000, results::add);
+        Handler.advance(9_999);
+        check(samples.isEmpty() && results.isEmpty());
+        Handler.advance(101);
+        check(samples.size() == 1);
+        check(!recovery.affects(view));
+        samples.remove(0).accept(view);
+        check(results.size() == 2 && results.get(0) == packed && results.get(1) == null);
+        recovery.defer(CELL, 12_000, first::add); // a new cooldown must release the first attempt again
+        check(first.size() == 4 && first.get(3) == null);
+        Handler.advance(11_500);
+        recovery.defer(CELL, 500, results::add);
+        Handler.advance(600);
+        samples.remove(0).accept(null);
+        check(results.size() == 3 && results.get(2) == null);
+        recovery.defer(CELL, 500, first::add);
+        recovery.defer(CELL, 500, results::add);
+        Handler.advance(600);
+        recovery.defer(CELL, 500, first::add);
+        recovery.defer(CELL, 500, results::add);
+        recovery.cancel();
+        samples.remove(0).accept(view);
+        Handler.advance(5000);
+        check(samples.isEmpty() && results.size() == 3);
     }
 
     private static void resume(byte[] packed) {
@@ -245,6 +313,8 @@ final class OsmPaintTest {
         markers(false);
         markers(true);
         overview();
+        regional();
+        recovery(light);
         rapidPan(light);
         resume(light);
         queue(light, false);

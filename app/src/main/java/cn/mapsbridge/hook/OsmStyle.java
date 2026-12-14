@@ -99,12 +99,15 @@ final class OsmStyle {
         int scale = Math.min(6, Math.max(0, zoom - 13));
         switch (t.layer()) {
             case "waterway" -> {
-                strokes.add(new Stroke(paths, water, ("river".equals(t.category()) ? 18 : 8) + scale * 3, 2));
+                boolean river = "river".equals(t.category());
+                if (zoom < 9 && !river) return;
+                int width = (river ? 18 : 8) + scale * 3;
+                strokes.add(new Stroke(paths, water, zoom < 9 ? 9 : width, 2));
                 if (zoom >= 16) along(paths, t.name(), base.color(0x206b97, 0x8ac8ee), 11, 6100);
             }
             case "water_name" -> along(paths, t.name(), base.color(0x206b97, 0x8ac8ee), 12, 7500);
             case "transportation_name" -> {
-                if (rank == 5 || zoom + rank >= 17) {
+                if (zoom >= 9 && (rank == 5 || zoom + rank >= 17)) {
                     along(paths, t.name(), text, zoom >= 12 && rank > 2 ? 12 : 11, 7000 + rank * 320);
                 }
             }
@@ -118,7 +121,7 @@ final class OsmStyle {
                 }
                 if ("ferry".equals(t.category()) || t.category().endsWith("_construction")) return;
                 if (zoom < 12) {
-                    if (rank < (zoom == 9 ? 4 : 3)) return;
+                    if (rank < 3 || zoom <= 9 && rank < 4 || zoom == 7 && rank < 5) return;
                 } else if (zoom + rank < 15 && !"bridge".equals(t.structure())) return;
                 int layer = switch (t.structure()) {
                     case "tunnel" -> 4;
@@ -133,7 +136,9 @@ final class OsmStyle {
                     case 1 -> 10 + scale * 6;
                     default -> 7 + scale * 2;
                 };
-                if (zoom < 12) width = 7 + (rank - 3) * 5 + (zoom - 9) * 3;
+                if (zoom == 7) width = 7;
+                else if (zoom == 8) width = rank == 5 ? 11 : 6;
+                else if (zoom < 12) width = 7 + (rank - 3) * 5 + (zoom - 9) * 3;
                 int color = switch (rank) {
                     case 5 -> base.color(0xffd17d, 0xab8154);
                     case 4 -> base.color(0xffecc1, 0x8c785b);
@@ -186,6 +191,8 @@ final class OsmStyle {
                 priority = 10000 - Math.min(160, rank) * 25;
             }
             case "place" -> {
+                if (zoom < 9 && !t.category().equals("city") && !t.category().equals("state")
+                        && !(zoom == 8 && (name.endsWith("县") || name.endsWith("市")))) return;
                 // At city scale the source also contains whole grids of villages, towns and
                 // neighbourhoods. Keep administrative labels ahead of nearby landmarks.
                 if (providerLabels && zoom <= 15) {
@@ -207,6 +214,7 @@ final class OsmStyle {
             }
             case "water_name" -> color = base.color(0x206b97, 0x8ac8ee);
             case "park", "mountain_peak" -> {
+                if (zoom < 9) return;
                 if (providerLabels && zoom < 14 && t.layer().equals("mountain_peak") && t.rank() > 1) return;
                 color = base.color(0x1e7446, 0x80d6ac);
             }
@@ -215,7 +223,10 @@ final class OsmStyle {
                 size = 10;
                 priority = 3500;
             }
-            case "aerodrome_label" -> priority = 11000;
+            case "aerodrome_label" -> {
+                if (zoom < 9) return;
+                priority = 11000;
+            }
             default -> { return; }
         }
         if (!name.isEmpty() || marker && zoom >= 17) names.add(new Name(xy, name, color, size, priority, marker));

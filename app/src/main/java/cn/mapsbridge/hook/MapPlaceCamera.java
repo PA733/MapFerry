@@ -6,7 +6,7 @@ import android.view.View;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-import dev.mapsbridge.core.MarkerWindow;
+import dev.mapsbridge.core.RoadViewport;
 
 /** Read the active road projection, not the initial camera or the user's location. Main looper only. */
 final class MapPlaceCamera {
@@ -30,7 +30,7 @@ final class MapPlaceCamera {
         longitude = s.field(point, "b");
     }
 
-    MarkerWindow read(Activity owner, Object controller) {
+    RoadViewport read(Activity owner, Object controller) {
         if (owner == null || controller == null || owner.isDestroyed() || owner.isFinishing()) return null;
         try {
             Object lazy = lazyMap.get(context.get(controller));
@@ -41,7 +41,7 @@ final class MapPlaceCamera {
             if (surface == null || surface.getRootView() != owner.getWindow().peekDecorView()) return null;
             Object pose = camera.invoke(null, position.invoke(projection.invoke(map)));
             Object point = target.get(pose);
-            return MarkerWindow.at(latitude.getDouble(point), longitude.getDouble(point), zoom.getFloat(pose));
+            return RoadViewport.at(latitude.getDouble(point), longitude.getDouble(point), zoom.getFloat(pose));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unsupported) {
             return null;
         }

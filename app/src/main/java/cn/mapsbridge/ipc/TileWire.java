@@ -83,6 +83,10 @@ final class TileWire {
     }
 
     static void reply(Messenger target, int id, byte[] jpeg) {
+        reply(target, id, jpeg, 0);
+    }
+
+    static void reply(Messenger target, int id, byte[] jpeg, int retryDelayMs) {
         if (Build.VERSION.SDK_INT >= 27 && jpeg != null && jpeg.length > 0 && jpeg.length <= MAX_BYTES) {
             try (SharedMemory image = SharedMemory.create("road-tile", jpeg.length)) {
                 ByteBuffer out = image.mapReadWrite();
@@ -100,7 +104,7 @@ final class TileWire {
             }
         }
         try {
-            target.send(Message.obtain(null, MISS, id, 0));
+            target.send(Message.obtain(null, MISS, id, Math.max(0, retryDelayMs)));
         } catch (RemoteException | RuntimeException disconnected) {
             // The client also has an independent deadline.
         }

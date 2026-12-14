@@ -46,6 +46,9 @@ public final class TileService extends Service {
     private static volatile WeakReference<TileService> live = new WeakReference<>(null);
     // Keep the rate limit when Maps unbinds and immediately opens another connection.
     private static final TileQuota quota = new TileQuota();
+    // Maps unbinds on background. Reuse only the source data in this process
+    // and replace the entire store on a settings change, including late writes.
+    private static volatile OsmTileQueue.Store vectorStore = new OsmTileQueue.Store();
 
     private record Client(IBinder binder, int id) {}
     private record Block(Provider provider, RoadTile area, RoutePlan.Mode navigation) {}
@@ -99,7 +102,8 @@ public final class TileService extends Service {
         queue = new Handler(thread.getLooper(), this::receive);
         endpoint = new Messenger(queue);
         settings = new SearchSettings(this);
-        osm = new OsmTileQueue(queue, downloads, encoder);
+        version = VERSION.get();
+        osm = new OsmTileQueue(queue, downloads, encoder, vectorStore);
         mapPlaces = new MapPlaceQueue(queue, places, (provider, window, allowed) -> {
             SearchSettings.Profile profile = settings.load(provider);
             if (profile == null || !allowed.getAsBoolean()) return null;
@@ -109,13 +113,13 @@ public final class TileService extends Service {
                 return MapPlaceTickets.issue(store, page, allowed);
             }
         });
-        version = VERSION.get();
         live = new WeakReference<>(this);
     }
 
     static long generation() { return VERSION.get(); }
 
     static void settingsChanged() {
+        vectorStore = new OsmTileQueue.Store();
         VERSION.incrementAndGet();
         MapPlaceTickets.clear();
         TileService service = live.get();
@@ -326,9 +330,12 @@ public final class TileService extends Service {
 
     private void finish(Request request, byte[] image) {
         if (requests.get(request.client) != request) return;
+        OsmTileQueue.Request vector = vectors.get(request.client);
         cancel(request.client);
-        if (request.version != VERSION.get() || SystemClock.elapsedRealtime() >= request.deadline) image = null;
-        if (!closed) TileWire.reply(request.reply, request.client.id, image);
+        boolean current = request.version == VERSION.get() && SystemClock.elapsedRealtime() < request.deadline;
+        int retry = current && image == null && vector != null ? vector.retryDelayMillis() : 0;
+        if (!current) image = null;
+        if (!closed) TileWire.reply(request.reply, request.client.id, image, retry);
     }
 
     private void cancel(Client client) {
@@ -357,6 +364,7 @@ public final class TileService extends Service {
         if (current != version) {
             reset();
             version = current;
+            osm = new OsmTileQueue(queue, downloads, encoder, vectorStore);
         }
     }
 

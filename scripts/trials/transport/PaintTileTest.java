@@ -125,7 +125,7 @@ final class PaintTileTest {
         byte[] overview = request(0, 1, 10, 843, 388, 25).toByteArray();
         PaintTile warm = PaintTile.read(overview, metadata(3, 1), true);
         check(warm != null && warm.kind() == PaintTile.Kind.ROAD_PREFETCH);
-        check(warm.action(true) == PaintTile.Action.DEFER);
+        check(warm.action(true) == PaintTile.Action.CACHE_ONLY);
         check(warm.action(false) == PaintTile.Action.ORIGINAL); // raster provider selected after startup
         check(PaintTile.read(overview, metadata(3, 1, 0, 4), true) == null);
         check(PaintTile.read(overview, metadata(3, 1, 8, 0), true) == null);
@@ -133,7 +133,7 @@ final class PaintTileTest {
                 .action(true) == PaintTile.Action.ORIGINAL); // Hong Kong
         check(PaintTile.read(request(0, 1, 12, 3338, 1778, 25).toByteArray(), metadata(3, 1), true)
                 .action(true) == PaintTile.Action.ORIGINAL); // an uncertain source footprint
-        check(PaintTile.read(base, metadata(3, 1), true).action(true) == PaintTile.Action.DEFER);
+        check(PaintTile.read(base, metadata(3, 1), true).action(true) == PaintTile.Action.CACHE_ONLY);
         check(PaintTile.read(overview, metadata(1, 1), true).action(false) == PaintTile.Action.ORIGINAL);
         check(PaintTile.read(overview, metadata(3, 1), false) == null);
         check(PaintTile.read(labels, metadata(3, 57), true) == null);
@@ -141,7 +141,8 @@ final class PaintTileTest {
             check(PaintTile.read(request(0, 1, 10, 843, 388, extra).toByteArray(), metadata(3, 1), true) == null);
         }
         check(PaintTile.read(request(0, 2, 10, 843, 388, 25).toByteArray(), metadata(3, 1), true) == null);
-        check(PaintTile.read(request(0, 1, 8, 210, 97, 25).toByteArray(), metadata(3, 1), true) == null);
+        check(PaintTile.read(request(0, 1, 8, 210, 97, 25).toByteArray(), metadata(3, 1), true)
+                .action(true) == PaintTile.Action.CACHE_ONLY);
         check(PaintTile.read(request(2, 1, 10, 843, 388, 25).toByteArray(), metadata(3, 1), true) == null);
         for (int i = 0; i < 128; i++) {
             check((PaintTile.read(overview, metadata(3, i), true) != null) == (i == 1));
@@ -152,7 +153,13 @@ final class PaintTileTest {
         check(PaintTile.read(labels, metadata(4, 53)) == null); // Wayfinding
         check(PaintTile.read(request(0, 1, 10, 843, 388).toByteArray(), metadata(1, 1)) == null);
         check(PaintTile.read(request(0, 1, 10, 843, 388).toByteArray(), metadata(1, 1), true) != null);
-        check(PaintTile.read(request(0, 1, 8, 210, 97).toByteArray(), metadata(1, 1), true) == null);
+        for (var cell : java.util.List.of(new RoadTile(8, 210, 97), new RoadTile(7, 100, 50))) {
+            byte[] low = request(0, 1, cell.zoom(), cell.x(), cell.y()).toByteArray();
+            check(PaintTile.read(low, metadata(1, 1)) == null);
+            check(PaintTile.read(low, metadata(1, 1), true).action(true) == PaintTile.Action.LOAD);
+            check(PaintTile.read(low, metadata(4, 1), true).action(false) == PaintTile.Action.ORIGINAL);
+        }
+        check(PaintTile.read(request(0, 1, 5, 25, 12).toByteArray(), metadata(1, 1), true) == null);
         Wire custom = request(0, 1, 14, 13489, 6208);
         custom.integer(4, 2);
         check(PaintTile.read(custom.toByteArray(), metadata(1, 1)) == null);

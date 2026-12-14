@@ -11,12 +11,14 @@ import java.util.List;
  */
 public final class OsmVectorTile {
     public static final int EXTENT = 4096;
-    public static final int MIN_ZOOM = 9;
+    public static final int MIN_ZOOM = 7;
     public static final int MAX_ZOOM = 14;
     public static final int MAX_BYTES = 3 * 1024 * 1024;
     private static final int MAX_VERTICES = 320_000;
     private static final int LINE_GUTTER = 96;
-    private static final int MAX_SOURCES = 8;
+    // On regional views the inverse shift and margin can straddle both
+    // sides of both axes. All nine cells still need independent clearance.
+    private static final int MAX_SOURCES = 9;
 
     public enum Kind { POINT, LINE, POLYGON }
     public record Tags(String layer, String category, String subclass, String structure, String name, int rank) {}
@@ -83,12 +85,15 @@ public final class OsmVectorTile {
         int zoom = Math.min(MAX_ZOOM, target.zoom());
         int scale = 1 << zoom;
         double west = scale, east = 0, north = scale, south = 0;
-        // Sample the inverse shift along the perimeter. The extra margin covers the
-        // small bow of an edge between samples and rounding at a source tile seam.
-        for (int i = 0; i <= 4; i++) {
-            for (int j = 0; j <= 4; j++) {
-                if (i != 0 && i != 4 && j != 0 && j != 4) continue;
-                Coordinates wgs = target.point(i * .25, j * .25).toWgs84();
+        // Below z9 keep the same geographic sampling interval and safety margin
+        // as z9. A fixed fraction of a z7 cell would reach hundreds of metres
+        // across both seams and require unrelated neighbours on the coast.
+        int regionalScale = 1 << Math.max(0, 9 - zoom);
+        int steps = 4 * regionalScale;
+        for (int i = 0; i <= steps; i++) {
+            for (int j = 0; j <= steps; j++) {
+                if (i != 0 && i != steps && j != 0 && j != steps) continue;
+                Coordinates wgs = target.point((double) i / steps, (double) j / steps).toWgs84();
                 double x = mapX(wgs) * scale, y = mapY(wgs) * scale;
                 west = Math.min(west, x);
                 east = Math.max(east, x);
@@ -96,7 +101,7 @@ public final class OsmVectorTile {
                 south = Math.max(south, y);
             }
         }
-        double margin = .002 / (1 << (target.zoom() - zoom));
+        double margin = .002 / regionalScale / (1 << (target.zoom() - zoom));
         Bounds bounds = new Bounds(west - margin, east + margin, north - margin, south + margin);
         List<RoadTile> result = new ArrayList<>(4);
         for (int x = (int) bounds.west; x <= (int) bounds.east; x++) {

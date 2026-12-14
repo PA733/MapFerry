@@ -109,14 +109,23 @@ public final class PaintResponseArt {
         check(Arrays.equals((byte[]) serialize.invoke(original), config.toByteArray()));
 
         // Preserve both the reason and the single-cell shape across the host's own codec.
-        byte[] overview = PaintTileTest.request(0, 1, 10, 843, 388, 25).toByteArray();
-        Object overviewRequest = decode(archive ? "cimd" : "cioq", overview);
-        for (int reason : new int[]{3, 1, 4}) {
-            Object meta = decode(archive ? "cieb" : "cigp", PaintTileTest.metadata(reason, 1));
-            PaintTile parsed = PaintTile.read((byte[]) serialize.invoke(overviewRequest),
-                    (byte[]) serialize.invoke(meta), true);
-            check(parsed != null && parsed.action(true) == (reason == 3
-                    ? PaintTile.Action.DEFER : PaintTile.Action.LOAD));
+        for (var area : List.of(new RoadTile(7, 100, 50), new RoadTile(8, 201, 100), new RoadTile(10, 843, 388))) {
+            byte[] overview = PaintTileTest.request(0, 1, area.zoom(), area.x(), area.y(), 25).toByteArray();
+            Object overviewRequest = decode(archive ? "cimd" : "cioq", overview);
+            for (int reason : new int[]{3, 1, 4}) {
+                Object meta = decode(archive ? "cieb" : "cigp", PaintTileTest.metadata(reason, 1));
+                PaintTile parsed = PaintTile.read((byte[]) serialize.invoke(overviewRequest),
+                        (byte[]) serialize.invoke(meta), true);
+                check(parsed != null && parsed.cell().equals(area) && parsed.action(true) == (reason == 3
+                        ? PaintTile.Action.CACHE_ONLY : PaintTile.Action.LOAD));
+            }
+            var data = OsmVectorTile.decode(area, VectorFixture.data());
+            var planes = PaintTile.Planes.read(area, OsmPaint.render(area, List.of(data), true), true);
+            Object tile = unpack(planes.base());
+            check(field(tile, "k") == null && ((List<?>) field(field(tile, "h"), "b")).size() == 2);
+            check(field(tile, "f") == null && (field(tile, "g") != null) == (area.zoom() >= 8));
+            Object label = first(field(tile, "j"), "c");
+            check(field(first(field(label, "e"), "c"), "c").equals("测试市"));
         }
 
         var cell = VectorFixture.CELL;
@@ -131,19 +140,7 @@ public final class PaintResponseArt {
             check(new PaintTile(cell, labels).equals(PaintTile.read(
                     (byte[]) serialize.invoke(decoded), (byte[]) serialize.invoke(metadata))));
             byte[] response = labels ? pair.labels() : pair.base();
-            Object envelope = decode(archive ? "ciml" : "cioy", response);
-            Object item = first(envelope, "b");
-            ByteBuffer encoded = new NativeProto.Message(ByteBuffer.wrap((byte[]) serialize.invoke(item))).single(3).bytes(2);
-            byte[] body = new byte[encoded.remaining()];
-            encoded.get(body);
-            for (int i = 0; i < body.length; i++) body[i] ^= 0x5f;
-            Inflater inflater = new Inflater(true);
-            Object tile;
-            try (var in = new InflaterInputStream(new ByteArrayInputStream(body), inflater)) {
-                tile = decode(archive ? "cifu" : "ciij", in.readAllBytes());
-            } finally {
-                inflater.end();
-            }
+            Object tile = unpack(response);
             check(field(tile, "k") == null && !((List<?>) field(tile, "d")).isEmpty());
             Object label = first(field(tile, "j"), "c");
             String text = (String) field(first(field(label, labels ? "f" : "e"), "c"), "c");
@@ -153,6 +150,21 @@ public final class PaintResponseArt {
                 check(field(first(field(tile, "g"), "b"), "c") != null); // LineOps
                 check(((List<?>) field(field(tile, "h"), "b")).size() == 2); // AreaOps
             }
+        }
+    }
+
+    private Object unpack(byte[] response) throws Exception {
+        Object envelope = decode(archive ? "ciml" : "cioy", response);
+        Object item = first(envelope, "b");
+        ByteBuffer encoded = new NativeProto.Message(ByteBuffer.wrap((byte[]) serialize.invoke(item))).single(3).bytes(2);
+        byte[] body = new byte[encoded.remaining()];
+        encoded.get(body);
+        for (int i = 0; i < body.length; i++) body[i] ^= 0x5f;
+        Inflater inflater = new Inflater(true);
+        try (var in = new InflaterInputStream(new ByteArrayInputStream(body), inflater)) {
+            return decode(archive ? "cifu" : "ciij", in.readAllBytes());
+        } finally {
+            inflater.end();
         }
     }
 

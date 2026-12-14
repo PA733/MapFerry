@@ -51,12 +51,12 @@ def main():
             (folder / (name + ".java")).write_text(body)
         files = [HERE.parent / "history/transport/Handler.java", HERE.parent / "routes/transport/Log.java",
                  HERE.parent / "routes/transport/Looper.java", *folder.glob("*.java")]
-        files += [HOOK / (name + ".java") for name in ("NativeProto", "PaintTile", "PaintQueue", "OsmPaint", "OsmStyle", "KeywordRequestShape", "HostSymbols",
+        files += [HOOK / (name + ".java") for name in ("NativeProto", "PaintTile", "PaintQueue", "OsmPaint", "OsmStyle", "OsmRecovery", "KeywordRequestShape", "HostSymbols",
                                                         "NativeQueryExecution", "NativePlaceResponse",
                                                         "NativeSuggestions", "NativeSuggestionsModel")]
         files += [HERE / "SearchClient.java", ROOT / "core/src/main/java/dev/mapsbridge/core/Coordinates.java"]
         files += [ROOT / "core/src/main/java/dev/mapsbridge/core" / (name + ".java")
-                  for name in ("RoadTile", "MainlandRegion", "MainlandBoundaryData", "PearlRiverBoundary",
+                  for name in ("RoadTile", "RoadViewport", "MarkerWindow", "MainlandRegion", "MainlandBoundaryData", "PearlRiverBoundary",
                                "OsmPaths", "OsmVectorTile", "MvtReader", "PlaceDetails")]
         files.append(ROOT / "core/src/test/java/dev/mapsbridge/core/VectorFixture.java")
         tests = ["PaintTileTest", "PaintQueueTest", "OsmPaintTest", "KeywordRequestShapeTest", "QueryTransportFixture", "SuggestionTransportFixture"]

@@ -34,7 +34,7 @@ public final class TileFixture extends ContextWrapper {
     private static final RoadTile CELL = new RoadTile(14, 13489, 6208);
     private static final ComponentName SERVICE = new ComponentName(SearchWire.MODULE, TileWire.SERVICE);
     private static final byte[] PAYLOAD = new byte[1_300_000];
-    private enum Scenario { SUCCESS, MISS, CANCEL, DISCONNECT, SILENT, REJECT }
+    private enum Scenario { SUCCESS, MISS, CANCEL, DISCONNECT, SILENT, REJECT, COOLDOWN }
     private final Handler handler = new Handler(Looper.getMainLooper(), this::receive);
     private final TileClient client = new TileClient(this, handler);
     private final Scenario scenario;
@@ -71,6 +71,12 @@ public final class TileFixture extends ContextWrapper {
         }
         check(++loads == 1 && request.what == TileWire.LOAD);
         Bundle body = request.getData();
+        if (scenario == Scenario.COOLDOWN) {
+            check(TileWire.Request.read(body).provider() == Provider.OSM);
+            TileWire.reply(request.replyTo, request.arg1, null, 12_345);
+            TileWire.reply(request.replyTo, request.arg1, null, 12_345);
+            return true;
+        }
         check(body.size() == 5);
         TileWire.Request parsed = TileWire.Request.read(body);
         check(parsed.tile().equals(CELL) && parsed.provider() == Provider.BAIDU
@@ -117,6 +123,14 @@ public final class TileFixture extends ContextWrapper {
     }
 
     private void begin() {
+        if (scenario == Scenario.COOLDOWN) {
+            client.load(Provider.OSM, CELL, null, null, null,
+                    result -> { throw new AssertionError("Unexpected tile response"); }, delay -> {
+                        check(++results == 1 && delay == 12_345);
+                        handler.post(client::close);
+                    });
+            return;
+        }
         client.load(Provider.BAIDU, CELL, RoutePlan.Mode.TRANSIT, result -> {
             check(++results == 1);
             if (scenario == Scenario.SUCCESS) check(Arrays.equals(PAYLOAD, result));

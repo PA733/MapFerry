@@ -64,15 +64,27 @@ final class PaintQueue {
         this.markers = markers;
     }
 
+    private PaintTile.Planes cached(RoadTile cell) {
+        if (!vector || !visible.getAsBoolean()) return null;
+        Cached hit = vectors.get(cell);
+        if (hit == null) return null;
+        if (hit.expires > SystemClock.uptimeMillis()) return hit.planes;
+        retainedBytes -= vectors.remove(cell).planes.size();
+        return null;
+    }
+
     void submit(PaintTile tile, long id, Consumer<byte[]> result) {
-        if (vector && visible.getAsBoolean()) {
-            Cached hit = vectors.get(tile.cell());
-            if (hit != null && hit.expires > SystemClock.uptimeMillis()) {
-                if (tile.labels()) labels(tile.cell(), hit.planes.labels(), null, result);
-                else result.accept(hit.planes.base());
-                return;
-            }
-            if (hit != null) retainedBytes -= vectors.remove(tile.cell()).planes.size();
+        PaintTile.Planes hit = cached(tile.cell());
+        if (hit != null) {
+            if (tile.labels()) labels(tile.cell(), hit.labels(), null, result);
+            else result.accept(hit.base());
+            return;
+        }
+        // Only an exact response already produced for a visible cell may
+        // populate a background request. Do not join or initiate downloads.
+        if (tile.kind() == PaintTile.Kind.ROAD_PREFETCH) {
+            result.accept(null);
+            return;
         }
         Pair pair = pending.get(tile.cell());
         if (pair == null) {

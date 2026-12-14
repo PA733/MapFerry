@@ -16,26 +16,35 @@ import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 import java.util.zip.GZIPInputStream;
 
 /** OpenFreeMap publishes a new dated path in TileJSON when it updates its planet. */
 public final class OpenFreeMap {
-    static final String AGENT = "MapsBridge/0.15 (cn.mapsbridge; personal Android client)";
+    static final String AGENT = "MapsBridge/0.17 (cn.mapsbridge; personal Android client)";
     private static final String PLANET = "https://tiles.openfreemap.org/planet";
+    private static final int DEFAULT_PAUSE_MS = 60_000;
     interface Connections {
         HttpURLConnection open(URL url) throws IOException;
     }
     private final Connections connections;
+    private final LongSupplier nanos;
     private String prefix;
     private long fetchedAt;
-    private volatile long retryAt = System.nanoTime();
+    private volatile long retryAt;
 
     public OpenFreeMap() {
         this(url -> (HttpURLConnection) url.openConnection());
     }
 
     OpenFreeMap(Connections connections) {
+        this(connections, System::nanoTime);
+    }
+
+    OpenFreeMap(Connections connections, LongSupplier nanos) {
         this.connections = connections;
+        this.nanos = nanos;
+        retryAt = nanos.getAsLong();
     }
 
     /** Only transient transfer failures merit a second try, never a bad tile or a rate limit. */
@@ -63,14 +72,14 @@ public final class OpenFreeMap {
     }
 
     private synchronized String edition(Download download) throws IOException {
-        if (System.nanoTime() - retryAt < 0) throw new IOException("Vector service paused");
-        if (prefix == null || System.nanoTime() - fetchedAt > TimeUnit.HOURS.toNanos(6)) {
+        if (retryDelayMillis() > 0) throw new IOException("Vector service paused");
+        if (prefix == null || nanos.getAsLong() - fetchedAt > TimeUnit.HOURS.toNanos(6)) {
             try {
                 byte[] json = download.get(PLANET, 128 * 1024);
                 prefix = prefix(new String(json, StandardCharsets.UTF_8));
-                fetchedAt = System.nanoTime();
+                fetchedAt = nanos.getAsLong();
             } catch (IOException unavailable) {
-                if (!download.cancelled) pause(10);
+                if (!download.cancelled && retryDelayMillis() == 0) pause(10_000);
                 // The catalog is shared. Do not start a retry for each waiting source cell.
                 throw new IOException("Vector catalog unavailable");
             }
@@ -78,9 +87,38 @@ public final class OpenFreeMap {
         return prefix;
     }
 
-    private synchronized void pause(int seconds) {
-        long next = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
+    /** A delay, never an absolute wall clock, crosses the service boundary. Round up. */
+    public int retryDelayMillis() {
+        long remaining = retryAt - nanos.getAsLong();
+        return remaining <= 0 ? 0 : (int) (1 + TimeUnit.NANOSECONDS.toMillis(remaining - 1));
+    }
+
+    private synchronized void pause(int millis) {
+        long next = nanos.getAsLong() + TimeUnit.MILLISECONDS.toNanos(millis);
         if (next - retryAt > 0) retryAt = next;
+    }
+
+    private static int retryAfter(HttpURLConnection http) {
+        try {
+            String value = http.getHeaderField("Retry-After");
+            if (value != null) {
+                value = value.trim();
+                if (value.matches("[0-9]+")) {
+                    long seconds = Long.parseLong(value);
+                    return (int) Math.min(Integer.MAX_VALUE, TimeUnit.SECONDS.toMillis(Math.max(1, seconds)));
+                }
+                long date = http.getHeaderFieldDate("Retry-After", 0);
+                if (date > 0) {
+                    // Use the server's own clock when available. Neither wall clock
+                    // participates in expiry once this delay has been computed.
+                    long delay = date - http.getHeaderFieldDate("Date", System.currentTimeMillis());
+                    return (int) Math.min(Integer.MAX_VALUE, Math.max(1000, delay));
+                }
+            }
+        } catch (RuntimeException invalid) {
+            // A malformed header must not remove the normal backoff.
+        }
+        return DEFAULT_PAUSE_MS;
     }
 
     public final class Download {
@@ -116,9 +154,10 @@ public final class OpenFreeMap {
                 http.setReadTimeout(4500);
                 http.setRequestProperty("User-Agent", AGENT);
                 http.setRequestProperty("Accept-Encoding", "gzip");
-                if (cancelled || System.nanoTime() - retryAt < 0 || !authorized.getAsBoolean()) throw new IOException();
+                if (cancelled || retryDelayMillis() > 0 || !authorized.getAsBoolean()) throw new IOException();
                 int status = http.getResponseCode();
-                if (status == 429 || status == 403 || status == 503) pause(60);
+                if (status == 429 || status == 503) pause(retryAfter(http));
+                if (status == 403) pause(DEFAULT_PAUSE_MS);
                 if (status == 408 || status == 500 || status == 502 || status == 504) throw new InterruptedTransfer();
                 if (status != 200 || http.getContentLengthLong() > limit) throw new IOException();
                 try (InputStream body = http.getInputStream()) {
@@ -131,7 +170,7 @@ public final class OpenFreeMap {
                     return data;
                 }
             } catch (InterruptedTransfer | EOFException | SocketException | SocketTimeoutException | UnknownHostException interrupted) {
-                if (!cancelled && System.nanoTime() - retryAt >= 0) throw new InterruptedTransfer();
+                if (!cancelled && retryDelayMillis() == 0) throw new InterruptedTransfer();
                 throw new IOException("Vector map unavailable");
             } catch (IOException | RuntimeException unavailable) {
                 throw new IOException("Vector map unavailable");

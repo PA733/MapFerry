@@ -16,7 +16,11 @@ public final class VectorNetworkFixture {
             """;
     private final Map<String, Integer> calls = new HashMap<>();
     private String first;
-    public final OpenFreeMap source = new OpenFreeMap(Connection::new);
+    private long now;
+    public final OpenFreeMap source = new OpenFreeMap(Connection::new, () -> now * 1_000_000);
+    public String retryAfter, responseDate;
+    public void advance(long millis) { now += millis; }
+    public int catalogStatus = 200, catalogs;
     public int timeouts;
     public int status = 200;
     public int requests;
@@ -41,7 +45,10 @@ public final class VectorNetworkFixture {
         }
 
         @Override public int getResponseCode() throws SocketTimeoutException {
-            if (catalog) return 200;
+            if (catalog) {
+                catalogs++;
+                return catalogStatus;
+            }
             requests++;
             if (first == null) first = url.getPath();
             int count = calls.merge(url.getPath(), 1, Integer::sum);
@@ -50,6 +57,10 @@ public final class VectorNetworkFixture {
         }
 
         @Override public long getContentLengthLong() { return -1; }
+        @Override public String getHeaderField(String name) {
+            if ("Date".equalsIgnoreCase(name)) return responseDate;
+            return "Retry-After".equalsIgnoreCase(name) ? retryAfter : null;
+        }
         @Override public InputStream getInputStream() {
             if (catalog) return new ByteArrayInputStream(METADATA.getBytes(StandardCharsets.UTF_8));
             return new ByteArrayInputStream(corrupt ? new byte[]{26, -1} : VectorFixture.data());

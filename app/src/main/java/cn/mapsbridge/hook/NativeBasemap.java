@@ -7,6 +7,7 @@ import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.Set;
@@ -19,6 +20,8 @@ import cn.mapsbridge.ipc.TileClient;
 import dev.mapsbridge.core.MarkerWindow;
 import dev.mapsbridge.core.OsmVectorTile;
 import dev.mapsbridge.core.Provider;
+import dev.mapsbridge.core.RoadTile;
+import dev.mapsbridge.core.RoadViewport;
 import dev.mapsbridge.core.RoutePlan;
 import io.github.libxposed.api.XposedModule;
 
@@ -30,16 +33,19 @@ final class NativeBasemap {
         final Provider markers;
         final RoutePlan.Mode navigation;
         final PaintQueue queue;
+        final OsmRecovery recovery;
         private long nextCheck;
         private boolean credited;
-        private final ArrayList<Consumer<MarkerWindow>> waiting = new ArrayList<>();
-        private MarkerWindow lastView;
+        private final ArrayList<Consumer<RoadViewport>> waiting = new ArrayList<>();
+        private RoadViewport lastView;
         private long sampledAt;
 
         Source(Provider provider, RoutePlan.Mode navigation, Provider markers) {
             this.provider = provider;
             this.markers = markers;
             this.navigation = navigation;
+            recovery = provider == Provider.OSM && supportsMarkers
+                    ? new OsmRecovery(tiles, this::settled, this::reload) : null;
             queue = new PaintQueue(tiles, () -> active == this && roadVisible.getAsBoolean(), (tile, done) -> {
                 // Check only on a visible mainland request, once per burst. No
                 // navigation hook or polling while the map is idle.
@@ -49,15 +55,14 @@ final class NativeBasemap {
                     checkGuidance.run();
                 }
                 if (markers != null && tile.overview() && cardsReady.getAsBoolean()) {
-                    settled(window -> {
+                    settledMarkers(window -> {
                         if (active != this || !roadVisible.getAsBoolean()) done.accept(null);
-                        else client.load(provider, tile, navigation, markers,
-                                window == null ? null : window.forOverview(), done);
+                        else load(tile, window, done);
                     });
-                } else client.load(provider, tile, navigation, markers, null, done);
+                } else load(tile, null, done);
             }, provider == Provider.OSM, markers == null ? null : (tile, done) -> {
                 if (active == this && cardsReady.getAsBoolean() && roadVisible.getAsBoolean()) {
-                    settled(window -> {
+                    settledMarkers(window -> {
                         if (active == this && roadVisible.getAsBoolean() && window != null && window.includes(tile)) {
                             client.loadMarkers(provider, tile, markers, window, done);
                         } else done.accept(null);
@@ -66,9 +71,48 @@ final class NativeBasemap {
             });
         }
 
+        private void load(RoadTile tile, MarkerWindow view, Consumer<byte[]> done) {
+            client.load(provider, tile, navigation, markers, view == null ? null : view.forOverview(), done,
+                    recovery == null ? null : delay -> paused(tile, delay, done));
+        }
+
+        private void paused(RoadTile tile, int delay, Consumer<byte[]> done) {
+            recovery.defer(tile, delay, done);
+            long now = SystemClock.uptimeMillis();
+            if (delay < 5000 || now < nextNotice || active != this) return;
+            nextNotice = now + 5000;
+            settled(window -> {
+                if (active != this || !recovery.affects(window)) return;
+                nextNotice = now + Math.max(60_000, delay);
+                main.post(() -> {
+                    if (active == this && roadVisible.getAsBoolean()) showPause.run();
+                });
+            });
+        }
+
+        private void reload(RoadTile tile, RoadViewport view, Consumer<byte[]> done) {
+            if (active != this || !roadVisible.getAsBoolean()) {
+                done.accept(null);
+                return;
+            }
+            trace("vector-resumed");
+            // A failed second attempt goes back to GeoXP. Do not build a polling loop.
+            MarkerWindow window = markers != null && tile.overview() && cardsReady.getAsBoolean() ? view.markers() : null;
+            client.load(provider, tile, navigation, markers, window == null ? null : window.forOverview(), done);
+        }
+
+        void clear() {
+            if (recovery != null) recovery.cancel();
+            queue.clear();
+        }
+
         // Share projection reads for the whole visible burst. Do not start a search
         // for every intermediate frame while Maps flies between two cities.
-        private void settled(Consumer<MarkerWindow> reply) {
+        private void settledMarkers(Consumer<MarkerWindow> reply) {
+            settled(view -> reply.accept(view == null ? null : view.markers()));
+        }
+
+        private void settled(Consumer<RoadViewport> reply) {
             if (waiting.size() >= 96) {
                 reply.accept(null);
                 return;
@@ -82,8 +126,8 @@ final class NativeBasemap {
             });
         }
 
-        private void sample(MarkerWindow last, int matches, int attempt) {
-            MarkerWindow now = active == this ? camera.get() : null;
+        private void sample(RoadViewport last, int matches, int attempt) {
+            RoadViewport now = active == this ? camera.get() : null;
             int count = now != null && now.equals(last) ? matches + 1 : 0;
             boolean stable = count >= 3;
             if (!stable && active == this && attempt < 11) {
@@ -95,7 +139,7 @@ final class NativeBasemap {
             deliver(lastView);
         }
 
-        private void deliver(MarkerWindow settled) {
+        private void deliver(RoadViewport settled) {
             tiles.post(() -> {
                 var batch = new ArrayList<>(waiting);
                 waiting.clear();
@@ -108,12 +152,14 @@ final class NativeBasemap {
     private final GeoXpTiles bridge;
     private final BooleanSupplier roadVisible;
     private final BooleanSupplier cardsReady;
-    private final Supplier<MarkerWindow> camera;
+    private final Supplier<RoadViewport> camera;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final boolean supportsMarkers;
     private final Consumer<Activity> rememberMapType;
     private final Runnable checkGuidance;
     private final Runnable showCredit;
+    private final Runnable showPause;
+    private long nextNotice;
     private final Handler tiles;
     private final TileClient client;
     private HostHooks hooks;
@@ -129,7 +175,7 @@ final class NativeBasemap {
 
     NativeBasemap(XposedModule module, Context app, GeoXpTiles.Revision revision, BooleanSupplier roadVisible,
                   Consumer<Activity> rememberMapType, Runnable checkGuidance, Runnable showCredit,
-                  BooleanSupplier cardsReady, Supplier<MarkerWindow> camera)
+                  BooleanSupplier cardsReady, Supplier<RoadViewport> camera)
             throws ReflectiveOperationException {
         this.module = module;
         this.cardsReady = cardsReady;
@@ -139,6 +185,7 @@ final class NativeBasemap {
         this.rememberMapType = rememberMapType;
         this.checkGuidance = checkGuidance;
         this.showCredit = showCredit;
+        showPause = () -> Toast.makeText(app, "OpenStreetMap 加载暂停，稍后自动重试", Toast.LENGTH_LONG).show();
         bridge = new GeoXpTiles(app.getClassLoader(), revision);
         HandlerThread thread = new HandlerThread("MapsBridge Paint");
         thread.start();
@@ -210,7 +257,7 @@ final class NativeBasemap {
         if (observer != null) observer.close();
         if (old == null) return;
         tiles.post(() -> {
-            old.queue.clear();
+            old.clear();
             client.close();
         });
     }
@@ -268,7 +315,7 @@ final class NativeBasemap {
         if (old != null) {
             active = new Source(old.provider, old.navigation, old.markers);
             tiles.post(() -> {
-                old.queue.clear();
+                old.clear();
                 client.cancelAll();
             });
         }
@@ -359,21 +406,17 @@ final class NativeBasemap {
             call.restore();
             return;
         }
-        switch (tile.action(source.provider == Provider.OSM)) {
-            case ORIGINAL -> {
-                call.restore();
-                return;
-            }
-            case DEFER -> {
-                // Complete the original handle without populating the native cache.
-                // The visible request will get its own fresh handle and permission check.
+        PaintTile.Action action = tile.action(source.provider == Provider.OSM);
+        if (action == PaintTile.Action.ORIGINAL) {
+            call.restore();
+            return;
+        }
+        source.queue.submit(tile, call.id, response -> {
+            if (action == PaintTile.Action.CACHE_ONLY && response == null) {
                 trace("vector-prefetch-deferred");
                 call.unavailable(GeoXpTiles.Failure.CANCELED);
                 return;
             }
-            case LOAD -> { /* ordinary visible tile */ }
-        }
-        source.queue.submit(tile, call.id, response -> {
             if (response != null && active == source) {
                 try {
                     call.execute(() -> {

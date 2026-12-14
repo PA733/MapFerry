@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 import dev.mapsbridge.core.Provider;
 import dev.mapsbridge.core.MarkerWindow;
@@ -36,6 +37,11 @@ public final class TileClient implements AutoCloseable {
         reply = new Messenger(new Handler(worker.getLooper(), message -> {
             Waiting job = pending.remove(message.arg1);
             if (job != null) worker.removeCallbacks(job);
+            if (job != null && message.what == TileWire.MISS && message.obj == null && message.arg2 > 0
+                    && job.cooldown != null && job.request.provider() == Provider.OSM && !job.request.markersOnly()) {
+                job.cooldown.accept(message.arg2);
+                return true;
+            }
             TileWire.receive(message, job == null ? null : job.callback);
             return true;
         }));
@@ -47,24 +53,29 @@ public final class TileClient implements AutoCloseable {
 
     public void load(Provider provider, RoadTile tile, RoutePlan.Mode navigation, Provider markers,
                      MarkerWindow window, Consumer<byte[]> callback) {
+        load(provider, tile, navigation, markers, window, callback, null);
+    }
+
+    public void load(Provider provider, RoadTile tile, RoutePlan.Mode navigation, Provider markers,
+                     MarkerWindow window, Consumer<byte[]> callback, IntConsumer cooldown) {
         boolean enabled = markers != null && provider == Provider.OSM && tile.supportsMarkers();
         boolean overview = enabled && tile.overview() && window != null && window.includes(tile);
         load(new TileWire.Request(provider, tile, navigation, enabled, overview ? markers : null,
-                overview ? window : null), callback);
+                overview ? window : null), callback, cooldown);
     }
 
     public void loadMarkers(Provider provider, RoadTile tile, Provider markers, MarkerWindow window,
                             Consumer<byte[]> callback) {
-        load(new TileWire.Request(provider, tile, null, false, markers, window), callback);
+        load(new TileWire.Request(provider, tile, null, false, markers, window), callback, null);
     }
 
-    private void load(TileWire.Request request, Consumer<byte[]> callback) {
+    private void load(TileWire.Request request, Consumer<byte[]> callback, IntConsumer cooldown) {
         // Always leave room for incoming road tiles when a pan outruns place search.
         if (pending.size() >= (request.markersOnly() ? TileWire.CAPACITY / 2 : TileWire.CAPACITY)) {
             callback.accept(null);
             return;
         }
-        Waiting job = new Waiting(++sequence, request, callback);
+        Waiting job = new Waiting(++sequence, request, callback, cooldown);
         pending.put(job.id, job);
         worker.postDelayed(job, request.markersOnly() ? TileWire.MARKER_TIMEOUT_MS : TileWire.TIMEOUT_MS);
         if (service != null) {
@@ -84,11 +95,13 @@ public final class TileClient implements AutoCloseable {
         final int id;
         final TileWire.Request request;
         final Consumer<byte[]> callback;
+        final IntConsumer cooldown;
 
-        Waiting(int id, TileWire.Request request, Consumer<byte[]> callback) {
+        Waiting(int id, TileWire.Request request, Consumer<byte[]> callback, IntConsumer cooldown) {
             this.id = id;
             this.request = request;
             this.callback = callback;
+            this.cooldown = cooldown;
         }
 
         void send() {

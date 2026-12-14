@@ -23,7 +23,7 @@ record PaintTile(RoadTile cell, Kind kind) {
     private static final int LOCAL_RECOMMENDATIONS = 29;
     private static final int BASEMAP_PHOTOS = 42;
     enum Kind { ROADS, LABELS, ROAD_PREFETCH }
-    enum Action { LOAD, DEFER, ORIGINAL }
+    enum Action { LOAD, CACHE_ONLY, ORIGINAL }
 
     PaintTile(RoadTile cell, boolean labels) {
         this(cell, labels ? Kind.LABELS : Kind.ROADS);
@@ -134,7 +134,7 @@ record PaintTile(RoadTile cell, Kind kind) {
         if (kind == Kind.ROAD_PREFETCH) {
             // A successful Google prefetch masks the later visible OSM request.
             // Never start provider downloads for a speculative viewport.
-            return vector && !OsmVectorTile.covering(cell).isEmpty() ? Action.DEFER : Action.ORIGINAL;
+            return vector && !OsmVectorTile.covering(cell).isEmpty() ? Action.CACHE_ONLY : Action.ORIGINAL;
         }
         return vector || cell.zoom() >= 12 ? Action.LOAD : Action.ORIGINAL;
     }
