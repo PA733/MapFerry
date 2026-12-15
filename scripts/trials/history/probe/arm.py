@@ -8,7 +8,7 @@ import shlex
 import subprocess
 
 MAPS = "com.google.android.apps.maps"
-MODULE = "cn.mapsbridge"
+MODULE = "com.ypemc.mapferry"
 BASE = "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b"
 DIRECTORY = "/data/user/0/com.google.android.apps.maps/no_backup"
 CONTROL = DIRECTORY + "/mb-history-probe.phase"

@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.app.Activity;
 import android.content.Context;
@@ -6,10 +6,10 @@ import android.os.Looper;
 import android.view.View;
 import android.view.Window;
 
-import cn.mapsbridge.ipc.PlaceAliasStore;
-import cn.mapsbridge.ipc.SearchClient;
+import com.ypemc.mapferry.ipc.PlaceAliasStore;
+import com.ypemc.mapferry.ipc.SearchClient;
 import dalvik.system.PathClassLoader;
-import dev.mapsbridge.core.Coordinates;
+import com.ypemc.mapferry.core.Coordinates;
 import org.json.JSONArray;
 import org.json.JSONObject;
 

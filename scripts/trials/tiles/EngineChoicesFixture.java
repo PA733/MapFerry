@@ -1,14 +1,14 @@
-package cn.mapsbridge.ui;
+package com.ypemc.mapferry.ui;
 
 import java.io.IOException;
 import java.io.File;
 import java.nio.file.Files;
 
 import android.content.Context;
-import cn.mapsbridge.ui.SearchSettings.Engine;
-import cn.mapsbridge.ui.SearchSettings.Preference;
-import dev.mapsbridge.core.Provider;
-import dev.mapsbridge.core.RoutePlan.Mode;
+import com.ypemc.mapferry.ui.SearchSettings.Engine;
+import com.ypemc.mapferry.ui.SearchSettings.Preference;
+import com.ypemc.mapferry.core.Provider;
+import com.ypemc.mapferry.core.RoutePlan.Mode;
 
 /** Isolated app_process settings. No Android credentials, installed profiles or user data. */
 public final class EngineChoicesFixture {

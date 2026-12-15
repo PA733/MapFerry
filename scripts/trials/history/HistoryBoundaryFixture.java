@@ -1,9 +1,9 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.database.sqlite.SQLiteConstraintException;
 import android.database.sqlite.SQLiteDatabase;
 import android.os.Looper;
-import cn.mapsbridge.ipc.PlaceAliasStore;
+import com.ypemc.mapferry.ipc.PlaceAliasStore;
 import dalvik.system.PathClassLoader;
 import org.json.JSONArray;
 import org.json.JSONObject;

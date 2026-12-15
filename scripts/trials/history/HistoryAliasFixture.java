@@ -1,9 +1,9 @@
-package cn.mapsbridge.ipc;
+package com.ypemc.mapferry.ipc;
 
 import android.os.Bundle;
 import android.os.Parcel;
 import dalvik.system.PathClassLoader;
-import dev.mapsbridge.core.Provider;
+import com.ypemc.mapferry.core.Provider;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;

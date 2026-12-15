@@ -1,10 +1,10 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import java.util.ArrayList;
 import java.util.List;
 
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.RoutePlan;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.RoutePlan;
 
 /** Read step titles and shared-polyline vertex offsets through Maps' preview models on ART. */
 public final class StepProjectionFixture {

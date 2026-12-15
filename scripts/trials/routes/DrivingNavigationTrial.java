@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.content.Context;
 import android.util.Log;
@@ -6,7 +6,7 @@ import android.util.Log;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-import dev.mapsbridge.core.Coordinates;
+import com.ypemc.mapferry.core.Coordinates;
 import io.github.libxposed.api.XposedModule;
 
 /** Debug APK only. Traces the selected alternative across Maps 26.49's legacy navigation handoff. */

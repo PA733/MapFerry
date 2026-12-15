@@ -29,7 +29,7 @@ def main():
         for fixture in ("RouteRequestFixture", "TransitStopPositionsFixture", "RouteTransportFixture",
                         "RerouteOwnerFixture", "DriveArrivalGuardFixture", "BasemapTripTest"):
             subprocess.run(["java", "-cp", os.pathsep.join((directory, cp)),
-                            "cn.mapsbridge.hook." + fixture], check=True, timeout=30)
+                            "com.ypemc.mapferry.hook." + fixture], check=True, timeout=30)
 
 
 if __name__ == "__main__":

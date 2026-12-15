@@ -1,7 +1,7 @@
-package cn.mapsbridge.ipc;
+package com.ypemc.mapferry.ipc;
 
 import java.util.List;
-import dev.mapsbridge.core.Coordinates;
+import com.ypemc.mapferry.core.Coordinates;
 
 /** The only service operation at this boundary returns a suggestion page. */
 public final class SearchClient {
@@ -12,7 +12,7 @@ public final class SearchClient {
     }
 
     public static final class Result {
-        public final dev.mapsbridge.core.PlaceDetails details = dev.mapsbridge.core.PlaceDetails.EMPTY;
+        public final com.ypemc.mapferry.core.PlaceDetails details = com.ypemc.mapferry.core.PlaceDetails.EMPTY;
         public final String name, id = "fixture", address = "";
         public final double latitude = 23.106, longitude = 113.325;
         public final PlaceAliasStore.Alias alias;

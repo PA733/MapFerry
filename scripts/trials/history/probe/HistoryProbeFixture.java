@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.app.Activity;
 import android.util.Log;
@@ -7,7 +7,7 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 
-import cn.mapsbridge.ipc.SearchClient;
+import com.ypemc.mapferry.ipc.SearchClient;
 import io.github.libxposed.api.XposedModule;
 
 /** The positive control reuses the genuine feature of the very same public landmark. */

@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.os.SystemClock;
 import android.util.Log;

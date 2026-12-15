@@ -1,8 +1,8 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import java.io.ByteArrayOutputStream;
 import java.util.Arrays;
-import static cn.mapsbridge.hook.KeywordRequestShape.Action;
+import static com.ypemc.mapferry.hook.KeywordRequestShape.Action;
 
 /** Raw first-page actions and unsupported controls for the production request reader. */
 final class KeywordRequestShapeTest {

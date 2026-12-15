@@ -23,11 +23,11 @@ def run(work):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(body)
         sources.append(file)
-    hook = offline.MAIN / "java/cn/mapsbridge/hook"
+    hook = offline.MAIN / "java/com/ypemc/mapferry/hook"
     transport = hook / "NativeDetailTransport.java"
     router = hook / "NativeDetailIdentity.java"
-    actual = [transport, router, offline.MAIN / "java/cn/mapsbridge/hook/HostSymbols.java",
-              offline.MAIN / "java/cn/mapsbridge/ipc/PlaceAliasStore.java"]
+    actual = [transport, router, offline.MAIN / "java/com/ypemc/mapferry/hook/HostSymbols.java",
+              offline.MAIN / "java/com/ypemc/mapferry/ipc/PlaceAliasStore.java"]
     sdk = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or Path.home() / "Android/Sdk")
     android = sdk / "platforms" / ("android-" + offline.CONFIG["mapsCompileSdk"]) / "android.jar"
     classes = work / "classes"

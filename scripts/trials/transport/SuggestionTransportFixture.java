@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.os.Handler;
 import android.widget.TextView;
@@ -9,8 +9,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Executor;
 
-import cn.mapsbridge.ipc.SearchClient;
-import dev.mapsbridge.core.Coordinates;
+import com.ypemc.mapferry.ipc.SearchClient;
+import com.ypemc.mapferry.core.Coordinates;
 
 /** Exercise the real suggestion request adapter, complete response templates and cancellation. */
 final class SuggestionTransportFixture implements NativeSuggestions.Delegate {

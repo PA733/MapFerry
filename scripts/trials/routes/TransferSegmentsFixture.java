@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.content.Context;
 import android.content.res.Resources;
@@ -6,9 +6,9 @@ import android.content.res.Resources;
 import java.lang.reflect.Method;
 import java.util.List;
 
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.Provider;
-import dev.mapsbridge.core.RoutePlan;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.Provider;
+import com.ypemc.mapferry.core.RoutePlan;
 
 /** The details sheet's native readers on a walk–metro–transfer–bus–walk trip. */
 final class TransferSegmentsFixture {

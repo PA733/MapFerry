@@ -1,4 +1,4 @@
-package cn.mapsbridge.ipc;
+package com.ypemc.mapferry.ipc;
 
 import android.content.ComponentName;
 import android.content.Context;
@@ -23,11 +23,11 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.util.Arrays;
 
-import cn.mapsbridge.ui.SearchSettings;
-import dev.mapsbridge.core.Provider;
-import dev.mapsbridge.core.RoadTile;
-import dev.mapsbridge.core.RoutePlan;
-import dev.mapsbridge.core.StaticRoadMap;
+import com.ypemc.mapferry.ui.SearchSettings;
+import com.ypemc.mapferry.core.Provider;
+import com.ypemc.mapferry.core.RoadTile;
+import com.ypemc.mapferry.core.RoutePlan;
+import com.ypemc.mapferry.core.StaticRoadMap;
 
 /** Android bitmap and IPC tests in an isolated process. No provider, user or Maps data. */
 public final class TileFixture extends ContextWrapper {
@@ -223,7 +223,7 @@ public final class TileFixture extends ContextWrapper {
             cases[scenario.ordinal()] = new TileFixture(scenario, new File(args[0]));
         }
         cases[0].settings();
-        cn.mapsbridge.ui.EngineChoicesFixture.check(cases[0]);
+        com.ypemc.mapferry.ui.EngineChoicesFixture.check(cases[0]);
         OsmQueueFixture.start();
         MapPlaceFixture.start(cases[0].directory, cases[0].handler);
         var osm = new TileWire.Request(Provider.OSM, CELL, null);

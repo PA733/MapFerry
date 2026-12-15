@@ -1,9 +1,9 @@
-package cn.mapsbridge.ipc;
+package com.ypemc.mapferry.ipc;
 
 import android.content.Context;
 import java.util.ArrayList;
 import java.util.List;
-import dev.mapsbridge.core.Provider;
+import com.ypemc.mapferry.core.Provider;
 
 /** A deterministic service boundary. Deliberately allows late replies after cancellation. */
 public class SearchClient {

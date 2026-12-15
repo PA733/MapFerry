@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;

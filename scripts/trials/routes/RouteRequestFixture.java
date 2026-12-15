@@ -1,11 +1,11 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.RoutePlan;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.RoutePlan;
 
 /** Synthetic Maps wire messages. Coordinates are two public Beijing landmarks. */
 public final class RouteRequestFixture {

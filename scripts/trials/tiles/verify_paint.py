@@ -63,7 +63,7 @@ def main():
 
         def verify(target, version):
             result = shell("env", "CLASSPATH=" + program, "app_process", "/system/bin",
-                           "cn.mapsbridge.hook.PaintResponseArt", target, version)
+                           "com.ypemc.mapferry.hook.PaintResponseArt", target, version)
             if result != "OK Paint " + version:
                 raise AssertionError(result)
             print(result, flush=True)

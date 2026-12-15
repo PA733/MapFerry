@@ -21,7 +21,7 @@ def verify_color_store(shell, target, directory):
     """Two simultaneous first opens followed by a reader in a third Android process."""
     def launch(*args):
         return shell("env", "CLASSPATH=" + target, "app_process", "/system/bin",
-                     "cn.mapsbridge.ipc.TransitColorStoreFixture", args[0], directory, *args[1:])
+                     "com.ypemc.mapferry.ipc.TransitColorStoreFixture", args[0], directory, *args[1:])
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         writers = list(pool.map(launch, ("write-1", "write-2")))
@@ -133,15 +133,15 @@ def main():
         classes.mkdir()
         fixtures = [HERE / "RouteClientFixture.java"]
         classpath = str(platform)
-        main_class = "cn.mapsbridge.ipc.RouteClientFixture"
+        main_class = "com.ypemc.mapferry.ipc.RouteClientFixture"
         arguments = []
         expected = "OK route-ipc"
         if args.road_tiles:
             fixtures = [HERE.parent / "tiles" / (name + ".java") for name in
                         ("TileFixture", "EngineChoicesFixture", "OsmQueueFixture", "VectorNetworkFixture",
                          "MapPlaceFixture")]
-            fixtures.append(offline.ROOT / "core/src/test/java/dev/mapsbridge/core/VectorFixture.java")
-            main_class = "cn.mapsbridge.ipc.TileFixture"
+            fixtures.append(offline.ROOT / "core/src/test/java/com/ypemc/mapferry/core/VectorFixture.java")
+            main_class = "com.ypemc.mapferry.ipc.TileFixture"
             expected = "OK road-tiles"
         elif args.color_store:
             fixtures = [HERE / "TransitColorStoreFixture.java", HERE / "LineColorAliasFixture.java"]
@@ -153,7 +153,7 @@ def main():
             fixtures = [HERE / name for name in ("TransitRerouteFixture.java", "TransitEligibilityFixture.java", "TransitNavigationSamples.java", "TransitRequiredFieldsFixture.java", "TransitGuidanceFixture.java", "RouteResponseArt.java", "NativeWalkingFixture.java", "NativeGuidanceDataFixture.java", "NativeRerouteFixture.java", "NamedDestinationFixture.java", "NavigationTrialArea.java", "NativeDrivingReplayFixture.java", "NativeTripTranslationFixture.java", "TransitProjectionFixture.java", "TransitBoardingFixture.java", "StepProjectionFixture.java", "LongWalkFixture.java", "TransitBadgeFixture.java", "NativeTransitIconFixture.java", "TransitSeparatorFixture.java", "TransitPolylineFixture.java", "TransferSegmentsFixture.java")]
             classpath += os.pathsep + str(offline.extract_xposed_api(Path(work)))
             fixtures += [HERE / name for name in ("BaiduNavigationFixture.java", "BaiduDrivingSamples.java", "WalkingNavigationSamples.java", "RouteClientFixture.java", "RouteRequestFixture.java")]
-            main_class = "cn.mapsbridge.hook.RouteResponseArt"
+            main_class = "com.ypemc.mapferry.hook.RouteResponseArt"
             arguments = [base]
             expected = "OK route-projection"
             if args.navigation_reroute:

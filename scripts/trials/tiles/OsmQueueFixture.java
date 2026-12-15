@@ -1,4 +1,4 @@
-package cn.mapsbridge.ipc;
+package com.ypemc.mapferry.ipc;
 
 import android.os.Handler;
 import android.os.Looper;
@@ -6,8 +6,8 @@ import android.os.Looper;
 import java.util.Arrays;
 import java.util.function.Consumer;
 
-import dev.mapsbridge.core.VectorFixture;
-import dev.mapsbridge.core.VectorNetworkFixture;
+import com.ypemc.mapferry.core.VectorFixture;
+import com.ypemc.mapferry.core.VectorNetworkFixture;
 
 /** Real Android LruCache and handler. Run next to the existing Binder timeout cases. */
 final class OsmQueueFixture {

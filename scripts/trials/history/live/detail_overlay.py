@@ -7,18 +7,18 @@ def install_fixture_host(hook, replace_once):
     code = entry.read_text()
     install_host = "    private void prepareHost(Context host, boolean reference, JSONObject archive) {"
     code = replace_once(code, install_host, install_host
-                        + "\n        if (!dev.mapsbridge.core.FixturePois.enabled(host)) return;")
+                        + "\n        if (!com.ypemc.mapferry.core.FixturePois.enabled(host)) return;")
     code = replace_once(code, "        DeviceRegion.GateStatus state = region.gateStatus(owner);\n        if (Log.isLoggable",
-                        """        if (!dev.mapsbridge.core.FixturePois.supportsQuery(query)
+                        """        if (!com.ypemc.mapferry.core.FixturePois.supportsQuery(query)
                 || !new java.io.File(owner.getNoBackupFilesDir(), "mapsbridge-fixture-armed").isFile()) return false;
         DeviceRegion.GateStatus state = DeviceRegion.GateStatus.MAINLAND;
         if (Log.isLoggable""")
     code = replace_once(code, "            Coordinates center = region.mainlandCenter(owner);",
                         "            Coordinates center = Coordinates.wgs84(23.10889, 113.31889);")
     code = replace_once(code, "else if (region.gateStatus(owner) != DeviceRegion.GateStatus.MAINLAND)",
-                        "else if (!dev.mapsbridge.core.FixturePois.enabled(owner))")
+                        "else if (!com.ypemc.mapferry.core.FixturePois.enabled(owner))")
     code = replace_once(code, "() -> foreground != null && region.gateStatus(foreground) == DeviceRegion.GateStatus.MAINLAND",
-                        "() -> foreground != null && dev.mapsbridge.core.FixturePois.enabled(foreground)")
+                        "() -> foreground != null && com.ypemc.mapferry.core.FixturePois.enabled(foreground)")
     entry.write_text(code)
 
     bridge = hook / "NativeDetailTransport.java"

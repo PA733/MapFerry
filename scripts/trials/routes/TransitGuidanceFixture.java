@@ -1,10 +1,10 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.content.Context;
 
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.Provider;
-import dev.mapsbridge.core.RoutePlan;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.Provider;
+import com.ypemc.mapferry.core.RoutePlan;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -134,7 +134,7 @@ final class TransitGuidanceFixture {
         Coordinates origin = Coordinates.wgs84(23.1085, 113.3190), goal = Coordinates.wgs84(23.1406, 113.3199);
         for (int i = 0; i < responses.length(); i++) {
             Provider provider = i == 0 ? Provider.AMAP : Provider.BAIDU;
-            List<RoutePlan> plans = dev.mapsbridge.core.TransitNavigationSamples.decode(provider,
+            List<RoutePlan> plans = com.ypemc.mapferry.core.TransitNavigationSamples.decode(provider,
                     responses.getJSONObject(i).toString(), origin, goal);
             mixed(host, context, plans, origin, goal);
             int accepted = 0;

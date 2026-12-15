@@ -10,7 +10,7 @@ import textwrap
 import zlib
 
 DATA_SHA256 = "239eec57ac17f100a11e2536cffc56752c318b50ae765b0918ff7aab4ce8f255"
-OUTPUT = (Path(__file__).resolve().parents[1] / "src/main/java/dev/mapsbridge/core"
+OUTPUT = (Path(__file__).resolve().parents[1] / "src/main/java/com/ypemc/mapferry/core"
           / "MainlandBoundaryData.java")
 
 
@@ -47,7 +47,7 @@ def main():
         raise SystemExit(f"Usage: {sys.argv[0]} ne_10m_admin_0_countries.geojson")
     encoded = encode(extract_rings(Path(sys.argv[1]).read_bytes()))
     chunks = ",\n".join(f'        "{chunk}"' for chunk in textwrap.wrap(encoded, 512))
-    java = '''package dev.mapsbridge.core;
+    java = '''package com.ypemc.mapferry.core;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;

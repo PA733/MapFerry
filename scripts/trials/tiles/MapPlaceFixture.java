@@ -1,4 +1,4 @@
-package cn.mapsbridge.ipc;
+package com.ypemc.mapferry.ipc;
 
 import android.os.Handler;
 import android.os.Messenger;
@@ -6,14 +6,14 @@ import android.os.Messenger;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
-import cn.mapsbridge.hook.OsmPaint;
+import com.ypemc.mapferry.hook.OsmPaint;
 import java.util.List;
 
-import dev.mapsbridge.core.Provider;
-import dev.mapsbridge.core.MarkerWindow;
-import dev.mapsbridge.core.RoadTile;
-import dev.mapsbridge.core.RoutePlan;
-import dev.mapsbridge.core.VectorNetworkFixture;
+import com.ypemc.mapferry.core.Provider;
+import com.ypemc.mapferry.core.MarkerWindow;
+import com.ypemc.mapferry.core.RoadTile;
+import com.ypemc.mapferry.core.RoutePlan;
+import com.ypemc.mapferry.core.VectorNetworkFixture;
 
 /** The real handler, wire, reservation store and Paint encoder with a deterministic two-place page. */
 final class MapPlaceFixture {

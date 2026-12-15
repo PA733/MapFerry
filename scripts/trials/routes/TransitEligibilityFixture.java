@@ -1,11 +1,11 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.content.Context;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.List;
-import dev.mapsbridge.core.Coordinates;
+import com.ypemc.mapferry.core.Coordinates;
 
 /** Exercises the transit-specific eligibility method used by Live Trips with a controlled clock. */
 final class TransitEligibilityFixture {

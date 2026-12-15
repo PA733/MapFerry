@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = ROOT / "app/src/main/assets/locator/baseline.bin"
-src = ROOT / "app/src/main/java/cn/mapsbridge/hook/MapsDexDiscovery.java"
+src = ROOT / "app/src/main/java/com/ypemc/mapferry/hook/MapsDexDiscovery.java"
 
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -28,7 +28,7 @@ def run():
                     ("fields", "field.")) for member in contract[section]]
             source = cls / "roles.txt"
             source.write_text("\n".join(keys), encoding="utf-8")
-        subprocess.run(["java", "-Xmx384m", "-cp", cls, "cn.mapsbridge.hook.BuildDiscoveryBaseline",
+        subprocess.run(["java", "-Xmx384m", "-cp", cls, "com.ypemc.mapferry.hook.BuildDiscoveryBaseline",
                         args.action, source, args.output, *args.apks], check=True)
 
 if __name__ == "__main__":

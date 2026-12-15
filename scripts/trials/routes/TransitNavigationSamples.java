@@ -1,4 +1,4 @@
-package dev.mapsbridge.core;
+package com.ypemc.mapferry.core;
 
 import java.io.IOException;
 import java.util.List;

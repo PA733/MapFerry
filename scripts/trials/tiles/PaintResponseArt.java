@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import java.io.ByteArrayInputStream;
 import java.lang.reflect.Method;
@@ -10,10 +10,10 @@ import java.util.zip.Inflater;
 import java.util.zip.InflaterInputStream;
 
 import dalvik.system.PathClassLoader;
-import cn.mapsbridge.hook.NativePlaceResponse.Wire;
-import dev.mapsbridge.core.OsmVectorTile;
-import dev.mapsbridge.core.RoadTile;
-import dev.mapsbridge.core.VectorFixture;
+import com.ypemc.mapferry.hook.NativePlaceResponse.Wire;
+import com.ypemc.mapferry.core.OsmVectorTile;
+import com.ypemc.mapferry.core.RoadTile;
+import com.ypemc.mapferry.core.VectorFixture;
 
 /** Parse the identical synthetic MVT through both actual Maps APK codecs. No RPCs or live hooks. */
 public final class PaintResponseArt {

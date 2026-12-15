@@ -69,15 +69,15 @@ Maps 更新后的候选定位、固定地标对照实验及旧版兼容范围见
 
 ## 普通地点卡
 
-0.12.0 适配 Maps 26.49.00.1032234246（`1068916962`）的普通地点详情请求。宿主启动详情请求（`atlo.c()`）时，模块从 `cfts` 取得地点标识，在本机按完整两段 ID 确认归属。已登记地点使用原来源的 POI ID 查详情，模块将名称、地址、WGS84 位置和原标识写入 `cftt`，由 Maps 的详情回调打开或更新当前卡片。用户返回或改点其他地点后，过期回包不能更新新卡片。当时 26.48 保留坐标卡。0.13.1 已为核验过的 26.48 单 APK 启用普通详情，基础字段通过独立 ART 验证。未知版本沿用宿主流程。[请求身份](../app/src/main/java/cn/mapsbridge/hook/NativeDetailIdentity.java) · [原生请求与回调](../app/src/main/java/cn/mapsbridge/hook/NativeDetailTransport.java)
+0.12.0 适配 Maps 26.49.00.1032234246（`1068916962`）的普通地点详情请求。宿主启动详情请求（`atlo.c()`）时，模块从 `cfts` 取得地点标识，在本机按完整两段 ID 确认归属。已登记地点使用原来源的 POI ID 查详情，模块将名称、地址、WGS84 位置和原标识写入 `cftt`，由 Maps 的详情回调打开或更新当前卡片。用户返回或改点其他地点后，过期回包不能更新新卡片。当时 26.48 保留坐标卡。0.13.1 已为核验过的 26.48 单 APK 启用普通详情，基础字段通过独立 ART 验证。未知版本沿用宿主流程。[请求身份](../app/src/main/java/com/ypemc/mapferry/hook/NativeDetailIdentity.java) · [原生请求与回调](../app/src/main/java/com/ypemc/mapferry/hook/NativeDetailTransport.java)
 
 高德按地点 ID 查询 `/v5/place/detail`，以 `show_fields=business,photos` 请求营业信息和图片地址。百度按 UID 查询 `/place/v3/detail`，使用 `scope=2` 取得详细信息，省略 `photo_show`，不请求百度图片。分类、电话、营业时间和评分受具体地点的公开数据与凭据权限影响。[高德 POI 搜索](https://lbs.amap.com/api/webservice/guide/api-advanced/newpoisearch) · [百度地点检索 v3](https://lbsyun.baidu.com/docs/webapi?title=placev3%2Fguide%2Fwebservice-placeapiV3%2FinterfaceDocumentV3)
 
 正式结果可登记完整地点 ID。开启供应商联想后，首页候选只在内存中暂存，用户点中哪一条才登记哪一条的来源地点。路线页仍将所选候选填回当前端点。
 
-卡片响应会按实际回包填入主分类、评分、评论数及可拨打的电话号码。高德图片按来源顺序进入原生相册，首张可供 Maps 选作封面。营业时间可使用明确的完整周表，支持工作日与周末不同时段、分段营业、明确的休息日、跨午夜和全天营业。Maps 按地点所在时区计算营业状态。只给出今天、部分日期或节假日例外时，省略周营业表。具体显示哪些栏目由 Maps 决定。[卡片字段](../app/src/main/java/cn/mapsbridge/hook/NativeDetailFields.java)
+卡片响应会按实际回包填入主分类、评分、评论数及可拨打的电话号码。高德图片按来源顺序进入原生相册，首张可供 Maps 选作封面。营业时间可使用明确的完整周表，支持工作日与周末不同时段、分段营业、明确的休息日、跨午夜和全天营业。Maps 按地点所在时区计算营业状态。只给出今天、部分日期或节假日例外时，省略周营业表。具体显示哪些栏目由 Maps 决定。[卡片字段](../app/src/main/java/com/ypemc/mapferry/hook/NativeDetailFields.java)
 
-模块核对回包里的单条地点 ID、非空名称和大陆位置。卡片优先使用已登记的完整候选名称，避免同一门店在搜索和详情接口中的名称差异改变卡片标题。旧记录缺少名称时使用详情返回的名称。缺少凭据、无法确认前台大陆定位、宿主要求离线或供应商不可用时，该地点的在线详情不可用。[供应商详情请求](../core/src/main/java/dev/mapsbridge/core/PlaceSearch.java)
+模块核对回包里的单条地点 ID、非空名称和大陆位置。卡片优先使用已登记的完整候选名称，避免同一门店在搜索和详情接口中的名称差异改变卡片标题。旧记录缺少名称时使用详情返回的名称。缺少凭据、无法确认前台大陆定位、宿主要求离线或供应商不可用时，该地点的在线详情不可用。[供应商详情请求](../core/src/main/java/com/ypemc/mapferry/core/PlaceSearch.java)
 
 验收时分开核对单结果自动展开、多结果列表选店、地图点选、首页输入联想以及冷启动后的具体地点历史。每次分别读取卡片主标题、搜索框和卡内地址，对照选中行，再核对路线按钮与返回所到的页面。另测快速改点另一家门店、普通 Google 地点、空地址、供应商失败以及离线请求。账号同步或其他详情请求路径需单独验证。
 

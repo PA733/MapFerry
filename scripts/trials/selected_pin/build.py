@@ -20,7 +20,7 @@ def once(text, old, new):
 
 
 def apply_probe(main, public_titles_file=None):
-    java = main / "java/cn/mapsbridge/hook"
+    java = main / "java/com/ypemc/mapferry/hook"
     write_probe_titles(java, public_titles_file)
     shutil.copyfile(HERE / "SelectedPinProbe.java", java / "SelectedPinProbe.java")
     fix = java / "NativeSelectedPin.java"

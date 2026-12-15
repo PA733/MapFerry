@@ -100,7 +100,7 @@ def run(serial, boundaries=False):
             shell("chmod", "444", program, ports)
             def launch(fixture, *arguments):
                 return json.loads(shell("env", "CLASSPATH=" + program, "app_process", "/system/bin",
-                                        "cn.mapsbridge.hook." + fixture, *arguments, remote, ports, apk))
+                                        "com.ypemc.mapferry.hook." + fixture, *arguments, remote, ports, apk))
 
             if boundaries:
                 report = launch("HistoryBoundaryFixture")

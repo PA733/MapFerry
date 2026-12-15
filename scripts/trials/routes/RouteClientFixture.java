@@ -1,4 +1,4 @@
-package cn.mapsbridge.ipc;
+package com.ypemc.mapferry.ipc;
 
 import android.content.ComponentName;
 import android.content.ContentResolver;
@@ -31,10 +31,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.Provider;
-import dev.mapsbridge.core.RoutePlan;
-import dev.mapsbridge.core.SearchException;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.Provider;
+import com.ypemc.mapferry.core.RoutePlan;
+import com.ypemc.mapferry.core.SearchException;
 
 /** Run on ART in an isolated shell process. All route points identify public Beijing landmarks. */
 public final class RouteClientFixture extends ContextWrapper implements SearchClient.RouteListener {

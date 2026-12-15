@@ -1,8 +1,8 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
-import cn.mapsbridge.hook.NativePlaceResponse.Wire;
-import cn.mapsbridge.hook.NativeProto.Message;
-import dev.mapsbridge.core.RoadTile;
+import com.ypemc.mapferry.hook.NativePlaceResponse.Wire;
+import com.ypemc.mapferry.hook.NativeProto.Message;
+import com.ypemc.mapferry.core.RoadTile;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;

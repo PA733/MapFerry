@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.content.Context;
 
@@ -10,11 +10,11 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Scanner;
 
-import cn.mapsbridge.ipc.RouteClientFixture;
-import dev.mapsbridge.core.BaiduDrivingSamples;
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.Provider;
-import dev.mapsbridge.core.RoutePlan;
+import com.ypemc.mapferry.ipc.RouteClientFixture;
+import com.ypemc.mapferry.core.BaiduDrivingSamples;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.Provider;
+import com.ypemc.mapferry.core.RoutePlan;
 
 /** Read public-landmark Baidu samples on stdin. Print eligibility and progress, not the responses. */
 final class BaiduNavigationFixture {

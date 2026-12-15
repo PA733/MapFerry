@@ -1,8 +1,8 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.content.Context;
 import android.os.Handler;
-import cn.mapsbridge.ipc.SearchClient;
+import com.ypemc.mapferry.ipc.SearchClient;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Method;
 import java.util.List;

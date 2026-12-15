@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.app.Application;
 import android.content.res.Resources;
@@ -7,9 +7,9 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.Provider;
-import dev.mapsbridge.core.RoutePlan;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.Provider;
+import com.ypemc.mapferry.core.RoutePlan;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;

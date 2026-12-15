@@ -51,7 +51,7 @@ class InstallIdentityTest(unittest.TestCase):
             # Force the real Java fast path through success, set mismatch and a changed signer block.
             fixture = work / "Check.java"
             fixture.write_text("""
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -71,8 +71,8 @@ public final class Check {
             modified = bytearray(data)
             modified[central - 1] ^= 1
             broken.write_bytes(modified)
-            helper = ROOT / "app/src/main/java/cn/mapsbridge/hook/ApkInstallIdentity.java"
+            helper = ROOT / "app/src/main/java/com/ypemc/mapferry/hook/ApkInstallIdentity.java"
             subprocess.run(["javac", "-d", work, helper, fixture], check=True)
-            subprocess.run(["java", "-cp", work, "cn.mapsbridge.hook.Check", *signed, *expected, broken], check=True)
+            subprocess.run(["java", "-cp", work, "com.ypemc.mapferry.hook.Check", *signed, *expected, broken], check=True)
             for other in (broken, work / "base.zip"):
                 self.assertEqual(list(read_install_identities([other]).values()), [None])

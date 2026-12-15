@@ -1,4 +1,4 @@
-package dev.mapsbridge.core;
+package com.ypemc.mapferry.core;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;

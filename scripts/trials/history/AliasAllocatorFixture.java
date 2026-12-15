@@ -1,13 +1,13 @@
-package cn.mapsbridge.ipc;
+package com.ypemc.mapferry.ipc;
 
 import android.database.DatabaseUtils;
 import android.database.sqlite.SQLiteConstraintException;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
 import android.os.Bundle;
-import dev.mapsbridge.core.Provider;
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.Place;
+import com.ypemc.mapferry.core.Provider;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.Place;
 
 import java.io.File;
 

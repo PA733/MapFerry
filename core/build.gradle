@@ -22,7 +22,7 @@ dependencies {
 def searchTests = tasks.register('searchTests', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'dev.mapsbridge.core.PlaceSearchTest'
+    mainClass = 'com.ypemc.mapferry.core.PlaceSearchTest'
 }
 
 tasks.named('test') {

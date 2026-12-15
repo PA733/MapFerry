@@ -9,7 +9,7 @@ import zipfile
 
 from device_scan import ROOT
 
-HOOK = ROOT / "app/src/main/java/cn/mapsbridge/hook"
+HOOK = ROOT / "app/src/main/java/com/ypemc/mapferry/hook"
 SDK = Path(os.getenv("ANDROID_HOME") or os.getenv("ANDROID_SDK_ROOT") or Path.home() / "Android/Sdk")
 CONFIG = dict(line.split("=", 1) for line in (ROOT / "gradle.properties").read_text().splitlines() if "=" in line)
 D8 = SDK / "build-tools" / CONFIG["mapsBuildTools"] / "d8"
@@ -23,7 +23,7 @@ class DeviceScanTest(unittest.TestCase):
             tool = work / "tool"
             subprocess.run(["javac", "-d", tool, HOOK / "MapsDexDiscovery.java", HOOK / "DexUseSites.java",
                             Path(__file__).with_name("BuildDiscoveryBaseline.java")], check=True)
-            command = ["java", "-cp", tool, "cn.mapsbridge.hook.BuildDiscoveryBaseline"]
+            command = ["java", "-cp", tool, "com.ypemc.mapferry.hook.BuildDiscoveryBaseline"]
 
             def apk(name, source):
                 folder = work / name

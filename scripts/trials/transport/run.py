@@ -7,7 +7,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-HOOK = ROOT / "app/src/main/java/cn/mapsbridge/hook"
+HOOK = ROOT / "app/src/main/java/com/ypemc/mapferry/hook"
 
 
 def main():
@@ -41,7 +41,7 @@ def main():
                     public String text;
                     public CharSequence getText() { return text; }
                 }""",
-            "PlaceAliasStore": """package cn.mapsbridge.ipc;
+            "PlaceAliasStore": """package com.ypemc.mapferry.ipc;
                 public class PlaceAliasStore {
                     public static class Alias { public long high = 0xfff0000000000001L, low = -1; }
                     public static boolean hasAliasPrefix(long h) { return h >>> 52 == 0xfffL; }
@@ -54,18 +54,18 @@ def main():
         files += [HOOK / (name + ".java") for name in ("NativeProto", "PaintTile", "PaintQueue", "OsmPaint", "OsmStyle", "OsmRecovery", "KeywordRequestShape", "HostSymbols",
                                                         "NativeQueryExecution", "NativePlaceResponse",
                                                         "NativeSuggestions", "NativeSuggestionsModel")]
-        files += [HERE / "SearchClient.java", ROOT / "core/src/main/java/dev/mapsbridge/core/Coordinates.java"]
-        files += [ROOT / "core/src/main/java/dev/mapsbridge/core" / (name + ".java")
+        files += [HERE / "SearchClient.java", ROOT / "core/src/main/java/com/ypemc/mapferry/core/Coordinates.java"]
+        files += [ROOT / "core/src/main/java/com/ypemc/mapferry/core" / (name + ".java")
                   for name in ("RoadTile", "RoadViewport", "MarkerWindow", "MainlandRegion", "MainlandBoundaryData", "PearlRiverBoundary",
                                "OsmPaths", "OsmVectorTile", "MvtReader", "PlaceDetails")]
-        files.append(ROOT / "core/src/test/java/dev/mapsbridge/core/VectorFixture.java")
+        files.append(ROOT / "core/src/test/java/com/ypemc/mapferry/core/VectorFixture.java")
         tests = ["PaintTileTest", "PaintQueueTest", "OsmPaintTest", "KeywordRequestShapeTest", "QueryTransportFixture", "SuggestionTransportFixture"]
         files.extend(HERE / (test + ".java") for test in tests)
         subprocess.run(["javac", "--release", "17", "-encoding", "UTF-8", "-cp", android,
                         "-d", folder, *files], check=True)
         for test in tests:
             subprocess.run(["java", "-cp", os.pathsep.join(map(str, (folder, android))),
-                            "cn.mapsbridge.hook." + test], check=True, timeout=30)
+                            "com.ypemc.mapferry.hook." + test], check=True, timeout=30)
 
 
 if __name__ == "__main__":

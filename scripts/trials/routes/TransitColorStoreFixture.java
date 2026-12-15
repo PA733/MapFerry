@@ -1,4 +1,4 @@
-package cn.mapsbridge.ipc;
+package com.ypemc.mapferry.ipc;
 
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
@@ -14,12 +14,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.MetroColorCatalog;
-import dev.mapsbridge.core.Provider;
-import dev.mapsbridge.core.RoutePlan;
-import dev.mapsbridge.core.TransitLineIdentity;
-import dev.mapsbridge.core.TransitPalette;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.MetroColorCatalog;
+import com.ypemc.mapferry.core.Provider;
+import com.ypemc.mapferry.core.RoutePlan;
+import com.ypemc.mapferry.core.TransitLineIdentity;
+import com.ypemc.mapferry.core.TransitPalette;
 
 /** Each phase runs in a fresh Android shell process against the same disposable database. */
 public final class TransitColorStoreFixture {

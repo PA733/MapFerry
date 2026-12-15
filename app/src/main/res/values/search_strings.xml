@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="search_title">大陆地图引擎</string>
+    <string name="search_title">@string/app_name</string>
     <string name="engines_subtitle">为 Google 地图分别选择大陆服务来源。关闭的项目仍由 Google 提供。</string>
     <string name="capabilities_section">功能与来源</string>
     <string name="clear_input">清除输入</string>

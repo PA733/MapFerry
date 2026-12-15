@@ -4,7 +4,7 @@
 
 ## 模块侧映射
 
-Maps 按低 64 位为带有效 ID 的地点历史生成去重键。模块在自己的免备份目录使用 `place-aliases.db` 保存安装级高位、唯一低位、供应商及完整 POI ID。自 v2 起，高位以三个十六进制 `F` 开头，余下 52 位在首次建库时随机生成。低位从 `0xffffffffffffffff` 开始递减。第一次分配和更新下一个编号在同一个事务中提交，重复申请同一来源和 POI 返回原值。数据库和 IPC 都保留全部位模式，零低位表示可用编号已经耗尽。首次打开 v1 测试库会在一个事务中重建两张别名表，旧测试映射作废。[存储实现](../../../app/src/main/java/cn/mapsbridge/ipc/PlaceAliasStore.java)
+Maps 按低 64 位为带有效 ID 的地点历史生成去重键。模块在自己的免备份目录使用 `place-aliases.db` 保存安装级高位、唯一低位、供应商及完整 POI ID。自 v2 起，高位以三个十六进制 `F` 开头，余下 52 位在首次建库时随机生成。低位从 `0xffffffffffffffff` 开始递减。第一次分配和更新下一个编号在同一个事务中提交，重复申请同一来源和 POI 返回原值。数据库和 IPC 都保留全部位模式，零低位表示可用编号已经耗尽。首次打开 v1 测试库会在一个事务中重建两张别名表，旧测试映射作废。[存储实现](../../../app/src/main/java/com/ypemc/mapferry/ipc/PlaceAliasStore.java)
 
 `SearchClient.searchWithAliases` 让有完整供应商 ID 的搜索结果使用本机地点标识。v3 保存经验证的地点名称，长度上限与结果相同。从 v2 升级保留已有绑定和下次分配编号。缺少名称的旧记录在再次检索或取得匹配的详情后补齐。`SearchClient.resolveAlias` 在本机按两段完整标识查询归属，`fetchAliasDetails` 按原来源请求并核对 POI ID。26.49 与已验证的 26.48 单 APK 分别在 `atlo.c` 和 `atiz.c` 处理普通详情。清除模块数据或换设备会失去本机映射。
 
@@ -16,7 +16,7 @@ Maps 按低 64 位为带有效 ID 的地点历史生成去重键。模块在自�
 
 以下为正式接入前的隔离验证，与当前正式构建的验收范围分别记录。[当前地点卡适配](../../../docs/roadmap.md#普通地点卡)
 
-普通地点详情在启动本地和在线处理之前经过 `atlo.c()`。试验包在这里增加一个 hook，直接读取当前句柄持有的 `cfts` 请求，历史写入和历史点击继续由 Maps 完成。没有候选别名的请求立即进入原流程。一致的候选 ID 交给模块服务做完整查表。未登记则恢复该句柄的原生请求，已登记则按原供应商的 POI ID 取详情，构造含名称、地址、坐标及同一别名的 `cftt`，再交给该句柄的原回调。离线或前台大陆定位条件不满足时只核对归属。请求的两份 ID 相互矛盾时先查本机归属，避免将已登记地点错误地交给另一来源。[请求分流](../../../app/src/main/java/cn/mapsbridge/hook/NativeDetailIdentity.java) · [传输入口](../../../app/src/main/java/cn/mapsbridge/hook/NativeDetailTransport.java)
+普通地点详情在启动本地和在线处理之前经过 `atlo.c()`。试验包在这里增加一个 hook，直接读取当前句柄持有的 `cfts` 请求，历史写入和历史点击继续由 Maps 完成。没有候选别名的请求立即进入原流程。一致的候选 ID 交给模块服务做完整查表。未登记则恢复该句柄的原生请求，已登记则按原供应商的 POI ID 取详情，构造含名称、地址、坐标及同一别名的 `cftt`，再交给该句柄的原回调。离线或前台大陆定位条件不满足时只核对归属。请求的两份 ID 相互矛盾时先查本机归属，避免将已登记地点错误地交给另一来源。[请求分流](../../../app/src/main/java/com/ypemc/mapferry/hook/NativeDetailIdentity.java) · [传输入口](../../../app/src/main/java/com/ypemc/mapferry/hook/NativeDetailTransport.java)
 
 ```sh
 python3 scripts/trials/transport/build.py --detail-transport receive-only --output build/history-validation/detail-receiver-26.49.apk

@@ -1,14 +1,14 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.content.Context;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.RoutePlan;
-import dev.mapsbridge.core.Provider;
-import cn.mapsbridge.hook.NativePlaceResponse.Wire;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.RoutePlan;
+import com.ypemc.mapferry.core.Provider;
+import com.ypemc.mapferry.hook.NativePlaceResponse.Wire;
 
 /** Isolated guidance-cue experiment. Uses only a synthetic, fixed east/north/east itinerary. */
 public final class NativeGuidanceDataFixture {

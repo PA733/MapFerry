@@ -1,7 +1,7 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
-import cn.mapsbridge.ipc.PlaceAliasStore;
-import dev.mapsbridge.core.Provider;
+import com.ypemc.mapferry.ipc.PlaceAliasStore;
+import com.ypemc.mapferry.core.Provider;
 import java.lang.reflect.Constructor;
 
 /** Field-shape controls only. Original Maps bytecode and Android SQLite run in RequestRouterArt. */

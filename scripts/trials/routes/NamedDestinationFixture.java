@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.content.Context;
 import android.content.res.Resources;
@@ -6,9 +6,9 @@ import android.content.res.Resources;
 import java.util.Arrays;
 import java.util.List;
 
-import cn.mapsbridge.hook.NativePlaceResponse.Wire;
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.RoutePlan;
+import com.ypemc.mapferry.hook.NativePlaceResponse.Wire;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.RoutePlan;
 
 /** Resolve the same endpoint through the Maps directions panel and driving reroute candidate. */
 final class NamedDestinationFixture {

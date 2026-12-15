@@ -1,4 +1,4 @@
-package cn.mapsbridge.ipc;
+package com.ypemc.mapferry.ipc;
 
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
@@ -6,9 +6,9 @@ import android.database.sqlite.SQLiteDatabase;
 import java.io.File;
 import java.util.List;
 
-import dev.mapsbridge.core.Provider;
-import dev.mapsbridge.core.RoutePlan;
-import dev.mapsbridge.core.TransitLineIdentity;
+import com.ypemc.mapferry.core.Provider;
+import com.ypemc.mapferry.core.RoutePlan;
+import com.ypemc.mapferry.core.TransitLineIdentity;
 
 /** Exercises the production identity, palette and database through realistic successive route responses. */
 final class LineColorAliasFixture {

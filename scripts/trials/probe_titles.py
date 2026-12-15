@@ -23,5 +23,5 @@ def write_probe_titles(hook, path):
             raise ValueError("Use distinct public titles")
     a, b = (json.dumps(title, ensure_ascii=False) for title in titles)
     (hook / "ProbeTitles.java").write_text(
-        "package cn.mapsbridge.hook;\nfinal class ProbeTitles {\n"
+        "package com.ypemc.mapferry.hook;\nfinal class ProbeTitles {\n"
         f"    static final String A = {a};\n    static final String B = {b};\n}}\n", encoding="utf-8")

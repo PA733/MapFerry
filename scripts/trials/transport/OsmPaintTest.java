@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.os.Handler;
 
@@ -13,11 +13,11 @@ import java.util.function.Consumer;
 import java.util.zip.Inflater;
 import java.util.zip.InflaterInputStream;
 
-import cn.mapsbridge.hook.NativeProto.Message;
-import dev.mapsbridge.core.OsmVectorTile;
-import dev.mapsbridge.core.RoadTile;
-import dev.mapsbridge.core.RoadViewport;
-import dev.mapsbridge.core.VectorFixture;
+import com.ypemc.mapferry.hook.NativeProto.Message;
+import com.ypemc.mapferry.core.OsmVectorTile;
+import com.ypemc.mapferry.core.RoadTile;
+import com.ypemc.mapferry.core.RoadViewport;
+import com.ypemc.mapferry.core.VectorFixture;
 
 /** Verify the bytes accepted by the Paint callback independently of the module's pair codec. */
 final class OsmPaintTest {

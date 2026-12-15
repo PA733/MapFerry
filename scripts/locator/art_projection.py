@@ -62,7 +62,7 @@ def main():
             subprocess.run([*adb, "push", args.profile, profile], check=True)
             shell("chmod", "444", program, check=True)
             shell("env", "CLASSPATH=" + program, "app_process", "/system/bin",
-                  "cn.mapsbridge.hook.ProjectionFixture", profile, *([args.scope] if args.scope else []),
+                  "com.ypemc.mapferry.hook.ProjectionFixture", profile, *([args.scope] if args.scope else []),
                   *args.device_apks, check=True)
         finally:
             shell("rm", "-f", program, profile)

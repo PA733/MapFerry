@@ -1,4 +1,4 @@
-package cn.mapsbridge.ipc;
+package com.ypemc.mapferry.ipc;
 
 import android.content.ComponentName;
 import android.content.ContentResolver;
@@ -16,7 +16,7 @@ import android.os.RemoteException;
 import java.util.ArrayList;
 import java.util.List;
 
-import dev.mapsbridge.core.Coordinates;
+import com.ypemc.mapferry.core.Coordinates;
 
 /** Issue two home candidates through Messenger, then select only the second one. */
 final class SuggestionClientFixture extends ContextWrapper implements SearchClient.Listener {

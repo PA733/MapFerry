@@ -67,7 +67,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=output.parent) as work:
         stage = Path(work)
         offline.MAIN = Path(shutil.copytree(offline.MAIN, stage / "main"))
-        hooks = offline.MAIN / "java/cn/mapsbridge/hook"
+        hooks = offline.MAIN / "java/com/ypemc/mapferry/hook"
         if args.old_final_cue:
             replace_once(hooks / "NativeDriveGuidance.java", "if (maneuverIndex < plan.steps.size() - 1)",
                          "if (maneuverIndex < plan.steps.size())")

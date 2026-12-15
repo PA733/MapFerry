@@ -9,11 +9,11 @@ import tempfile
 def read_install_identities(paths):
     paths = list(paths)
     here = Path(__file__).resolve().parent
-    helper = here.parents[1] / "app/src/main/java/cn/mapsbridge/hook/ApkInstallIdentity.java"
+    helper = here.parents[1] / "app/src/main/java/com/ypemc/mapferry/hook/ApkInstallIdentity.java"
     with tempfile.TemporaryDirectory() as temp:
         subprocess.run(["javac", "-d", temp, helper, here / "ReadApkInstallIdentity.java"], check=True)
         lines = subprocess.run(["java", "-XX:-UsePerfData", "-cp", temp,
-                                "cn.mapsbridge.hook.ReadApkInstallIdentity", *paths],
+                                "com.ypemc.mapferry.hook.ReadApkInstallIdentity", *paths],
                                text=True, stdout=subprocess.PIPE, check=True).stdout.splitlines()
     identities = {}
     for line in lines:

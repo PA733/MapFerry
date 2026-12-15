@@ -33,16 +33,16 @@ OSM 采用图块级替换，未对每一家店作同名或最近距离匹配。�
 
 这里使用**正在浏览的大陆区域**。例如手机没有定位、关键词搜索城市填了北京，浏览广州时仍按广州视野取点。不反查所在地城市，不取手机定位，也不发送输入框文字。浏览区域可能反映位置，仅在有对应数据使用和展示授权时开启。
 
-- [相机读数](../app/src/main/java/cn/mapsbridge/hook/MapPlaceCamera.java)来自当前前台道路图的投影。地图停稳后按显示网格的四分之一宽度取整。只传网格和级别，模块服务另行校验图块、计算范围，边界附近逐次缩小半径，仍无法确认时不查询。只对已核实的大陆道路图加载，预加载、卫星图和地形图不触发。
+- [相机读数](../app/src/main/java/com/ypemc/mapferry/hook/MapPlaceCamera.java)来自当前前台道路图的投影。地图停稳后按显示网格的四分之一宽度取整。只传网格和级别，模块服务另行校验图块、计算范围，边界附近逐次缩小半径，仍无法确认时不查询。只对已核实的大陆道路图加载，预加载、卫星图和地形图不触发。
 - [高德 POI 搜索 2.0](https://lbs.amap.com/api/webservice/guide/api-advanced/newpoisearch)使用分类码和综合排序，每页最多 25 个。[百度地点检索 3.0](https://lbsyun.baidu.com/docs/webapi?title=placev3%2Fguide%2Fwebservice-placeapiV3%2FinterfaceDocumentV3)使用[分类词](https://lbsyun.baidu.com/docs/guide?title=webapi-guide%2Fpoitags)和严格半径，每页最多 20 个。两者均用 GCJ-02 六位小数，高德经度在前，百度纬度在前。按行政区划码、半径、完整 ID 和图块归属过滤。仅在获得授权的地图视野内使用，地点来源变更会失效。
-- 同一来源、取整中心和级别共用一页，最多缓存 48 页，5 分钟内复用。若 Maps 同时显示远景过渡图和详细图，两档可以各查询一页，部分远景地标会在放大后复用。平移、缩放或切换来源都可能产生多次调用。查询失败后暂缓新请求 30 秒。见 [PlaceSearch](../core/src/main/java/dev/mapsbridge/core/PlaceSearch.java)、[MapPlaceQueue](../app/src/main/java/cn/mapsbridge/ipc/MapPlaceQueue.java)。
+- 同一来源、取整中心和级别共用一页，最多缓存 48 页，5 分钟内复用。若 Maps 同时显示远景过渡图和详细图，两档可以各查询一页，部分远景地标会在放大后复用。平移、缩放或切换来源都可能产生多次调用。查询失败后暂缓新请求 30 秒。见 [PlaceSearch](../core/src/main/java/com/ypemc/mapferry/core/PlaceSearch.java)、[MapPlaceQueue](../app/src/main/java/com/ypemc/mapferry/ipc/MapPlaceQueue.java)。
 - 确认在 OSM 覆盖范围内的 Google 本地推荐与底图照片会被替换。按批次校验请求与返回的网格身份，混合区域保留未覆盖图块的原始内容。低于支持级别、未确认的海岸线和跨境区域仍可能看到 Google 标注。收藏、搜索结果、路线、交通和其他个性化图层不在过滤范围内。
 
 ## 身份与地点卡
 
 城市远景（9–11 级）可能只请求道路图块，因此将地标和道路一同编码。12–18 级把 OSM 的 POI 圆点和字形放在同一标注层，只有获得有效标记后才替换该层，道路可以先行。栅格图在原 JPEG 之外增加同一套标注。点选沿用 Maps 的命中检测和既有地点详情流程，无须拦截八次内部点击处理。[原生标注的字段验证](openstreetmap.md#原生地点标注与点击)
 
-[MapPlaceTickets](../app/src/main/java/cn/mapsbridge/ipc/MapPlaceTickets.java) 用模块的本地编号预留机制生成完整的两段身份，供应商 ID 不直接写作 Google Feature ID。浏览仅推进预留计数器，模块不把周围商户写入持久地点表。卡片直接使用区域检索取得的名称、地址、WGS84 位置和可选分类、评分等，不会再按名称搜索或为这次点击额外请求详情。字段可能比正式搜索结果少。无定位时只允许从本地匹配的标记读取卡片，正式搜索的大陆定位判断保持不变。
+[MapPlaceTickets](../app/src/main/java/com/ypemc/mapferry/ipc/MapPlaceTickets.java) 用模块的本地编号预留机制生成完整的两段身份，供应商 ID 不直接写作 Google Feature ID。浏览仅推进预留计数器，模块不把周围商户写入持久地点表。卡片直接使用区域检索取得的名称、地址、WGS84 位置和可选分类、评分等，不会再按名称搜索或为这次点击额外请求详情。字段可能比正式搜索结果少。无定位时只允许从本地匹配的标记读取卡片，正式搜索的大陆定位判断保持不变。
 
 内存里最多保留 2048 个标记身份，30 分钟后失效。更换来源、关闭功能或模块进程结束也会使原身份失效。旧标记可能暂时不可点，重新加载该区域可获取新标记。失效编号不会被当成 Google 地点查询。切换开关后回到 Maps 会刷新地图，导航时会延后页面重建。
 

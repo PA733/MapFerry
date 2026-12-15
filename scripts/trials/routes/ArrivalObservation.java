@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.content.Context;
 import android.os.Bundle;
@@ -10,8 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeSet;
 
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.Provider;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.Provider;
 import io.github.libxposed.api.XposedModule;
 
 /** Read-only Maps 26.49 measurements restricted to four fixed public landmark pairs. */

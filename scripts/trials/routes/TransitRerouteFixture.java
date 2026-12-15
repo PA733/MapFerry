@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.content.Context;
 import java.lang.reflect.Field;
@@ -6,8 +6,8 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.RoutePlan;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.RoutePlan;
 
 /** Exercise 26.49's Live Trips request serializer, callback envelopes and replacement consumer in ART. */
 final class TransitRerouteFixture {

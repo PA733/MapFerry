@@ -1,4 +1,4 @@
-package dev.mapsbridge.core;
+package com.ypemc.mapferry.core;
 
 import android.content.Context;
 import android.os.Process;

@@ -14,7 +14,7 @@ from run_history_dispatch import BASELINE, build, offline
 
 HERE = Path(__file__).resolve().parent
 CASES = HERE / "router" / "RequestRouterCases.java"
-ROUTER = offline.MAIN / "java/cn/mapsbridge/hook/NativeDetailIdentity.java"
+ROUTER = offline.MAIN / "java/com/ypemc/mapferry/hook/NativeDetailIdentity.java"
 ART_SOURCES = (CASES, ROUTER, HERE / "router" / "RequestRouterArt.java")
 
 
@@ -61,7 +61,7 @@ def jvm(work):
                     "-d", classes, CASES, ROUTER, HERE / "router" / "RequestRouterJvm.java", *work.glob("*.java")],
                    check=True)
     output = subprocess.check_output(["java", "-cp", os.pathsep.join(map(str, (classes, android))),
-                                      "cn.mapsbridge.hook.RequestRouterJvm"], text=True)
+                                      "com.ypemc.mapferry.hook.RequestRouterJvm"], text=True)
     report = parse_output(output, "JVM-model")
     report["scope"] = ("JVM request-field doubles, canonical-pair parser double and in-memory exact-pair registry. "
                        "Both route origins are represented by the same field shape. No Android host or SQLite execution.")
@@ -94,7 +94,7 @@ def art(work, serial):
                 raise ValueError("Device JAR digest mismatch")
         shell("chmod", "444", jar, substitutes)
         out = shell("env", "CLASSPATH=" + jar, "app_process", "/system/bin",
-                    "cn.mapsbridge.hook.RequestRouterArt", remote, substitutes, apk)
+                    "com.ypemc.mapferry.hook.RequestRouterArt", remote, substitutes, apk)
     finally:
         shell("rm", "-rf", remote)
     report = parse_output(out, "ART")

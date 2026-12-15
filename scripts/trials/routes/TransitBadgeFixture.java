@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.content.res.Resources;
 import android.graphics.Color;
@@ -7,9 +7,9 @@ import android.graphics.Paint;
 import java.lang.reflect.Method;
 import java.util.List;
 
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.Provider;
-import dev.mapsbridge.core.RoutePlan;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.Provider;
+import com.ypemc.mapferry.core.RoutePlan;
 
 /** Inspect the same component groups and colour readers as the 26.49 route card and ride details. */
 public final class TransitBadgeFixture {

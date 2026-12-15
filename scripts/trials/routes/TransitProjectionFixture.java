@@ -1,7 +1,7 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
-import dev.mapsbridge.core.RoutePlan;
-import dev.mapsbridge.core.Coordinates;
+import com.ypemc.mapferry.core.RoutePlan;
+import com.ypemc.mapferry.core.Coordinates;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.Executor;

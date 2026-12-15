@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.util.Log;
 import io.github.libxposed.api.XposedModule;

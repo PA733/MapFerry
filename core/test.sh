@@ -11,4 +11,4 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 mapfile -t sources < <(find src/main/java src/test/java -name '*.java')
 javac --release 17 -encoding UTF-8 -cp "$jar" -d "$out" "${sources[@]}"
-java -cp "$out:$jar:src/test/resources" dev.mapsbridge.core.PlaceSearchTest
+java -cp "$out:$jar:src/test/resources" com.ypemc.mapferry.core.PlaceSearchTest

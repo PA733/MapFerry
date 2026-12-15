@@ -66,8 +66,8 @@ if __name__ == "__main__":
     lines = []
     for start in range(0, len(ring), 5):
         lines.append("        " + ", ".join(f"{x}, {y}" for x, y in ring[start:start + 5]) + ",")
-    output = Path(__file__).resolve().parents[1] / "src/main/java/dev/mapsbridge/core/PearlRiverBoundary.java"
-    output.write_text("""package dev.mapsbridge.core;
+    output = Path(__file__).resolve().parents[1] / "src/main/java/com/ypemc/mapferry/core/PearlRiverBoundary.java"
+    output.write_text("""package com.ypemc.mapferry.core;
 
 /** Generated from geoBoundaries CHN-ADM2-17275852 (PDDL). See core/data/README.md. */
 final class PearlRiverBoundary {

@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.app.Activity;
 import android.os.Handler;
@@ -7,8 +7,8 @@ import java.lang.reflect.Field;
 import java.util.function.Predicate;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import dev.mapsbridge.core.Provider;
-import dev.mapsbridge.core.RoutePlan;
+import com.ypemc.mapferry.core.Provider;
+import com.ypemc.mapferry.core.RoutePlan;
 
 /** The real trip selector and session-bound IDs, with a headless dashboard and a recording renderer. */
 public final class BasemapTripTest {

@@ -1,6 +1,6 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
-import dev.mapsbridge.core.Coordinates;
+import com.ypemc.mapferry.core.Coordinates;
 
 /** Public Guangzhou routes used by the foreground navigation tests. */
 final class NavigationTrialArea {

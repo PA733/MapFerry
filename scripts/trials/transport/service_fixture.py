@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 def install(main):
-    ipc = Path(main) / "java/cn/mapsbridge/ipc"
+    ipc = Path(main) / "java/com/ypemc/mapferry/ipc"
     service = ipc / "SearchService.java"
     code = service.read_text(encoding="utf-8")
     anchor = "            if (!job.currentSearch()) return;\n            SearchClient.Scope scope;"

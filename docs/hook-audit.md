@@ -12,7 +12,7 @@
 
 - 相机在 Maps 主线程读取当前页面的投影。已核对同一北京位置的 10、13、16 级和广州位置的 14、17 级。初始化时的默认姿态不代表正在浏览的范围。首次读取等候多次相同的量化网格，快速切换区域时跳过不稳定的中间帧。
 - 只接受默认道路图的本地推荐（29）与底图照片（42），请求来源为 1 或 4，二维 XYZ，级别 9–18，同级最多 8 项。整批都在 OSM 覆盖内时按原顺序返回空的对应层。其他请求、未识别形状、收藏、搜索结果、交通和提醒保留原流程。
-- 部分覆盖时由 [RecommendationReplies](../app/src/main/java/cn/mapsbridge/hook/RecommendationReplies.java) 在 `bklg.qX` 核对请求句柄、网络实例和当前授权，再按数量、顺序与每个图块的 XYZ 验证。只读取压缩头部识别网格，不解析商户文本。未覆盖行保留。无法关联则整批沿用宿主回包。兼容性按本机 libxposed API 102 的 `Chain.proceed(Object[])` 声明和前台回包验证。
+- 部分覆盖时由 [RecommendationReplies](../app/src/main/java/com/ypemc/mapferry/hook/RecommendationReplies.java) 在 `bklg.qX` 核对请求句柄、网络实例和当前授权，再按数量、顺序与每个图块的 XYZ 验证。只读取压缩头部识别网格，不解析商户文本。未覆盖行保留。无法关联则整批沿用宿主回包。兼容性按本机 libxposed API 102 的 `Chain.proceed(Object[])` 声明和前台回包验证。
 
 ## 0.16.0 的附近地点标记
 

@@ -59,7 +59,7 @@ def run(serial):
 
         def launch(phase):
             out = shell("env", "CLASSPATH=" + jar, "app_process", "/system/bin",
-                        "cn.mapsbridge.ipc.HistoryAliasFixture", phase, directory, base)
+                        "com.ypemc.mapferry.ipc.HistoryAliasFixture", phase, directory, base)
             match = re.fullmatch(r"OK " + phase + r" (\d+)", out)
             if not match:
                 raise AssertionError("Unexpected " + phase + " fixture result: " + out)
@@ -79,7 +79,7 @@ def run(serial):
             if len({*writers, writer, reader, allocator_writer, allocator_reader}) != 6:
                 raise AssertionError("Expected independent processes")
             client = shell("env", "CLASSPATH=" + jar, "app_process", "/system/bin",
-                           "cn.mapsbridge.ipc.AliasClientFixture")
+                           "com.ypemc.mapferry.ipc.AliasClientFixture")
             if not re.fullmatch(r"OK alias-ipc \d+", client):
                 raise AssertionError("Unexpected Messenger lifecycle test result: " + client)
         finally:

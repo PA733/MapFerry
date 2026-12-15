@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.util.Log;
 import java.lang.ref.WeakReference;
@@ -7,8 +7,8 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
-import cn.mapsbridge.ipc.PlaceAliasStore;
-import dev.mapsbridge.core.Coordinates;
+import com.ypemc.mapferry.ipc.PlaceAliasStore;
+import com.ypemc.mapferry.core.Coordinates;
 import io.github.libxposed.api.XposedModule;
 
 /** Matches the host writer's input to the serialized destination on an allowed public drive. */

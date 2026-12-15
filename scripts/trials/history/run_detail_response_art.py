@@ -90,7 +90,7 @@ def run(serial, module, work, archive=None):
                 raise ValueError("Fixture digest mismatch")
         shell("chmod", "444", program, graph, trial)
         result = json.loads(shell("env", "CLASSPATH=" + program + ":" + trial, "app_process", "/system/bin",
-                                  "cn.mapsbridge.hook.NativeResponseArt", graph, base,
+                                  "com.ypemc.mapferry.hook.NativeResponseArt", graph, base,
                                   *([remote + "/profile.json"] if profile else [])))
     finally:
         shell("rm", "-rf", remote)

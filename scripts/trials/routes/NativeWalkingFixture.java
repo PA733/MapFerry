@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.content.Context;
 import java.util.ArrayList;
@@ -9,11 +9,11 @@ import java.util.Set;
 import java.util.Scanner;
 import java.nio.charset.StandardCharsets;
 import org.json.JSONArray;
-import cn.mapsbridge.ipc.RouteClientFixture;
-import dev.mapsbridge.core.WalkingNavigationSamples;
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.Provider;
-import dev.mapsbridge.core.RoutePlan;
+import com.ypemc.mapferry.ipc.RouteClientFixture;
+import com.ypemc.mapferry.core.WalkingNavigationSamples;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.Provider;
+import com.ypemc.mapferry.core.RoutePlan;
 
 /** Fixed walking itinerary decoded and replayed with the installed Maps 26.49 native guider. */
 final class NativeWalkingFixture {

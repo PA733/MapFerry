@@ -1,7 +1,7 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
-import cn.mapsbridge.ipc.PlaceAliasStore;
-import cn.mapsbridge.ipc.SearchClient;
+import com.ypemc.mapferry.ipc.PlaceAliasStore;
+import com.ypemc.mapferry.ipc.SearchClient;
 
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;

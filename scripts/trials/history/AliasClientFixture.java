@@ -1,4 +1,4 @@
-package cn.mapsbridge.ipc;
+package com.ypemc.mapferry.ipc;
 
 import android.content.ComponentName;
 import android.content.ContentResolver;
@@ -18,8 +18,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-import dev.mapsbridge.core.PlaceDetails;
-import dev.mapsbridge.core.Provider;
+import com.ypemc.mapferry.core.PlaceDetails;
+import com.ypemc.mapferry.core.Provider;
 
 /** Isolated main-looper test with an in-process Messenger peer. No application or location access. */
 public final class AliasClientFixture extends ContextWrapper implements SearchClient.AliasListener, SearchClient.DetailListener {

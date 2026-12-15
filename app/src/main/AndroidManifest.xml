@@ -13,34 +13,34 @@
         android:theme="@style/EngineTheme"
         android:usesCleartextTraffic="false">
         <provider
-            android:name="cn.mapsbridge.ipc.SourceAccess"
-            android:authorities="cn.mapsbridge.source"
+            android:name="com.ypemc.mapferry.ipc.SourceAccess"
+            android:authorities="com.ypemc.mapferry.source"
             android:exported="false">
             <grant-uri-permission android:path="/current" />
         </provider>
         <receiver
-            android:name="cn.mapsbridge.ipc.SourceUpgrade"
+            android:name="com.ypemc.mapferry.ipc.SourceUpgrade"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
         <service
-            android:name="cn.mapsbridge.ipc.SearchService"
+            android:name="com.ypemc.mapferry.ipc.SearchService"
             android:exported="true">
             <intent-filter>
-                <action android:name="cn.mapsbridge.action.QUERY_PLACES" />
+                <action android:name="com.ypemc.mapferry.action.QUERY_PLACES" />
             </intent-filter>
         </service>
         <!-- The verified Maps build declares and holds this signature permission.
              TileService also checks the UID of each Messenger request. -->
         <service
-            android:name="cn.mapsbridge.ipc.TileService"
+            android:name="com.ypemc.mapferry.ipc.TileService"
             android:enabled="false"
             android:permission="com.google.android.apps.maps.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
             android:exported="true" />
         <activity
-            android:name="cn.mapsbridge.ui.SearchActivity"
+            android:name="com.ypemc.mapferry.ui.SearchActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

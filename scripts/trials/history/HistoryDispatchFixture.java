@@ -1,9 +1,9 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.os.Looper;
-import cn.mapsbridge.ipc.SearchClient;
-import cn.mapsbridge.ipc.PlaceAliasStore;
-import dev.mapsbridge.core.Provider;
+import com.ypemc.mapferry.ipc.SearchClient;
+import com.ypemc.mapferry.ipc.PlaceAliasStore;
+import com.ypemc.mapferry.core.Provider;
 import dalvik.system.PathClassLoader;
 import org.json.JSONArray;
 import org.json.JSONObject;

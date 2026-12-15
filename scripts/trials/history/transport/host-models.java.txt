@@ -28,7 +28,7 @@ public class bkas {
 }
 // source crbs.java
 import java.util.List;
-import cn.mapsbridge.ipc.SearchClient;
+import com.ypemc.mapferry.ipc.SearchClient;
 public class crbs {
     public List<cqyu> d;
     public crbs(SearchClient.Result result) { d = List.of(new cqyu(result)); }
@@ -50,7 +50,7 @@ public class cnrh {
 // source cftt.java
 public class cftt extends cnrh { public static final cftt a = new cftt(); public int b; public cqyu c; }
 // source cqyu.java
-import cn.mapsbridge.ipc.SearchClient;
+import com.ypemc.mapferry.ipc.SearchClient;
 public class cqyu extends cnrh {
     public boolean S;
     public final SearchClient.Result row;
@@ -64,7 +64,7 @@ public class ool {
 }
 // source ooi.java
 import java.util.List;
-import cn.mapsbridge.ipc.SearchClient;
+import com.ypemc.mapferry.ipc.SearchClient;
 public class ooi {
     final SearchClient.Result row;
     ooi(cqyu input) { row = input.row; }
@@ -75,7 +75,7 @@ public class ooi {
     public bkal t() { return new bkal(row.alias.high, row.alias.low); }
 }
 // source atlo.java
-import cn.mapsbridge.hook.TransportHarness;
+import com.ypemc.mapferry.hook.TransportHarness;
 import io.grpc.Status.Code;
 public class atlo {
     public cfts m;

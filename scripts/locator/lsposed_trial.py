@@ -134,11 +134,11 @@ def build(args):
         main = tmp / "main"
         shutil.copytree(sdk.MAIN, main)
         sdk.MAIN = main
-        java = main / "java/cn/mapsbridge/hook/MapsTrialProbe.java"
+        java = main / "java/com/ypemc/mapferry/hook/MapsTrialProbe.java"
         shutil.copyfile(HERE / java.name, java)
         entry = main / "resources/META-INF/xposed/java_init.list"
         # A diagnostic build must leave every native Maps search path intact.
-        entry.write_text("cn.mapsbridge.hook.MapsTrialProbe\n")
+        entry.write_text("com.ypemc.mapferry.hook.MapsTrialProbe\n")
         trial = main / "assets/trial"
         trial.mkdir()
         role_files = dict(args.relations or [])

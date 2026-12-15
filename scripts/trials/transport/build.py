@@ -67,7 +67,7 @@ def main():
         sdk.MAIN = copied
         # Exercise the release transport and the same packaged mappings. Suppress
         # unrelated integrations in this temporary build, without a second adapter.
-        hook = copied / "java/cn/mapsbridge/hook"
+        hook = copied / "java/com/ypemc/mapferry/hook"
         entry = hook / "MapsSearchEntry.java"
         code = replace_once(entry.read_text(), "Provider provider = verifiedReferenceApk ? selection.routes() : null;",
                             "Provider provider = null;")

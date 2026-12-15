@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.app.Activity;
 import android.os.FileObserver;
@@ -7,7 +7,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 
-import cn.mapsbridge.ipc.SearchClient;
+import com.ypemc.mapferry.ipc.SearchClient;
 
 import java.io.File;
 import java.lang.reflect.Field;

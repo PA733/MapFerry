@@ -66,7 +66,7 @@ def run(serial, module, work):
                 raise ValueError("Fixture artifact mismatch")
         shell("chmod", "444", jar, ports, release)
         result = json.loads(shell("env", "CLASSPATH=" + jar + ":" + release, "app_process", "/system/bin",
-                                  "cn.mapsbridge.hook.SelectedPinArt", ports, apk))
+                                  "com.ypemc.mapferry.hook.SelectedPinArt", ports, apk))
     finally:
         shell("rm", "-rf", remote)
     result.update(mapsVersionCode=1068916962, mapsBaseSha256=BASELINE, moduleSha256=digest(module),

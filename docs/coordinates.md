@@ -10,7 +10,7 @@
 
 Maps 26.49 分别绘制搜索结果红钉和地点卡的选中针。0.6.0 在道路底图上对结果红钉应用了 WGS84 到 GCJ-02 的显示转换。点选列表行时，地点卡又从同一地点的地理坐标初始化自己的显示锚点。在 Pixel 上点选门店 A，同一张道路图里的选中针与该店的原红钉相距数百米。切到卫星图后，两枚图钉重合。
 
-修复在地点卡激活时，用与该地图上结果红钉一致的规则计算选中锚点。只有模块交付的结果行能按不可变坐标对象确认归属时才处理。图层切换从原始 WGS84 重新计算，宿主另行指定的落点继续保留。地点模型仍保存地理坐标，供原生距离、历史、分享及路线读取。0.13.1 由 Maps 原生图层创建、选中和清理图钉。模块仅在交付结果或地点时启用显示校正，标准图与卫星图共用原始地点。[选中针实现](../app/src/main/java/cn/mapsbridge/hook/NativeSelectedPin.java) · [26.49 宿主激活与显示路径](verification/1068916962/selected-pin.json) · [隔离 ART 渲染锚点对照](../scripts/trials/coordinates/selected-pin-art-26.49.json)
+修复在地点卡激活时，用与该地图上结果红钉一致的规则计算选中锚点。只有模块交付的结果行能按不可变坐标对象确认归属时才处理。图层切换从原始 WGS84 重新计算，宿主另行指定的落点继续保留。地点模型仍保存地理坐标，供原生距离、历史、分享及路线读取。0.13.1 由 Maps 原生图层创建、选中和清理图钉。模块仅在交付结果或地点时启用显示校正，标准图与卫星图共用原始地点。[选中针实现](../app/src/main/java/com/ypemc/mapferry/hook/NativeSelectedPin.java) · [26.49 宿主激活与显示路径](verification/1068916962/selected-pin.json) · [隔离 ART 渲染锚点对照](../scripts/trials/coordinates/selected-pin-art-26.49.json)
 
 真机 A/B 直接比较原结果标记已编码的 E7 几何位置和 Maps 构建选中标记时的实际位置参数。在门店 A 的同一道路图层上，两个绘制锚点的相对差值从数百米降至厘米级。视觉复测中两枚图标重合，同一张地点卡从道路切到卫星再切回后仍对齐。26.48 的相应方法和字段也已在该版原 APK 中通过 ART 反射检查，此轮屏幕对照使用 26.49。[Pixel 实测记录](../scripts/trials/selected_pin/pixel-26.49.json) · [两版反射验证](verification/selected-pin-art.json)
 
@@ -43,10 +43,10 @@ Maps 26.49 普通地点的搜索与详情响应最终都将主点送入 `ooi.u()
 | --- | --- |
 | 高德地点搜索 | `location` 按“经度,纬度”拆分，以 GCJ-02 存入地点对象。高德的 `region` 还需搭配 `city_limit=true` 才限制召回区域。[地点搜索](https://lbs.amap.com/api/webservice/guide/api-advanced/newpoisearch) · [高德坐标系](https://lbs.amap.com/api/javascript-api-v2/guide/abc/basetype) |
 | 百度地点检索 | 请求中显式指定 `ret_coordtype=gcj02ll`，读取返回的 `location.lat` 和 `location.lng`。它们已经是 GCJ-02。限制城市使用 `region_limit=true`。`coord_type` 仅描述输入坐标。[行政区划地点检索](https://lbsyun.baidu.com/docs/webapi?title=placev3%2Fguide%2Fwebservice-placeapiV3%2FinterfaceDocumentV3) |
-| 桌面试搜 | [Coordinates](../core/src/main/java/dev/mapsbridge/core/Coordinates.java) 保留来源坐标和坐标系。勾选对齐卫星影像时，使用 `toWgs84()` 计算近似 WGS84。用户选择搜索城市，解析器还会核对结果的六位行政区划代码是否以大陆省级代码开头。经纬度的数值范围只用于校验。 |
-| 桌面试搜的 Maps 跳转 | [坐标查询入口](../core/src/main/java/dev/mapsbridge/core/Place.java)按所选对齐目标，以“纬度,经度”格式构造坐标查询。该选项只决定传入的坐标，实际显示的图层由用户在 Maps 中选择。Android 文档给出了在指定位置落针的 `geo:0,0?q=纬度,经度(标签)` 用法。其中坐标查询是 Google Maps 支持的扩展。Google Maps SDK 的经纬度坐标系为 WGS84。消费版 App 的 Intent 文档未列出大陆图层的对齐约定。[Android 落针 Intent](https://developer.android.com/guide/components/google-maps-intents#search-for-a-location) · [Google Maps SDK 坐标系](https://developers.google.com/maps/documentation/android-sdk/coordinates) |
+| 桌面试搜 | [Coordinates](../core/src/main/java/com/ypemc/mapferry/core/Coordinates.java) 保留来源坐标和坐标系。勾选对齐卫星影像时，使用 `toWgs84()` 计算近似 WGS84。用户选择搜索城市，解析器还会核对结果的六位行政区划代码是否以大陆省级代码开头。经纬度的数值范围只用于校验。 |
+| 桌面试搜的 Maps 跳转 | [坐标查询入口](../core/src/main/java/com/ypemc/mapferry/core/Place.java)按所选对齐目标，以“纬度,经度”格式构造坐标查询。该选项只决定传入的坐标，实际显示的图层由用户在 Maps 中选择。Android 文档给出了在指定位置落针的 `geo:0,0?q=纬度,经度(标签)` 用法。其中坐标查询是 Google Maps 支持的扩展。Google Maps SDK 的经纬度坐标系为 WGS84。消费版 App 的 Intent 文档未列出大陆图层的对齐约定。[Android 落针 Intent](https://developer.android.com/guide/components/google-maps-intents#search-for-a-location) · [Google Maps SDK 坐标系](https://developers.google.com/maps/documentation/android-sdk/coordinates) |
 
-逆换算通过迭代估算地理偏移。北京、上海、深圳的[回归用例](../core/src/test/java/dev/mapsbridge/core/CoordinatesTest.java)对照公开算例验证实现。测试容差只衡量与这些算例的差值，实际落针误差还包括 POI 取点与底图配准误差。[换算模型和测试向量](https://go-tools.org/tools/coordinate-converter)
+逆换算通过迭代估算地理偏移。北京、上海、深圳的[回归用例](../core/src/test/java/com/ypemc/mapferry/core/CoordinatesTest.java)对照公开算例验证实现。测试容差只衡量与这些算例的差值，实际落针误差还包括 POI 取点与底图配准误差。[换算模型和测试向量](https://go-tools.org/tools/coordinate-converter)
 
 ## 无 Key 检查 Google Maps 的坐标查询
 

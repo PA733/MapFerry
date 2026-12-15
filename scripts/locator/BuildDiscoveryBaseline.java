@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import java.io.BufferedWriter;
 import java.io.IOException;

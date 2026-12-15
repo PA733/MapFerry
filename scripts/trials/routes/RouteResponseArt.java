@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
@@ -14,9 +14,9 @@ import android.content.res.AssetManager;
 import android.content.res.Resources;
 
 import dalvik.system.PathClassLoader;
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.Provider;
-import dev.mapsbridge.core.RoutePlan;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.Provider;
+import com.ypemc.mapferry.core.RoutePlan;
 
 /** Fixed public-landmark preview modeled with the actual Maps 26.49 classes on Android ART. */
 public final class RouteResponseArt {

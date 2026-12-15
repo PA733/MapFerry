@@ -1,4 +1,4 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import android.content.Context;
 import android.content.res.Resources;
@@ -8,8 +8,8 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.Provider;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.Provider;
 import io.github.libxposed.api.XposedModule;
 
 /** Title classifications for navigation from three explicitly selected public place cards on Maps 26.49. */

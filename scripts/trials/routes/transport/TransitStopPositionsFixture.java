@@ -1,10 +1,10 @@
-package cn.mapsbridge.hook;
+package com.ypemc.mapferry.hook;
 
 import java.util.List;
 
-import dev.mapsbridge.core.Coordinates;
-import dev.mapsbridge.core.RoutePlan;
-import dev.mapsbridge.core.RoutePlan.Stop;
+import com.ypemc.mapferry.core.Coordinates;
+import com.ypemc.mapferry.core.RoutePlan;
+import com.ypemc.mapferry.core.RoutePlan.Stop;
 
 /** Fixed GCJ-02 examples exercise the same response builder used for previews and navigation. */
 public final class TransitStopPositionsFixture {
