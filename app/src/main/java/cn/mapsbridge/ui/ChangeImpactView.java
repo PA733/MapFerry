@@ -63,14 +63,14 @@ final class ChangeImpactView extends View {
         Provider nextPinnedRoutes = engines.selected(Engine.ROUTES);
         boolean nextMapFollow = engines.follows(Engine.BASEMAP);
         Provider nextPinnedMap = engines.selected(Engine.BASEMAP);
-        boolean nextPending = editing != null && editing != Provider.SAMPLE
+        boolean nextPending = editing != null
                 && (editing != nextDefault || dirtyFields);
 
         boolean structuralChange = editingProvider != editing
                 || routesFollow != nextRoutesFollow
                 || mapFollow != nextMapFollow;
 
-        editingProvider = editing == null ? Provider.SAMPLE : editing;
+        editingProvider = editing == null ? Provider.AMAP : editing;
         routesFollow = nextRoutesFollow;
         pinnedRoutes = nextPinnedRoutes;
         mapFollow = nextMapFollow;
@@ -99,7 +99,7 @@ final class ChangeImpactView extends View {
     private boolean shouldFlow() {
         return isAttachedToWindow() && getVisibility() == VISIBLE
                 && ValueAnimator.areAnimatorsEnabled()
-                && editingProvider != Provider.SAMPLE && hasPendingEdit;
+                && hasPendingEdit;
     }
 
     private void updateFlowLoop() {
@@ -142,7 +142,7 @@ final class ChangeImpactView extends View {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
-        int desired = screen.dp(editingProvider == Provider.SAMPLE ? 46f : 104f);
+        int desired = screen.dp(104f);
         setMeasuredDimension(width, resolveSize(desired, heightMeasureSpec));
     }
 
@@ -175,11 +175,6 @@ final class ChangeImpactView extends View {
         int w = getWidth();
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
-
-        if (editingProvider == Provider.SAMPLE) {
-            drawSampleBanner(canvas, w, h);
-            return;
-        }
 
         layoutNodes(w, h);
 
@@ -273,26 +268,6 @@ final class ChangeImpactView extends View {
         }
     }
 
-    private void drawSampleBanner(Canvas canvas, int w, int h) {
-        RectF box = new RectF(0, screen.dpF(4f), w, h - screen.dpF(4f));
-        fillPaint.setColor(screen.bg);
-        canvas.drawRoundRect(box, screen.dpF(12f), screen.dpF(12f), fillPaint);
-
-        String text = screen.getString(R.string.impact_sample_isolated);
-        textPaint.setTypeface(ExpressiveScreen.MEDIUM);
-        textPaint.setTextAlign(Paint.Align.CENTER);
-        float size = screen.spF(12.5f);
-        textPaint.setTextSize(size);
-        float maxW = w - screen.dpF(20f);
-        if (maxW > 0 && textPaint.measureText(text) > maxW) {
-            textPaint.setTextSize(Math.max(screen.spF(10f), size * (maxW / textPaint.measureText(text))));
-        }
-        textPaint.setColor(screen.muted);
-        Paint.FontMetrics fm = textPaint.getFontMetrics();
-        float cy = h * 0.5f - (fm.ascent + fm.descent) * 0.5f;
-        canvas.drawText(text, w * 0.5f, cy, textPaint);
-    }
-
     private void drawTargetText(Canvas canvas, RectF rect, String label, int color, boolean medium) {
         textPaint.setTypeface(medium ? ExpressiveScreen.MEDIUM : null);
         textPaint.setTextAlign(Paint.Align.LEFT);
@@ -316,7 +291,6 @@ final class ChangeImpactView extends View {
             case AMAP -> R.string.provider_short_amap;
             case BAIDU -> R.string.provider_short_baidu;
             case OSM -> R.string.provider_short_osm;
-            case SAMPLE -> R.string.search_sample;
         });
     }
 }

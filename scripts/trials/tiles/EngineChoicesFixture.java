@@ -28,7 +28,7 @@ public final class EngineChoicesFixture {
         settings.setEnabled(Preference.NAVIGATION, true);
         require(settings.routeProvider() == Provider.OSM && settings.routesEnabled());
         require(settings.navigationModes().isEmpty() && !settings.isEnabled(Preference.NAVIGATION));
-        for (Provider source : new Provider[]{Provider.SAMPLE, Provider.AMAP, Provider.BAIDU}) {
+        for (Provider source : new Provider[]{Provider.AMAP, Provider.BAIDU}) {
             try {
                 settings.select(Engine.ROUTES, source);
                 throw new AssertionError("Accepted unavailable source");

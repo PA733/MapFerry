@@ -177,7 +177,7 @@ final class RoutePayload {
                 int arrivalFlag = hasArrivalFlag(format, mode) ? in.readUnsignedByte() : 0;
                 require(arrivalFlag <= 1 && (arrivalFlag == 0 || format >= 6 || provider == Provider.AMAP));
                 int stepCount = in.readUnsignedShort();
-                require(provider != Provider.SAMPLE && meters >= 0 && seconds >= 0
+                require(meters >= 0 && seconds >= 0
                         && stepCount > 0 && stepCount <= MAX_STEPS);
                 require(routes.isEmpty() || routes.get(0).provider == provider);
                 List<RoutePlan.Step> steps = new ArrayList<>(stepCount);

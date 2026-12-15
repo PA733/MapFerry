@@ -53,7 +53,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class SearchActivity extends ExpressiveScreen {
-    private static final Provider[] ROLE_CHOICES = {Provider.SAMPLE, Provider.AMAP, Provider.BAIDU, Provider.OSM};
+    private static final Provider[] SOURCES = Provider.values();
     private static final String MAPS_PKG = "com.google.android.apps.maps";
 
     private MapsPhoneIllustrationView illustration;
@@ -101,12 +101,11 @@ public final class SearchActivity extends ExpressiveScreen {
     // Section 2: Default Place Source Profile
     private TextView profileHeaderView;
     private LinearLayout profileGroup;
-    private final TextView[] providerChips = new TextView[4];
-    private static final Provider[] CHIP_ORDER = {Provider.AMAP, Provider.BAIDU, Provider.OSM, Provider.SAMPLE};
+    private final TextView[] providerChips = new TextView[SOURCES.length];
+
     private ChangeImpactView changeImpact;
     private TextView providerModeHint;
 
-    private LinearLayout cityCard;
     private EditText city;
     private LinearLayout keyCard;
     private TextView keyLabel;
@@ -118,7 +117,6 @@ public final class SearchActivity extends ExpressiveScreen {
     private LinearLayout savedKeyRow;
     private TextView savedKeyStatusText;
     private TextView changeCredentialsChip;
-    private View profileActionsWrap;
     private Button saveSourceBtn;
     private TextView forgetSourceBtn;
 
@@ -503,14 +501,14 @@ public final class SearchActivity extends ExpressiveScreen {
         help.setLineSpacing(0f, 1.16f);
         selectorCard.addView(help);
 
-        // 2x2 Tactile Provider Chips
-        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+        for (int rowIdx = 0; rowIdx * 2 < SOURCES.length; rowIdx++) {
             LinearLayout chipRow = row();
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
             rowLp.topMargin = dp(rowIdx == 0 ? 12 : 8);
             for (int colIdx = 0; colIdx < 2; colIdx++) {
                 int idx = rowIdx * 2 + colIdx;
-                final Provider candidate = CHIP_ORDER[idx];
+                if (idx >= SOURCES.length) break;
+                final Provider candidate = SOURCES[idx];
                 TextView chip = mediumText(providerName(candidate), 14f, fg);
                 chip.setGravity(Gravity.CENTER);
                 chip.setSingleLine(true);
@@ -547,7 +545,7 @@ public final class SearchActivity extends ExpressiveScreen {
 
         // Segment 2: Search City Embedded Input Card
         city = createBorderlessInput(R.string.search_city_hint, false);
-        cityCard = wrapInputCard(getString(R.string.search_city), city, null, true);
+        LinearLayout cityCard = wrapInputCard(getString(R.string.search_city), city, null, true);
         addGroupItem(profileGroup, cityCard);
 
         // Segment 3: API Key / AK Embedded Password Card
@@ -621,8 +619,7 @@ public final class SearchActivity extends ExpressiveScreen {
         forgetSourceBtn.setOnClickListener(v -> confirmForgetSource());
         actions.addView(forgetSourceBtn, forgetLp);
 
-        profileActionsWrap = actions;
-        page.addView(profileActionsWrap);
+        page.addView(actions);
     }
 
     private void buildTestSearchSection() {
@@ -842,14 +839,14 @@ public final class SearchActivity extends ExpressiveScreen {
         illustration.setScene(engine == Engine.ROUTES ? Scene.ROUTES : Scene.MAP, true);
         SearchSettings.Engines engines = session.settings.engines();
 
-        String[] labels = new String[ROLE_CHOICES.length];
+        String[] labels = new String[SOURCES.length + 1];
         labels[0] = followLabel(engines);
-        for (int i = 1; i < ROLE_CHOICES.length; i++) {
-            Provider p = ROLE_CHOICES[i];
+        for (int i = 1; i < labels.length; i++) {
+            Provider p = SOURCES[i - 1];
             labels[i] = p.needsKey() && !engines.saved(p)
                     ? getString(R.string.engine_setup, providerName(p)) : providerName(p);
         }
-        int current = engines.follows(engine) ? 0 : Arrays.asList(ROLE_CHOICES).indexOf(engines.selected(engine));
+        int current = engines.follows(engine) ? 0 : Arrays.asList(SOURCES).indexOf(engines.selected(engine)) + 1;
 
         LinearLayout listWrap = column();
         listWrap.setPadding(dp(12), dp(12), dp(12), dp(4));
@@ -889,7 +886,7 @@ public final class SearchActivity extends ExpressiveScreen {
             item.setOnClickListener(v -> {
                 dialog.dismiss();
                 if (which == current) return;
-                Provider selected = which == 0 ? null : ROLE_CHOICES[which];
+                Provider selected = which == 0 ? null : SOURCES[which - 1];
                 if (selected != null && selected.needsKey() && !engines.saved(selected)) {
                     setupRoleCredentialsDialog(engine, selected);
                 } else {
@@ -1056,7 +1053,7 @@ public final class SearchActivity extends ExpressiveScreen {
     private void updateImpactDiagram() {
         if (session == null || changeImpact == null) return;
         boolean dirty = false;
-        if (session.provider != null && session.provider != Provider.SAMPLE) {
+        if (session.provider != null) {
             String typedCity = city.getText().toString().trim();
             String savedCity = session.profile == null ? "" : session.profile.city;
             boolean keyTyped = !key.getText().toString().trim().isEmpty()
@@ -1081,15 +1078,7 @@ public final class SearchActivity extends ExpressiveScreen {
             session.editingKeys = false;
             session.places = Collections.emptyList();
             session.message = "";
-            if (selected != Provider.SAMPLE) {
-                session.updateProfile(SettingsAction.LOAD, null);
-            } else {
-                suppressFieldWatch = true;
-                city.setText("");
-                suppressFieldWatch = false;
-                session.restoredCity = null;
-                showPreferences(null);
-            }
+            session.updateProfile(SettingsAction.LOAD, null);
         }
         render();
     }
@@ -1107,7 +1096,6 @@ public final class SearchActivity extends ExpressiveScreen {
             case AMAP -> R.string.search_amap;
             case BAIDU -> R.string.search_baidu;
             case OSM -> R.string.search_osm;
-            case SAMPLE -> R.string.search_sample;
         });
     }
 
@@ -1131,16 +1119,15 @@ public final class SearchActivity extends ExpressiveScreen {
 
     private void renderProfile() {
         Provider selected = session.provider == null ? Provider.AMAP : session.provider;
-        boolean live = selected != Provider.SAMPLE;
         boolean saved = session.profile != null;
         boolean showKeys = selected.needsKey() && (!saved || session.editingKeys);
 
-        for (int i = 0; i < CHIP_ORDER.length; i++) {
-            Provider candidate = CHIP_ORDER[i];
+        for (int i = 0; i < SOURCES.length; i++) {
+            Provider candidate = SOURCES[i];
             TextView chip = providerChips[i];
             boolean active = selected == candidate;
             String label = providerName(candidate);
-            if (candidate != Provider.SAMPLE && candidate == session.defaultProvider) {
+            if (candidate == session.defaultProvider) {
                 label = getString(R.string.chip_default_badge, label);
             }
             chip.setText(label);
@@ -1164,19 +1151,15 @@ public final class SearchActivity extends ExpressiveScreen {
         if (selected == Provider.OSM) {
             providerModeHint.setText(R.string.osm_search_hint);
             providerModeHint.setVisibility(View.VISIBLE);
-        } else if (selected == Provider.SAMPLE) {
-            providerModeHint.setText(R.string.search_sample_hint);
-            providerModeHint.setVisibility(View.VISIBLE);
         } else {
             providerModeHint.setVisibility(View.GONE);
         }
 
-        cityCard.setVisibility(live ? View.VISIBLE : View.GONE);
         keyLabel.setText(selected == Provider.BAIDU ? R.string.search_baidu_key : R.string.search_amap_key);
-        keyCard.setVisibility(live && showKeys ? View.VISIBLE : View.GONE);
-        signingKeyCard.setVisibility(live && showKeys && selected == Provider.BAIDU ? View.VISIBLE : View.GONE);
+        keyCard.setVisibility(showKeys ? View.VISIBLE : View.GONE);
+        signingKeyCard.setVisibility(showKeys && selected == Provider.BAIDU ? View.VISIBLE : View.GONE);
 
-        if (live && saved && selected.needsKey()) {
+        if (saved && selected.needsKey()) {
             savedKeyRow.setVisibility(View.VISIBLE);
             savedKeyStatusText.setVisibility(session.editingKeys ? View.INVISIBLE : View.VISIBLE);
             changeCredentialsChip.setEnabled(!session.busy);
@@ -1187,10 +1170,9 @@ public final class SearchActivity extends ExpressiveScreen {
         }
         refreshGroupShapes(profileGroup);
 
-        profileActionsWrap.setVisibility(live ? View.VISIBLE : View.GONE);
         saveSourceBtn.setEnabled(!session.busy);
         saveSourceBtn.setAlpha(session.busy ? 0.5f : 1f);
-        forgetSourceBtn.setVisibility(live && saved ? View.VISIBLE : View.GONE);
+        forgetSourceBtn.setVisibility(saved ? View.VISIBLE : View.GONE);
         forgetSourceBtn.setEnabled(!session.busy);
         forgetSourceBtn.setText(getString(R.string.search_forget, providerName(selected)));
 
@@ -1198,9 +1180,6 @@ public final class SearchActivity extends ExpressiveScreen {
     }
 
     private SearchSettings.Profile currentProfile() {
-        if (session.provider == Provider.SAMPLE) {
-            return new SearchSettings.Profile(getString(R.string.search_sample_city), "", "");
-        }
         String targetCity = city.getText().toString().trim();
         if (session.provider == Provider.OSM) return new SearchSettings.Profile(targetCity, "", "");
         if (session.profile != null && !session.editingKeys) {
@@ -1216,7 +1195,7 @@ public final class SearchActivity extends ExpressiveScreen {
     }
 
     private void saveSource() {
-        if (session.busy || session.provider == Provider.SAMPLE) return;
+        if (session.busy) return;
         SearchSettings.Profile profile = currentProfile();
         if (profile != null) session.updateProfile(SettingsAction.SAVE, profile);
     }

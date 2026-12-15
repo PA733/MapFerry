@@ -111,7 +111,6 @@ public final class PlaceSearch {
         if (provider == null) throw new IllegalArgumentException("请选择地点来源。");
         String region = city == null ? "" : city.trim();
         if ("全国".equals(region)) region = "";
-        if (provider == Provider.SAMPLE) return sample(region.isEmpty() ? null : region, query);
         if (provider == Provider.OSM) {
             return Photon.search(this, query, authorizedCenter == null ? region : null,
                     region.isEmpty() ? null : authorizedCenter, true);
@@ -293,7 +292,6 @@ public final class PlaceSearch {
     /** Asks the selected provider for the city of an authorized location to use as a ranking hint. */
     public String resolveSearchCity(Provider provider, Coordinates center, String key, String signingKey)
             throws IOException {
-        if (provider == Provider.SAMPLE) return "";
         if (provider == Provider.OSM) return Photon.city(this, center);
         if (provider == null || center == null || key == null || key.trim().isEmpty()) {
             throw new IllegalArgumentException("无法确定搜索城市。");
@@ -362,9 +360,7 @@ public final class PlaceSearch {
         boolean cityLimit = scope == SearchScope.FIXED_CITY;
         boolean nearby = scope == SearchScope.NEARBY;
         List<Place> matches;
-        if (provider == Provider.SAMPLE) {
-            matches = sample(cityLimit ? city : null, query);
-        } else if (provider == Provider.OSM) {
+        if (provider == Provider.OSM) {
             matches = Photon.search(this, query, cityLimit ? city : null, center, false);
         } else {
             if (key == null || key.trim().isEmpty()) throw new IllegalArgumentException("请输入所选服务的测试密钥。");
@@ -611,20 +607,5 @@ public final class PlaceSearch {
     private static Coordinates baiduPoint(JSONObject row) throws JSONException {
         JSONObject location = row.getJSONObject("location");
         return Coordinates.gcj02(location.getDouble("lat"), location.getDouble("lng"));
-    }
-
-    private static List<Place> sample(String city, String query) {
-        if (city != null && !"北京".equals(city) && !"北京市".equals(city)) return Collections.emptyList();
-        Place[] examples = {
-                new Place(Provider.SAMPLE, "beijing-station", "北京站", "北京市东城区毛家湾胡同甲13号",
-                        Coordinates.gcj02(39.902830, 116.427354)),
-                new Place(Provider.SAMPLE, "tiananmen", "天安门", "北京市东城区长安街",
-                        Coordinates.gcj02(39.908717, 116.397488))
-        };
-        List<Place> results = new ArrayList<>();
-        for (Place place : examples) {
-            if (place.name.contains(query) || place.address.contains(query)) results.add(place);
-        }
-        return results;
     }
 }

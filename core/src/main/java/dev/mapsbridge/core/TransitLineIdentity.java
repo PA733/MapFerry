@@ -16,7 +16,7 @@ public final class TransitLineIdentity {
 
     /** Null means neither a scoped line name nor a provider-issued line ID identifies this ride. */
     public static String key(Provider provider, RoutePlan.Step step) {
-        if (step.mode != RoutePlan.Mode.TRANSIT || provider == null || provider == Provider.SAMPLE) return null;
+        if (step.mode != RoutePlan.Mode.TRANSIT || provider == null) return null;
         String city = city(step.lineCity);
         String name = name(step.lineName, city, step.vehicle);
         if (step.vehicle == RoutePlan.Vehicle.TRAIN) {
@@ -31,7 +31,7 @@ public final class TransitLineIdentity {
 
     /** When both a city-scoped name and a provider ID are present, the store can learn that alias. */
     public static String providerKey(Provider provider, RoutePlan.Step step) {
-        if (step.mode != RoutePlan.Mode.TRANSIT || provider == null || provider == Provider.SAMPLE) return null;
+        if (step.mode != RoutePlan.Mode.TRANSIT || provider == null) return null;
         String id = step.lineId.trim();
         return valid(id) ? "id\u0000" + provider.name() + "\u0000" + id : null;
     }

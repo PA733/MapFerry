@@ -166,7 +166,6 @@ abstract class ExpressiveScreen extends Activity {
             case AMAP -> getColor(R.color.provider_amap);
             case BAIDU -> getColor(R.color.provider_baidu);
             case OSM -> getColor(R.color.provider_osm);
-            case SAMPLE -> getColor(R.color.provider_google);
         };
     }
 
@@ -176,7 +175,6 @@ abstract class ExpressiveScreen extends Activity {
             case AMAP -> getColor(R.color.provider_amap_container);
             case BAIDU -> getColor(R.color.provider_baidu_container);
             case OSM -> getColor(R.color.provider_osm_container);
-            case SAMPLE -> getColor(R.color.provider_google_container);
         };
     }
 

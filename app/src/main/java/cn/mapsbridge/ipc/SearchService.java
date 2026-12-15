@@ -399,7 +399,6 @@ public final class SearchService extends Service {
                 case AMAP -> "高德地图";
                 case BAIDU -> "百度地图";
                 case OSM -> "OpenStreetMap";
-                case SAMPLE -> throw new IllegalArgumentException();
             };
             result.putString(SearchWire.SOURCE, label + " · " + region);
             result.putString(SearchWire.SCOPE, scope.name());

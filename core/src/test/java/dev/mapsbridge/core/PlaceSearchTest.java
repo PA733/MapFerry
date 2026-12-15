@@ -41,7 +41,7 @@ public final class PlaceSearchTest {
         BaiduCitySuggestionTest.main(args);
         PlaceSuggestionTest.main(args);
         RoutePlannerTest.run();
-        checkOffline();
+        checkPinsAndValidation();
         checkEmptyAndErrors();
         System.out.println("PlaceSearchTest, NearbySearchTest, BaiduCitySuggestionTest, PlaceSuggestionTest, CoordinatesTest and MainlandRegionTest passed");
     }
@@ -279,7 +279,6 @@ public final class PlaceSearchTest {
                 + "\"results\":[{\"name\":\"上海市\",\"num\":30}]}");
         safeError(() -> cities.searchMainland(Provider.BAIDU, "博物馆", "public fixture", null), "加上城市名");
         PlaceSearch offline = new PlaceSearch(url -> { throw new AssertionError("Unexpected network access"); });
-        check(offline.searchMainland(Provider.SAMPLE, "天安门", null, null).size() == 1);
         invalid(() -> offline.searchMainland(Provider.AMAP, " ", "public fixture", null));
     }
 
@@ -334,23 +333,14 @@ public final class PlaceSearchTest {
         }
     }
 
-    private static void checkOffline() throws Exception {
+    private static void checkPinsAndValidation() throws Exception {
         PlaceSearch client = new PlaceSearch(url -> { throw new AssertionError("Unexpected network access"); });
-        List<Place> demo = client.search(Provider.SAMPLE, "北京", " 北京站 ", null);
-        check(demo.size() == 1 && demo.get(0).provider == Provider.SAMPLE);
-        checkNamedPin(demo.get(0), false, "geo:0,0?q=39.9028300,116.4273540");
-        checkNamedPin(demo.get(0), true, "geo:0,0?q=39.9014339,116.4211222");
-        List<Place> gate = client.search(Provider.SAMPLE, "北京市", "天安门", "");
-        check(gate.size() == 1);
-        checkNamedPin(gate.get(0), false, "geo:0,0?q=39.9087170,116.3974880");
-        checkNamedPin(gate.get(0), true, "geo:0,0?q=39.9073158,116.3912469");
+        check(Provider.onlineNamed("SAMPLE") == null);
         Coordinates point = Coordinates.gcj02(39.908717, 116.397488);
         String special = "A & B (东门) + #50%";
         String uri = Place.mapsPinUri(point, special);
         check(uri.equals("geo:0,0?q=39.9087170,116.3974880(A%20%26%20B%20%28%E4%B8%9C%E9%97%A8%29%20%2B%20%2350%25)"));
         check(Place.mapsPinUri(point, " ").equals("geo:0,0?q=39.9087170,116.3974880"));
-        check(client.search(Provider.SAMPLE, "上海", "北京站", "").isEmpty());
-        check(client.search(Provider.SAMPLE, "北京", "不存在", "").isEmpty());
         invalid(() -> client.search(Provider.BAIDU, "上海", "钟楼", ""));
         invalid(() -> client.search(Provider.AMAP, " ", "钟楼", "test"));
         invalid(() -> client.search(Provider.AMAP, "上海", " ", "test"));

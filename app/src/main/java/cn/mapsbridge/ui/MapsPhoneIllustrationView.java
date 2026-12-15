@@ -387,7 +387,6 @@ final class MapsPhoneIllustrationView extends LinearLayout {
             case AMAP -> R.string.provider_short_amap;
             case BAIDU -> R.string.provider_short_baidu;
             case OSM -> R.string.provider_short_osm;
-            case SAMPLE -> R.string.search_sample;
         });
     }
 
@@ -397,7 +396,6 @@ final class MapsPhoneIllustrationView extends LinearLayout {
             case AMAP -> R.string.search_amap;
             case BAIDU -> R.string.search_baidu;
             case OSM -> R.string.search_osm;
-            case SAMPLE -> R.string.search_sample;
         });
     }
 

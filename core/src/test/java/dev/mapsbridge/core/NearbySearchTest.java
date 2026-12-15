@@ -23,7 +23,6 @@ public final class NearbySearchTest {
             checkNoEligible(provider);
             checkServiceError(provider);
         }
-        checkSample();
     }
 
     private static void checkRequests() throws IOException {
@@ -117,14 +116,6 @@ public final class NearbySearchTest {
             return;
         }
         throw new AssertionError(provider + " authentication failure returned no results");
-    }
-
-    private static void checkSample() throws IOException {
-        PlaceSearch offline = new PlaceSearch(url -> { throw new AssertionError("Unexpected network access"); });
-        List<Place> beijing = offline.searchNear(Provider.SAMPLE, CENTER, "北京", null, null);
-        require(ids(beijing).equals(List.of("tiananmen", "beijing-station")), "Offline Beijing order");
-        require(offline.searchNear(Provider.SAMPLE, Coordinates.gcj02(31.237678, 121.504188),
-                "北京站", null, null).isEmpty(), "No nearby Beijing sample in Shanghai");
     }
 
     private static List<Place> search(Provider provider, List<String> rows) throws IOException {
