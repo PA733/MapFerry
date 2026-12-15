@@ -1,3 +1,7 @@
+> [!WARNING]
+> This project is experimental and under development.
+> 实验性项目，仍在开发。
+
 # 图渡（MapFerry）｜Google Maps 大陆底图、地点搜索与路线规划
 
 这个 LSPosed 现代 API 102 模块可以在 Google Maps 中分别选择大陆的地点搜索、路径规划和地图来源。**OpenStreetMap** 无需密钥。可以只换底图，或用高德搜地点、百度规划路线、OpenStreetMap 显示地图。**0.18.0** 更名为「图渡」，更换了包名并移除了「离线示例」。安装前请阅读[迁移说明](#从旧版迁移)。[附近地点标记](#在地图上显示搜索来源的地点) · [OSM 使用与真机截图](docs/openstreetmap.md) · [跨版本适配](docs/maps-discovery.md) · [接入点审查](docs/hook-audit.md)
