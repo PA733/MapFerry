@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material 3 Tonal Palette (Light) -->
+    <color name="md_background">#F5F8F7</color>
+    <color name="md_surface">#F5F8F7</color>
+    <color name="md_surface_card">#FFFFFF</color>
+    <color name="md_surface_container_low">#EDF3F1</color>
+    <color name="md_surface_container">#E5ECEA</color>
+    <color name="md_surface_container_high">#DCE5E2</color>
+
+    <color name="md_primary">#0B6B5F</color>
+    <color name="md_on_primary">#FFFFFF</color>
+    <color name="md_primary_container">#A4F2E4</color>
+    <color name="md_on_primary_container">#00201B</color>
+
+    <color name="md_secondary">#4A635E</color>
+    <color name="md_secondary_container">#CDE8E1</color>
+    <color name="md_on_secondary_container">#06201B</color>
+
+    <color name="md_tertiary">#3F627A</color>
+    <color name="md_tertiary_container">#C6E7FF</color>
+    <color name="md_on_tertiary_container">#001E2E</color>
+
+    <color name="md_on_surface">#161D1B</color>
+    <color name="md_on_surface_variant">#3F4946</color>
+    <color name="md_outline">#6F7976</color>
+    <color name="md_outline_variant">#C2CCC9</color>
+    <color name="md_ripple">#1F0B6B5F</color>
+
+    <color name="md_error">#BA1A1A</color>
+    <color name="md_error_container">#FFDAD6</color>
+    <color name="md_on_error_container">#410002</color>
+
+    <!-- Semantic Provider Signature Colors (Light) -->
+    <color name="provider_google">#5F6368</color>
+    <color name="provider_google_container">#E8EAED</color>
+    <color name="provider_amap">#1463C6</color>
+    <color name="provider_amap_container">#D7E7FF</color>
+    <color name="provider_baidu">#C23B2B</color>
+    <color name="provider_baidu_container">#FFDAD4</color>
+    <color name="provider_osm">#177D4E</color>
+    <color name="provider_osm_container">#CAF5DD</color>
+</resources>
