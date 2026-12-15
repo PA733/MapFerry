@@ -72,7 +72,8 @@ public final class SourceAccess extends ContentProvider {
                     if (c.getInt(c.getColumnIndexOrThrow("walkingNavigation")) == 1) modes.add(RoutePlan.Mode.WALKING);
                     if (c.getInt(c.getColumnIndexOrThrow("transitNavigation")) == 1) modes.add(RoutePlan.Mode.TRANSIT);
                 }
-                if (map != null) keepGrant(maps);
+                // Search and routes also need this grant before their first service bind.
+                keepGrant(maps);
                 return new Selection(search, search && suggestions, route, modes,
                         map == null ? null : new MapChoice(map, follow, search ? markers : null, generation));
             }

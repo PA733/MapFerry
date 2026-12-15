@@ -141,7 +141,6 @@ public final class SearchActivity extends ExpressiveScreen {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        SourceAccess.grantToMaps(this);
 
         session = (SearchSession) getLastNonConfigurationInstance();
         if (session == null) {
@@ -231,6 +230,8 @@ public final class SearchActivity extends ExpressiveScreen {
     @Override
     protected void onResume() {
         super.onResume();
+        // Force-stopping Maps can clear a temporary grant while this screen survives.
+        SourceAccess.grantToMaps(this);
         showPreferences(null);
     }
 
