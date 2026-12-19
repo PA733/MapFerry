@@ -35,13 +35,13 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.ypemc.mapferry.R;
-import com.ypemc.mapferry.ipc.SourceAccess;
-import com.ypemc.mapferry.ui.MapsPhoneIllustrationView.Scene;
-import com.ypemc.mapferry.ui.SearchSettings.Engine;
 import com.ypemc.mapferry.core.Place;
 import com.ypemc.mapferry.core.PlaceSearch;
 import com.ypemc.mapferry.core.Provider;
 import com.ypemc.mapferry.core.SearchException;
+import com.ypemc.mapferry.ipc.SourceAccess;
+import com.ypemc.mapferry.ui.MapsPhoneIllustrationView.Scene;
+import com.ypemc.mapferry.ui.SearchSettings.Engine;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -59,42 +59,27 @@ public final class SearchActivity extends ExpressiveScreen {
     private MapsPhoneIllustrationView illustration;
     private View basemapRestartBanner;
 
-    // Group 1: Place Search
-    private LinearLayout searchGroup;
+    // Section 1: Capabilities & Sources (Unified Segmented Card Group)
+    private LinearLayout capabilitiesGroup;
+
     private ImageView searchBadge;
     private View searchLeftAction;
     private TextView defaultSourceSummary;
+    private TextView searchHintText;
     private M3Switch providerSearch;
-    private View nearbyRow;
-    private M3Switch preferNearby;
-    private View suggestionsRow;
-    private M3Switch providerSuggestions;
 
-    // Group 2: Route Planning & Navigation
-    private LinearLayout routesGroup;
     private ImageView routesBadge;
     private View routesLeftAction;
     private TextView routeSourceText;
     private TextView routesHintText;
     private M3Switch providerRoutes;
-    private View drivingNavRow;
-    private TextView drivingHintText;
-    private M3Switch drivingNavigation;
-    private View walkingNavRow;
-    private M3Switch walkingNavigation;
-    private View transitNavRow;
-    private M3Switch transitNavigation;
 
-    // Group 3: Map Display & Map Places
-    private LinearLayout mapGroup;
     private ImageView mapBadge;
     private View mapLeftAction;
     private TextView mapSourceText;
     private TextView basemapHintText;
     private M3Switch providerBasemap;
-    private View mapPlacesRow;
-    private TextView mapPlacesHintText;
-    private M3Switch mapPlaces;
+
     private View osmCreditRow;
     private TextView osmServicesText;
 
@@ -131,8 +116,6 @@ public final class SearchActivity extends ExpressiveScreen {
     private LinearLayout testStatusCard;
     private ProgressBar searchProgress;
     private TextView statusText;
-    private LinearLayout alignImageryCard;
-    private M3Switch alignPinToImagery;
     private LinearLayout resultsGroup;
 
     private SearchSession session;
@@ -176,17 +159,15 @@ public final class SearchActivity extends ExpressiveScreen {
         bannerLp.topMargin = dp(12);
         page.addView(basemapRestartBanner, bannerLp);
 
-        // 2. Capabilities & Sources Section (3 Segmented Card Groups)
+        // 2. Capabilities & Sources Section
         sectionHeader(R.string.capabilities_section);
-        buildSearchCapabilityGroup();
-        buildRoutesCapabilityGroup();
-        buildMapCapabilityGroup();
+        buildCapabilitiesGroup();
 
         // 3. Default Source & Credentials Section
         profileHeaderView = sectionHeader(R.string.profile_title);
         buildProfileSection();
 
-        // 4. Place Search Test Section ("地点搜索测试")
+        // 4. Place Search Test Section
         sectionHeader(R.string.test_search_title);
         buildTestSearchSection();
 
@@ -205,9 +186,6 @@ public final class SearchActivity extends ExpressiveScreen {
         suppressFieldWatch = true;
         city.setText(saved == null ? "" : saved.getString("city", ""));
         keyword.setText(saved == null ? getString(R.string.search_default_query) : saved.getString("query", ""));
-        if (saved != null) {
-            alignPinToImagery.setCheckedSilent(saved.getBoolean("align_imagery", false), false);
-        }
         suppressFieldWatch = false;
 
         selectEditingProvider(initialProvider);
@@ -275,111 +253,61 @@ public final class SearchActivity extends ExpressiveScreen {
         return banner;
     }
 
-    private void buildSearchCapabilityGroup() {
-        searchGroup = cardGroup();
+    private void buildCapabilitiesGroup() {
+        capabilitiesGroup = cardGroup();
 
-        // Split primary row: Left scrolls to default source editor; Right toggles Place Search
+        // 1. Place Search
         searchBadge = squircleBadge(R.drawable.ic_search_pin, false);
         defaultSourceSummary = mediumText("", 13f, accent);
+        searchHintText = text(getString(R.string.provider_search_help), 13f, muted);
         providerSearch = new M3Switch(false);
         providerSearch.setContentDescription(getString(R.string.provider_search));
 
-        LinearLayout headerCard = buildSplitHeaderCard(
+        LinearLayout searchCard = buildSplitHeaderCard(
                 searchBadge,
                 R.string.provider_search,
                 defaultSourceSummary,
-                text(getString(R.string.provider_search_help), 13f, muted),
+                searchHintText,
                 providerSearch,
                 this::scrollToProfileEditor);
-        searchLeftAction = headerCard.getChildAt(0);
-        addGroupItem(searchGroup, headerCard);
+        searchLeftAction = searchCard.getChildAt(0);
+        addGroupItem(capabilitiesGroup, searchCard);
 
-        preferNearby = new M3Switch(false);
-        nearbyRow = buildSubSwitchCard(
-                R.string.search_prefer_nearby,
-                text(getString(R.string.search_nearby_help), 13f, muted),
-                preferNearby);
-        addGroupItem(searchGroup, nearbyRow);
-
-        providerSuggestions = new M3Switch(false);
-        suggestionsRow = buildSubSwitchCard(
-                R.string.search_provider_suggestions,
-                text(getString(R.string.search_provider_suggestions_help), 13f, muted),
-                providerSuggestions);
-        addGroupItem(searchGroup, suggestionsRow);
-
-        refreshGroupShapes(searchGroup);
-        page.addView(searchGroup);
-    }
-
-    private void buildRoutesCapabilityGroup() {
-        routesGroup = cardGroup();
-        LinearLayout.LayoutParams groupLp = new LinearLayout.LayoutParams(-1, -2);
-        groupLp.topMargin = dp(12);
-
+        // 2. Route Planning
         routesBadge = squircleBadge(R.drawable.ic_route, false);
         routeSourceText = mediumText("", 13f, accent);
         routesHintText = text("", 13f, muted);
         providerRoutes = new M3Switch(false);
         providerRoutes.setContentDescription(getString(R.string.provider_routes));
 
-        LinearLayout headerCard = buildSplitHeaderCard(
+        LinearLayout routesCard = buildSplitHeaderCard(
                 routesBadge,
                 R.string.provider_routes,
                 routeSourceText,
                 routesHintText,
                 providerRoutes,
                 () -> pickRoleSource(Engine.ROUTES));
-        routesLeftAction = headerCard.getChildAt(0);
-        addGroupItem(routesGroup, headerCard);
+        routesLeftAction = routesCard.getChildAt(0);
+        addGroupItem(capabilitiesGroup, routesCard);
 
-        drivingNavigation = new M3Switch(false);
-        drivingHintText = text(getString(R.string.driving_navigation_help), 13f, muted);
-        drivingNavRow = buildSubSwitchCard(R.string.driving_navigation, drivingHintText, drivingNavigation);
-        addGroupItem(routesGroup, drivingNavRow);
-
-        walkingNavigation = new M3Switch(false);
-        walkingNavRow = buildSubSwitchCard(R.string.walking_navigation, null, walkingNavigation);
-        addGroupItem(routesGroup, walkingNavRow);
-
-        transitNavigation = new M3Switch(false);
-        transitNavRow = buildSubSwitchCard(
-                R.string.transit_navigation,
-                text(getString(R.string.navigation_location_help), 13f, muted),
-                transitNavigation);
-        addGroupItem(routesGroup, transitNavRow);
-
-        refreshGroupShapes(routesGroup);
-        page.addView(routesGroup, groupLp);
-    }
-
-    private void buildMapCapabilityGroup() {
-        mapGroup = cardGroup();
-        LinearLayout.LayoutParams groupLp = new LinearLayout.LayoutParams(-1, -2);
-        groupLp.topMargin = dp(12);
-
+        // 3. Map Display
         mapBadge = squircleBadge(R.drawable.ic_map_layers, false);
         mapSourceText = mediumText("", 13f, accent);
         basemapHintText = text("", 13f, muted);
         providerBasemap = new M3Switch(false);
         providerBasemap.setContentDescription(getString(R.string.provider_basemap));
 
-        LinearLayout headerCard = buildSplitHeaderCard(
+        LinearLayout mapCard = buildSplitHeaderCard(
                 mapBadge,
                 R.string.provider_basemap,
                 mapSourceText,
                 basemapHintText,
                 providerBasemap,
                 () -> pickRoleSource(Engine.BASEMAP));
-        mapLeftAction = headerCard.getChildAt(0);
-        addGroupItem(mapGroup, headerCard);
+        mapLeftAction = mapCard.getChildAt(0);
+        addGroupItem(capabilitiesGroup, mapCard);
 
-        mapPlaces = new M3Switch(false);
-        mapPlacesHintText = text("", 13f, muted);
-        mapPlacesRow = buildSubSwitchCard(R.string.map_places, mapPlacesHintText, mapPlaces);
-        addGroupItem(mapGroup, mapPlacesRow);
-
-        // Contextual OpenStreetMap attribution segment inside Map/Capabilities group
+        // Contextual OpenStreetMap attribution segment
         LinearLayout creditCard = column();
         creditCard.setPadding(dp(18), dp(14), dp(18), dp(16));
         creditCard.addView(mediumText(getString(R.string.search_osm), 14f, accent));
@@ -401,10 +329,10 @@ public final class SearchActivity extends ExpressiveScreen {
         creditCard.addView(linkRow2);
 
         osmCreditRow = creditCard;
-        addGroupItem(mapGroup, osmCreditRow);
+        addGroupItem(capabilitiesGroup, osmCreditRow);
 
-        refreshGroupShapes(mapGroup);
-        page.addView(mapGroup, groupLp);
+        refreshGroupShapes(capabilitiesGroup);
+        page.addView(capabilitiesGroup);
     }
 
     /**
@@ -453,42 +381,6 @@ public final class SearchActivity extends ExpressiveScreen {
         cardRow.addView(switchZone);
 
         return cardRow;
-    }
-
-    private LinearLayout buildSubSwitchCard(int titleRes, TextView subtitleView, M3Switch toggle) {
-        LinearLayout r = row();
-        r.setClickable(true);
-        r.setFocusable(true);
-        r.setMinimumHeight(dp(68));
-        r.setPadding(dp(18), dp(14), dp(16), dp(14));
-
-        LinearLayout labels = column();
-        labels.setPadding(0, 0, dp(16), 0);
-        labels.addView(mediumText(getString(titleRes), 15.5f, fg));
-        if (subtitleView != null) {
-            subtitleView.setLineSpacing(0f, 1.16f);
-            subtitleView.setPadding(0, dp(3), 0, 0);
-            labels.addView(subtitleView);
-        }
-        weight(r, labels);
-
-        toggle.setClickable(false);
-        toggle.setFocusable(false);
-        r.addView(toggle);
-        r.setOnClickListener(v -> {
-            if (toggle.isEnabled()) toggle.toggle();
-        });
-        r.setAccessibilityDelegate(new View.AccessibilityDelegate() {
-            @Override
-            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
-                super.onInitializeAccessibilityNodeInfo(host, info);
-                info.setClassName(android.widget.Switch.class.getName());
-                info.setCheckable(true);
-                info.setChecked(toggle.isChecked());
-                info.setEnabled(toggle.isEnabled());
-            }
-        });
-        return r;
     }
 
     private void buildProfileSection() {
@@ -544,7 +436,7 @@ public final class SearchActivity extends ExpressiveScreen {
 
         addGroupItem(profileGroup, selectorCard);
 
-        // Segment 2: Search City Embedded Input Card
+        // Segment 2: Restricted Search City Input Card
         city = createBorderlessInput(R.string.search_city_hint, false);
         LinearLayout cityCard = wrapInputCard(getString(R.string.search_city), city, null, true);
         addGroupItem(profileGroup, cityCard);
@@ -699,11 +591,6 @@ public final class SearchActivity extends ExpressiveScreen {
         statusText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         testStatusCard.addView(statusText);
         addGroupItem(testGroup, testStatusCard);
-
-        // Segment 3: Align Pin to Imagery Toggle
-        alignPinToImagery = new M3Switch(false);
-        alignImageryCard = buildSubSwitchCard(R.string.search_align_pin_to_imagery, null, alignPinToImagery);
-        addGroupItem(testGroup, alignImageryCard);
 
         refreshGroupShapes(testGroup);
         page.addView(testGroup);
@@ -927,10 +814,10 @@ public final class SearchActivity extends ExpressiveScreen {
         String name = providerName(selected);
         String role = getString(engine == Engine.ROUTES ? R.string.provider_routes : R.string.provider_basemap);
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(getString(R.string.engine_key_title, role, name))
+                .setTitle(getString(R.string.engine_key_title, name))
                 .setMessage(getString(R.string.engine_key_role, name, role))
                 .setView(wrap)
-                .setPositiveButton(R.string.search_save_source, null)
+                .setPositiveButton(R.string.role_save_and_select, null)
                 .setNegativeButton(R.string.cancel_choice, null)
                 .show();
         styleDialog(dialog);
@@ -975,62 +862,63 @@ public final class SearchActivity extends ExpressiveScreen {
 
     private void showPreferences(Scene focusScene) {
         SearchSettings.Engines engines = session.settings.engines();
+        Provider searchSource = engines.search();
         Provider routes = engines.selected(Engine.ROUTES);
         Provider map = engines.selected(Engine.BASEMAP);
 
-        // 1. Place Search Group
+        // 1. Place Search Card
+        if (searchSource == null) {
+            defaultSourceSummary.setText(R.string.search_setup_needed);
+        } else if (!session.defaultSavedCity.isEmpty()) {
+            defaultSourceSummary.setText(getString(R.string.search_default_city_summary,
+                    providerName(searchSource), session.defaultSavedCity));
+        } else {
+            defaultSourceSummary.setText(getString(R.string.search_default_summary, providerName(searchSource)));
+        }
+        searchHintText.setText(searchSource != null && !session.defaultSavedCity.isEmpty()
+                ? getString(R.string.provider_search_city_help, session.defaultSavedCity)
+                : getString(R.string.provider_search_help));
         bindSwitch(providerSearch, SearchSettings.Preference.SEARCH, engines,
-                engines.search() != null, Scene.SEARCH);
-        boolean searchChecked = providerSearch.isChecked();
-        styleSquircleBadge(searchBadge, searchChecked);
-        nearbyRow.setVisibility(searchChecked ? View.VISIBLE : View.GONE);
-        suggestionsRow.setVisibility(searchChecked ? View.VISIBLE : View.GONE);
-        bindSwitch(preferNearby, SearchSettings.Preference.NEARBY, engines, searchChecked, Scene.SEARCH);
-        bindSwitch(providerSuggestions, SearchSettings.Preference.SUGGESTIONS, engines, searchChecked, Scene.SEARCH);
-        refreshGroupShapes(searchGroup);
+                searchSource != null, Scene.SEARCH);
+        styleSquircleBadge(searchBadge, providerSearch.isChecked());
 
-        // 2. Route Planning Group
+        // 2. Route Planning Card
         showRoleSummary(routeSourceText, routesLeftAction, Engine.ROUTES, engines);
         bindSwitch(providerRoutes, SearchSettings.Preference.ROUTES, engines, routes != null, Scene.ROUTES);
-        boolean routesChecked = providerRoutes.isChecked();
-        styleSquircleBadge(routesBadge, routesChecked);
-        routesHintText.setText(routes == Provider.OSM
-                ? R.string.osm_routes_help : routes == null ? R.string.engine_no_selection : R.string.provider_routes_help);
+        styleSquircleBadge(routesBadge, providerRoutes.isChecked());
+        routesHintText.setText(routes == null ? R.string.engine_no_selection
+                : routes == Provider.OSM ? R.string.osm_routes_help
+                : routes == Provider.BAIDU ? R.string.baidu_routes_help
+                : R.string.provider_routes_help);
 
-        boolean guide = routes != null && routes.supportsNavigation() && routesChecked;
-        drivingNavRow.setVisibility(guide ? View.VISIBLE : View.GONE);
-        walkingNavRow.setVisibility(guide ? View.VISIBLE : View.GONE);
-        transitNavRow.setVisibility(guide ? View.VISIBLE : View.GONE);
-        drivingHintText.setVisibility(routes == Provider.BAIDU ? View.VISIBLE : View.GONE);
-        bindSwitch(drivingNavigation, SearchSettings.Preference.NAVIGATION, engines, guide, Scene.ROUTES);
-        bindSwitch(walkingNavigation, SearchSettings.Preference.WALKING_NAVIGATION, engines, guide, Scene.ROUTES);
-        bindSwitch(transitNavigation, SearchSettings.Preference.TRANSIT_NAVIGATION, engines, guide, Scene.ROUTES);
-        refreshGroupShapes(routesGroup);
-
-        // 3. Map Display Group
+        // 3. Map Display Card
         showRoleSummary(mapSourceText, mapLeftAction, Engine.BASEMAP, engines);
         bindSwitch(providerBasemap, SearchSettings.Preference.BASEMAP, engines, map != null, Scene.MAP);
         styleSquircleBadge(mapBadge, providerBasemap.isChecked());
-        basemapHintText.setText(map == Provider.OSM
-                ? R.string.osm_map_help : map == null ? R.string.engine_no_selection : R.string.provider_basemap_help);
 
-        boolean canMark = engines.basemap() && engines.searching() && engines.search().needsKey();
-        bindSwitch(mapPlaces, SearchSettings.Preference.MAP_PLACES, engines, canMark, Scene.MAP);
-        mapPlacesRow.setEnabled(mapPlaces.isEnabled());
-        mapPlacesHintText.setText(canMark
-                ? getString(map == Provider.OSM ? R.string.map_places_osm : R.string.map_places_raster,
-                        providerName(engines.search()))
-                : getString(mapPlaces.isChecked() ? R.string.map_places_paused : R.string.map_places_unavailable));
+        Provider markerSource = engines.searching() && searchSource != null && searchSource.needsKey()
+                ? searchSource : null;
+        if (map == null) {
+            basemapHintText.setText(R.string.engine_no_selection);
+        } else if (map == Provider.OSM) {
+            basemapHintText.setText(markerSource != null
+                    ? getString(R.string.osm_map_markers_help, providerName(markerSource))
+                    : getString(R.string.osm_map_help));
+        } else {
+            basemapHintText.setText(markerSource != null
+                    ? getString(R.string.raster_map_markers_help, providerName(markerSource))
+                    : getString(R.string.raster_map_help));
+        }
 
         List<String> credits = new ArrayList<>();
-        if (engines.search() == Provider.OSM || session.provider == Provider.OSM) {
+        if (searchSource == Provider.OSM || session.provider == Provider.OSM) {
             credits.add(getString(R.string.osm_search_service));
         }
         if (routes == Provider.OSM) credits.add(getString(R.string.osm_route_service));
         if (map == Provider.OSM) credits.add(getString(R.string.osm_map_service));
         osmCreditRow.setVisibility(credits.isEmpty() ? View.GONE : View.VISIBLE);
         osmServicesText.setText(String.join("\n", credits));
-        refreshGroupShapes(mapGroup);
+        refreshGroupShapes(capabilitiesGroup);
 
         basemapRestartBanner.setVisibility(session.basemapTouched ? View.VISIBLE : View.GONE);
         illustration.bindState(engines, session.defaultSavedCity, focusScene);
@@ -1142,11 +1030,7 @@ public final class SearchActivity extends ExpressiveScreen {
             }
         }
 
-        defaultSourceSummary.setText(session.defaultProvider == null
-                ? getString(R.string.search_setup_needed)
-                : getString(R.string.search_default_summary, providerName(session.defaultProvider)));
         searchLeftAction.setEnabled(!session.busy);
-
         testSourceBadge.setText(getString(R.string.test_search_badge, providerName(selected)));
 
         if (selected == Provider.OSM) {
@@ -1171,6 +1055,8 @@ public final class SearchActivity extends ExpressiveScreen {
         }
         refreshGroupShapes(profileGroup);
 
+        saveSourceBtn.setText(selected == session.defaultProvider
+                ? R.string.search_save_changes : R.string.search_save_source);
         saveSourceBtn.setEnabled(!session.busy);
         saveSourceBtn.setAlpha(session.busy ? 0.5f : 1f);
         forgetSourceBtn.setVisibility(saved ? View.VISIBLE : View.GONE);
@@ -1230,8 +1116,6 @@ public final class SearchActivity extends ExpressiveScreen {
         statusText.setText(session.message);
         statusText.setVisibility(session.message.isEmpty() ? View.GONE : View.VISIBLE);
         statusText.setPadding(0, session.searching ? dp(8) : 0, 0, 0);
-
-        alignImageryCard.setVisibility(session.places.isEmpty() ? View.GONE : View.VISIBLE);
         refreshGroupShapes(testGroup);
 
         resultsGroup.removeAllViews();
@@ -1311,7 +1195,7 @@ public final class SearchActivity extends ExpressiveScreen {
 
     private void openPin(Place place) {
         try {
-            Uri pin = Uri.parse(place.mainlandMapsPinUri(alignPinToImagery.isChecked()));
+            Uri pin = Uri.parse(place.mainlandMapsPinUri(false));
             Intent view = new Intent(Intent.ACTION_VIEW, pin);
             view.setPackage(MAPS_PKG);
             startActivity(view);
@@ -1328,7 +1212,6 @@ public final class SearchActivity extends ExpressiveScreen {
         if (session.provider != null) state.putString("source_name", session.provider.name());
         state.putString("city", city.getText().toString());
         state.putString("query", keyword.getText().toString());
-        state.putBoolean("align_imagery", alignPinToImagery.isChecked());
         state.putString("scene", illustration.scene().name());
     }
 

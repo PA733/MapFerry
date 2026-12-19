@@ -50,8 +50,6 @@ final class MapsPhoneIllustrationView extends LinearLayout {
     // Bound engine snapshot
     private Provider searchSource;
     private boolean searchOn;
-    private boolean suggestionsOn;
-    private boolean nearbyOn;
     private String fixedCity = "";
 
     private Provider routeSource;
@@ -138,8 +136,6 @@ final class MapsPhoneIllustrationView extends LinearLayout {
     void bindState(SearchSettings.Engines engines, String savedCity, Scene preferredScene) {
         Provider nSearch = engines.search();
         boolean nSearchOn = engines.searching();
-        boolean nSuggest = engines.suggestions();
-        boolean nNearby = nSearchOn && engines.enabled(SearchSettings.Preference.NEARBY);
         String nCity = savedCity == null ? "" : savedCity.trim();
 
         Provider nRoute = engines.selected(Engine.ROUTES);
@@ -153,8 +149,6 @@ final class MapsPhoneIllustrationView extends LinearLayout {
         boolean changed = !initialized
                 || searchSource != nSearch
                 || searchOn != nSearchOn
-                || suggestionsOn != nSuggest
-                || nearbyOn != nNearby
                 || !Objects.equals(fixedCity, nCity)
                 || routeSource != nRoute
                 || routesOn != nRoutesOn
@@ -165,8 +159,6 @@ final class MapsPhoneIllustrationView extends LinearLayout {
 
         searchSource = nSearch;
         searchOn = nSearchOn;
-        suggestionsOn = nSuggest;
-        nearbyOn = nNearby;
         fixedCity = nCity;
         routeSource = nRoute;
         routesOn = nRoutesOn;
@@ -301,15 +293,9 @@ final class MapsPhoneIllustrationView extends LinearLayout {
                     String pName = shortProvider(searchSource);
                     hi = true;
                     if (time < 0.46f) {
-                        if (suggestionsOn) {
-                            caption = screen.getString(R.string.anim_search_suggest, pName);
-                        } else if (!fixedCity.isEmpty()) {
-                            caption = screen.getString(R.string.anim_search_city, fixedCity, pName);
-                        } else if (nearbyOn) {
-                            caption = screen.getString(R.string.anim_search_nearby, pName);
-                        } else {
-                            caption = screen.getString(R.string.anim_search_nationwide, pName);
-                        }
+                        caption = !fixedCity.isEmpty()
+                                ? screen.getString(R.string.anim_search_city, fixedCity, pName)
+                                : screen.getString(R.string.anim_search_nearby, pName);
                     } else {
                         caption = screen.getString(R.string.anim_search_card, pName);
                     }
@@ -326,10 +312,8 @@ final class MapsPhoneIllustrationView extends LinearLayout {
                     } else if (!navModes.isEmpty()) {
                         hi = true;
                         caption = screen.getString(R.string.anim_routes_nav_on, pName);
-                    } else if (routeSource == Provider.OSM) {
-                        caption = screen.getString(R.string.anim_routes_osm_preview);
                     } else {
-                        caption = screen.getString(R.string.anim_routes_preview_only);
+                        caption = screen.getString(R.string.anim_routes_osm_preview);
                     }
                 }
             }
@@ -338,14 +322,13 @@ final class MapsPhoneIllustrationView extends LinearLayout {
                     caption = screen.getString(R.string.anim_map_off);
                 } else {
                     String pName = shortProvider(mapSource);
+                    hi = true;
                     if (time < 0.46f) {
-                        hi = true;
                         caption = screen.getString(R.string.anim_map_viewport, pName);
                     } else if (markerSource != null) {
-                        hi = true;
                         caption = screen.getString(R.string.anim_map_markers_on, shortProvider(markerSource));
                     } else {
-                        caption = screen.getString(R.string.anim_map_markers_off);
+                        caption = screen.getString(R.string.anim_map_vector_only);
                     }
                 }
             }
@@ -606,7 +589,7 @@ final class MapsPhoneIllustrationView extends LinearLayout {
                     paint.setPathEffect(cityDash);
                     canvas.drawCircle(gx, gy, screen.dpF(24f), paint);
                     paint.setPathEffect(null);
-                } else if (nearbyOn) {
+                } else {
                     float wave = (t * 2.5f) % 1f;
                     paint.setStyle(Paint.Style.FILL);
                     paint.setColor(ExpressiveScreen.withAlpha(pColor, Math.round(95 * (1f - wave))));
@@ -656,8 +639,8 @@ final class MapsPhoneIllustrationView extends LinearLayout {
                 canvas.drawRoundRect(tempRect, screen.dpF(2f), screen.dpF(2f), paint);
             }
 
-            // Suggestion dropdown when suggestionsOn
-            if (active && suggestionsOn && t >= 0.16f && t < 0.48f) {
+            // Suggestion dropdown when search is active
+            if (active && t >= 0.16f && t < 0.48f) {
                 float open = ease(range(t, 0.16f, 0.25f));
                 float close = 1f - ease(range(t, 0.42f, 0.48f));
                 float vis = Math.min(open, close);
@@ -700,7 +683,7 @@ final class MapsPhoneIllustrationView extends LinearLayout {
             if (t >= 0.05f && t < 0.22f) {
                 float a = Math.min(ease(range(t, 0.05f, 0.11f)), 1f - ease(range(t, 0.17f, 0.22f)));
                 setTouch(touch, bar.centerX(), bar.centerY() + screen.dpF(4f), a, ease(range(t, 0.09f, 0.17f)));
-            } else if (active && suggestionsOn && t >= 0.30f && t < 0.43f) {
+            } else if (active && t >= 0.30f && t < 0.43f) {
                 float a = Math.min(ease(range(t, 0.30f, 0.35f)), 1f - ease(range(t, 0.39f, 0.43f)));
                 setTouch(touch, bar.centerX(), bar.bottom + screen.dpF(14f), a, ease(range(t, 0.33f, 0.39f)));
             }

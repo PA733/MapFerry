@@ -51,6 +51,10 @@ public final class SearchSettings {
     private static final String KEYSTORE = "AndroidKeyStore";
     private static final String ALIAS = "com.ypemc.mapferry.search.v1";
     private static final int IV_BYTES = 12;
+    private static final String[] LEGACY_KEYS = {
+            "nearby", "providerSuggestions", "mapPlaces",
+            "drivingNavigation", "walkingNavigation", "transitNavigation"
+    };
     private final Path file;
 
     public SearchSettings(Context context) {
@@ -100,10 +104,12 @@ public final class SearchSettings {
         public boolean routes() { return enabled(Preference.ROUTES) && selected(Engine.ROUTES) != null; }
         public boolean basemap() { return enabled(Preference.BASEMAP) && selected(Engine.BASEMAP) != null; }
         public boolean searching() { return enabled(Preference.SEARCH); }
-        public boolean suggestions() { return enabled(Preference.SUGGESTIONS) && searching(); }
+        public boolean suggestions() { return searching(); }
+
+        /** Clickable map place markers are always active when basemap and AMap/Baidu search are enabled. */
         public Provider markers() {
             Provider source = search();
-            return enabled(Preference.MAP_PLACES) && basemap() && searching() && source.needsKey() ? source : null;
+            return basemap() && searching() && source != null && source.needsKey() ? source : null;
         }
 
         public boolean allowsMarkers(Provider map, Provider places) {
@@ -116,8 +122,7 @@ public final class SearchSettings {
 
         /** Only compare encrypted blobs inside the module. Nothing about a credential goes over IPC. */
         public boolean sameSearch(Engines other) {
-            return search() == other.search() && sameProfile(other, search()) && searching() == other.searching()
-                    && suggestions() == other.suggestions() && enabled(Preference.NEARBY) == other.enabled(Preference.NEARBY);
+            return search() == other.search() && sameProfile(other, search()) && searching() == other.searching();
         }
 
         public boolean sameRoutes(Engines other) {
@@ -134,14 +139,12 @@ public final class SearchSettings {
                     && followTrip() == other.followTrip() && (!followTrip() || navigation().equals(other.navigation()));
         }
 
+        /** All supported travel modes automatically allow live guidance when route planning is enabled. */
         public Set<RoutePlan.Mode> navigation() {
-            EnumSet<RoutePlan.Mode> enabled = EnumSet.noneOf(RoutePlan.Mode.class);
-            if (routes() && selected(Engine.ROUTES).supportsNavigation()) {
-                for (Preference preference : Preference.values()) {
-                    if (preference.mode != null && enabled(preference)) enabled.add(preference.mode);
-                }
-            }
-            return enabled;
+            Provider source = selected(Engine.ROUTES);
+            return routes() && source != null && source.supportsNavigation()
+                    ? EnumSet.allOf(RoutePlan.Mode.class)
+                    : EnumSet.noneOf(RoutePlan.Mode.class);
         }
     }
 
@@ -174,18 +177,18 @@ public final class SearchSettings {
         }
     }
 
-    /** Applies to the selected search provider. A missing or unreadable preference does not grant location use. */
+    /** When no fixed city is specified, active place search automatically prioritizes nearby results. */
     public boolean nearbyEnabled() {
-        return isEnabled(Preference.NEARBY);
+        return engines().searching();
     }
 
-    /** Typing may trigger provider requests only after explicit opt-in. */
+    /** Search suggestions follow the main place search switch. */
     public boolean suggestionsEnabled() {
         return engines().suggestions();
     }
 
     public boolean basemapEnabled() {
-        return isEnabled(Preference.BASEMAP);
+        return engines().basemap();
     }
 
     /** Only the original all-bound configuration can keep an already authorized navigation map. */
@@ -214,19 +217,12 @@ public final class SearchSettings {
 
     enum Preference {
         SEARCH("providerSearch"),
-        NEARBY("nearby"), SUGGESTIONS("providerSuggestions"), BASEMAP("providerBasemap"),
-        MAP_PLACES("mapPlaces"), ROUTES("providerRoutes"),
-        NAVIGATION("drivingNavigation", RoutePlan.Mode.DRIVING),
-        WALKING_NAVIGATION("walkingNavigation", RoutePlan.Mode.WALKING),
-        TRANSIT_NAVIGATION("transitNavigation", RoutePlan.Mode.TRANSIT);
+        ROUTES("providerRoutes"),
+        BASEMAP("providerBasemap");
         final String key;
-        final RoutePlan.Mode mode;
 
-        Preference(String key) { this(key, null); }
-
-        Preference(String key, RoutePlan.Mode mode) {
+        Preference(String key) {
             this.key = key;
-            this.mode = mode;
         }
     }
 
@@ -237,28 +233,17 @@ public final class SearchSettings {
     void setEnabled(Preference preference, boolean enabled) throws IOException {
         synchronized (LOCK) {
             Properties settings = read();
-            if (preference == Preference.MAP_PLACES && enabled) {
-                Engines current = new Engines(settings);
-                if (!current.basemap() || !current.searching() || !current.search().needsKey()) return;
-            }
-            if (preference.mode != null && enabled) {
-                Engines current = new Engines(settings);
-                if (!current.routes() || !current.selected(Engine.ROUTES).supportsNavigation()) return;
-            }
             if (preference == Preference.ROUTES && !enabled) {
                 disable(settings, Engine.ROUTES);
+            } else {
+                settings.setProperty(preference.key, Boolean.toString(enabled));
             }
-            settings.setProperty(preference.key, Boolean.toString(enabled));
             write(settings);
         }
     }
 
     private static void disable(Properties settings, Engine engine) {
-        if (engine == Engine.BASEMAP) settings.remove(Preference.BASEMAP.key);
-        else {
-            settings.remove(Preference.ROUTES.key);
-            for (Preference p : Preference.values()) if (p.mode != null) settings.remove(p.key);
-        }
+        settings.remove(engine == Engine.BASEMAP ? Preference.BASEMAP.key : Preference.ROUTES.key);
     }
 
     /** OpenStreetMap routing needs neither a search profile nor access to its saved city. */
@@ -344,7 +329,6 @@ public final class SearchSettings {
             profiles.remove(provider.name());
             if (provider.name().equals(profiles.getProperty("default"))) {
                 profiles.remove("default");
-                profiles.remove(Preference.MAP_PLACES.key);
             }
             write(profiles);
         }
@@ -379,6 +363,7 @@ public final class SearchSettings {
     }
 
     private void write(Properties profiles) throws IOException {
+        for (String legacy : LEGACY_KEYS) profiles.remove(legacy);
         Path temporary = file.resolveSibling("search-profiles-v1.tmp");
         try {
             try (FileOutputStream out = new FileOutputStream(temporary.toFile())) {

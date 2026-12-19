@@ -291,7 +291,7 @@ public final class SearchService extends Service {
         }
         boolean suggesting = job.kind == SearchWire.CHECK_SUGGESTIONS || job.kind == SearchWire.SUGGEST;
         if (suggesting && !settings.suggestionsEnabled()) {
-            error(reply, request, "服务商联想已关闭。", false);
+            error(reply, request, "地点搜索已关闭。", false);
             return;
         }
         Provider provider = settings.defaultProvider();
@@ -299,11 +299,11 @@ public final class SearchService extends Service {
         try {
             profile = settings.load(provider);
         } catch (IOException unreadable) {
-            error(reply, request, "无法读取地点来源，请重新设置。", true);
+            error(reply, request, "无法读取搜索来源配置，请重新设置。", true);
             return;
         }
         if (profile == null || provider.needsKey() && profile.key.isEmpty()) {
-            error(reply, request, "请先保存地点搜索来源。", true);
+            error(reply, request, "请先配置地点搜索来源。", true);
             return;
         }
         String city = profile.city.trim();
@@ -630,7 +630,7 @@ public final class SearchService extends Service {
                                       SearchSettings.Profile original, boolean sharedCenter) throws IOException {
         if (job.stopped()) return false;
         if (!settings.suggestionsEnabled()) {
-            error(job.reply, job.id, "服务商联想已关闭。", false);
+            error(job.reply, job.id, "地点搜索已关闭。", false);
             return false;
         }
         return stillConfigured(job, settings, provider, original, sharedCenter);

@@ -155,9 +155,11 @@ public final class TileFixture extends ContextWrapper {
         check(settings.mayLoadTiles(Provider.AMAP, null));
         check(!settings.mayLoadTiles(Provider.BAIDU, null));
         check(!settings.mayLoadTiles(Provider.BAIDU, RoutePlan.Mode.WALKING));
-        Files.write(file.toPath(), (enabled + "providerRoutes=true\nwalkingNavigation=true\n").getBytes());
+        Files.write(file.toPath(), (enabled + "providerRoutes=true\n").getBytes());
         check(settings.mayLoadTiles(Provider.BAIDU, RoutePlan.Mode.WALKING));
-        check(!settings.mayLoadTiles(Provider.BAIDU, RoutePlan.Mode.DRIVING));
+        check(settings.mayLoadTiles(Provider.BAIDU, RoutePlan.Mode.DRIVING));
+        check(settings.mayLoadTiles(Provider.BAIDU, RoutePlan.Mode.TRANSIT));
+        check(!settings.mayLoadTiles(Provider.OSM, RoutePlan.Mode.DRIVING));
         check(!settings.mayLoadTiles(null, RoutePlan.Mode.WALKING));
         Files.delete(file.toPath());
     }

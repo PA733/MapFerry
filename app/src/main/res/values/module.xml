@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">图渡</string>
-    <string name="module_description">为 Google 地图的大陆地点搜索、路径规划和地图分别选择高德、百度或 OpenStreetMap</string>
+    <string name="module_description">在大陆为 Google 地图分别选用高德、百度或 OpenStreetMap 的地点搜索、路线规划与底图</string>
 </resources>

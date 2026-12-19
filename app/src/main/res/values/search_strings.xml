@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="search_title">@string/app_name</string>
-    <string name="engines_subtitle">为 Google 地图分别选择大陆服务来源。关闭的项目仍由 Google 提供。</string>
+    <string name="engines_subtitle">在大陆为 Google 地图替换地点搜索、路线与底图，未开启的功能仍由 Google 提供。</string>
     <string name="capabilities_section">功能与来源</string>
     <string name="clear_input">清除输入</string>
 
@@ -9,136 +9,125 @@
     <string name="provider_short_amap">高德</string>
     <string name="provider_short_baidu">百度</string>
     <string name="provider_short_osm">OSM</string>
-    <string name="scope_preview_a11y">生效范围动画演示：地点搜索 %1$s，路径规划 %2$s，地图显示 %3$s</string>
+    <string name="scope_preview_a11y">功能预览：地点搜索 %1$s，路线规划 %2$s，地图显示 %3$s</string>
 
-    <string name="anim_search_off_idle">地点搜索未开启 · 沿用 Google 搜索</string>
-    <string name="anim_search_off_hint">开启地点搜索后，使用所选来源检索</string>
-    <string name="anim_search_suggest">输入停顿 · 显示%1$s联想候选</string>
-    <string name="anim_search_city">限定在%1$s · 由%2$s搜索地点</string>
-    <string name="anim_search_nearby">参考当前位置 · 由%1$s搜索地点</string>
-    <string name="anim_search_nationwide">全国范围 · 由%1$s搜索地点</string>
-    <string name="anim_search_card">点选结果 · 在地图地点卡展示%1$s详情</string>
+    <string name="anim_search_off_idle">地点搜索未开启 · 使用 Google 搜索</string>
+    <string name="anim_search_off_hint">开启后使用所选来源搜索大陆地点</string>
+    <string name="anim_search_city">限定在%1$s · 使用%2$s搜索与联想</string>
+    <string name="anim_search_nearby">优先附近地点 · 使用%1$s搜索与联想</string>
+    <string name="anim_search_card">点选结果 · 查看%1$s地点详情</string>
 
-    <string name="anim_routes_off">路径规划未开启 · 由 Google 规划路线</string>
-    <string name="anim_routes_plan">由%1$s规划出行路线方案</string>
-    <string name="anim_routes_nav_on">已开启导航 · 使用%1$s路线开始逐向导航</string>
-    <string name="anim_routes_osm_preview">支持驾车与步行预览 · 暂不含公交与导航</string>
-    <string name="anim_routes_preview_only">预览路线方案 · 实时导航未开启</string>
+    <string name="anim_routes_off">路线规划未开启 · 使用 Google 路线</string>
+    <string name="anim_routes_plan">使用%1$s规划大陆出行路线</string>
+    <string name="anim_routes_nav_on">支持驾车、公交、步行路线与%1$s实时导航</string>
+    <string name="anim_routes_osm_preview">支持驾车与步行路线预览（暂不支持公交与导航）</string>
 
-    <string name="anim_map_off">地图显示未开启 · 显示 Google 默认地图</string>
-    <string name="anim_map_viewport">显示%1$s道路地图（无需定位）</string>
-    <string name="anim_map_markers_on">街区显示%1$s地点标记 · 点选打开地点卡</string>
-    <string name="anim_map_markers_off">仅显示道路地图 · 未开启附近地点标记</string>
+    <string name="anim_map_off">地图显示未开启 · 显示 Google 默认底图</string>
+    <string name="anim_map_viewport">浏览大陆时显示%1$s道路底图</string>
+    <string name="anim_map_markers_on">显示%1$s地点标注 · 点选查看详情</string>
+    <string name="anim_map_vector_only">无需定位 · 平滑缩放大陆城市与街道</string>
 
-    <string name="basemap_restart_notice">地图显示设置已更改，完全退出并重新打开 Google 地图后生效。</string>
+    <string name="basemap_restart_notice">底图设置已更新，完全退出并重新打开 Google 地图后生效。</string>
     <string name="open_google_maps">打开 Google 地图</string>
 
     <!-- Change Impact Diagram -->
-    <string name="impact_heading">保存后将更新的项目</string>
+    <string name="impact_heading">保存后将同步更新的功能</string>
     <string name="impact_source_pending">待保存</string>
     <string name="impact_source_current">当前默认</string>
     <string name="impact_will_apply">设为默认</string>
     <string name="impact_active_default">已生效</string>
-    <string name="impact_will_follow">跟随切换</string>
+    <string name="impact_will_follow">同步切换</string>
     <string name="impact_following">跟随中</string>
-    <string name="impact_pinned_keep">保持%1$s</string>
+    <string name="impact_pinned_keep">固定为%1$s</string>
 
     <!-- Core Capability Cards -->
     <string name="provider_search">地点搜索</string>
-    <string name="provider_search_help">手机在大陆时，向所选来源发送你提交的关键词。</string>
-    <string name="search_osm">OpenStreetMap</string>
-    <string name="route_source_title">路径规划来源</string>
-    <string name="map_source_title">地图来源</string>
+    <string name="provider_search_help">身处大陆时接管搜索框、输入联想与地点详情卡，默认优先推荐附近地点。</string>
+    <string name="provider_search_city_help">身处大陆时接管搜索框、输入联想与地点详情卡，当前仅在「%1$s」内搜索。</string>
+    <string name="search_setup_needed">未配置 · 点此设置默认来源</string>
+    <string name="search_default_summary">%1$s</string>
+    <string name="search_default_city_summary">%1$s · 限定%2$s</string>
+
+    <string name="provider_routes">路线规划</string>
+    <string name="route_source_title">选择路线规划来源</string>
+    <string name="provider_routes_help">起终点均在大陆时，提供驾车、公交、步行路线与实时导航。</string>
+    <string name="baidu_routes_help">起终点均在大陆时，提供驾车、公交、步行路线与实时导航（驾车导航需 AK 开通“小客车标准导航”，否则仅预览路线）。</string>
+    <string name="osm_routes_help">起终点均在大陆时，提供驾车与步行路线预览（暂不支持公交与实时导航）。</string>
+
+    <string name="provider_basemap">地图显示</string>
+    <string name="map_source_title">选择地图底图来源</string>
+    <string name="osm_map_markers_help">浏览大陆时显示矢量街道底图，并在图上标注可点选的%1$s地点。</string>
+    <string name="osm_map_help">浏览大陆时显示矢量街道底图（无需密钥）。开启高德或百度搜索后，可在图上点选地点。</string>
+    <string name="raster_map_markers_help">浏览大陆时显示静态道路图并标注可点选的%1$s地点（消耗接口配额，推荐改用 OpenStreetMap 底图）。</string>
+    <string name="raster_map_help">浏览大陆时显示静态道路图（消耗接口配额且底图文字不可点选，推荐改用 OpenStreetMap 底图）。</string>
+
     <string name="follow_search">跟随地点搜索</string>
     <string name="follow_search_current">跟随地点搜索 · %1$s</string>
-    <string name="engine_key_title">%1$s · %2$s</string>
+    <string name="engine_no_selection">请先在下方配置搜索来源，或点此单独选择。</string>
+    <string name="engine_setup">%1$s（需填写密钥）</string>
+    <string name="engine_unavailable">请重新选择来源</string>
+    <string name="engine_choice_description">%1$s：%2$s</string>
+    <string name="engine_key_title">配置%1$s密钥</string>
+    <string name="engine_key_role">保存密钥并将%1$s用于「%2$s」，不会更改其他功能的来源。</string>
+    <string name="role_save_and_select">保存并选用</string>
     <string name="cancel_choice">取消</string>
-    <string name="engine_choice_description">%1$s，%2$s</string>
-    <string name="engine_no_selection">先选择地点来源，或点此单独选择。</string>
-    <string name="engine_key_role">只将%1$s设为%2$s的默认来源，不影响其他项目。</string>
-    <string name="engine_setup">%1$s（需先保存密钥）</string>
-    <string name="engine_unavailable">重新选择来源</string>
 
-    <!-- Default Source Profile & Place Search Test -->
-    <string name="profile_title">默认地点来源与密钥</string>
-    <string name="profile_help">保存后，地点搜索与设为“跟随地点搜索”的项目会一起切换。</string>
-    <string name="chip_default_badge">%1$s · 默认</string>
-    <string name="saved_key_status">已保存此来源的密钥</string>
-    <string name="osm_search_hint">无需密钥，通过 Photon 搜索 OpenStreetMap 地点。搜索城市建议填写中文全名。</string>
-    <string name="osm_search_service">地点搜索与联想由 Photon 提供。</string>
-    <string name="osm_route_service">路线由 FOSSGIS 的 OSRM 服务提供，服务端会记录路线请求。</string>
-    <string name="osm_map_service">矢量地图由 OpenFreeMap 提供。</string>
+    <!-- OpenStreetMap Attribution -->
+    <string name="search_osm">OpenStreetMap</string>
+    <string name="osm_search_service">地点搜索与联想：Photon</string>
+    <string name="osm_route_service">路线预览：FOSSGIS OSRM</string>
+    <string name="osm_map_service">矢量底图：OpenFreeMap</string>
     <string name="osm_link_copyright">© OpenStreetMap 贡献者</string>
     <string name="osm_link_openmaptiles">© OpenMapTiles</string>
     <string name="osm_link_fixmap">报告地图错误</string>
-    <string name="link_unavailable">无法打开浏览器链接。</string>
+    <string name="link_unavailable">无法打开浏览器链接</string>
 
-    <string name="search_provider">地点来源</string>
+    <!-- Default Source Profile -->
+    <string name="profile_title">默认搜索来源与密钥</string>
+    <string name="profile_help">配置默认搜索来源。设为“跟随地点搜索”的功能也会同步使用该来源。</string>
+    <string name="chip_default_badge">%1$s · 默认</string>
+    <string name="osm_search_hint">OpenStreetMap 无需密钥。如需限定城市，建议填写中文全称（如“北京市”）。</string>
+
     <string name="search_amap">高德地图</string>
     <string name="search_baidu">百度地图</string>
-    <string name="search_city">搜索城市（选填）</string>
-    <string name="search_city_hint">留空默认搜索全国；填写后限定在该城市</string>
+    <string name="search_city">限定搜索城市（选填）</string>
+    <string name="search_city_hint">留空优先搜附近并支持全国；填写后仅搜该城</string>
     <string name="search_mainland">中国大陆</string>
     <string name="search_amap_key">高德 Web 服务 Key</string>
     <string name="search_baidu_key">百度服务端 AK</string>
-    <string name="search_baidu_signing_key">百度签名密钥（SK，仅在启用 SN 校验时填写）</string>
-    <string name="search_setup_needed">点此选择地点来源</string>
-    <string name="search_default_summary">默认来源 · %1$s</string>
+    <string name="search_baidu_signing_key">百度签名密钥 SK（选填，仅在启用 SN 校验时填写）</string>
 
-    <string name="search_prefer_nearby">搜索时参考当前位置</string>
-    <string name="search_nearby_help">搜索城市留空时，会把近期大陆定位发送给地点来源。识别所在城市后，优先推荐附近地点，也可找到外地地点。</string>
-    <string name="search_provider_suggestions">使用地点来源的搜索联想</string>
-    <string name="search_provider_suggestions_help">在大陆输入时，停顿后会把关键词发送给地点来源。开启位置参考且城市留空时，也可发送当前位置。</string>
-
-    <string name="provider_basemap">地图显示</string>
-    <string name="map_places">在地图上显示搜索来源的地点</string>
-    <string name="map_places_unavailable">请开启地图显示和地点搜索，并选择高德或百度作为地点来源。</string>
-    <string name="map_places_paused">已暂停。开启地图显示和地点搜索，并选择高德或百度作为地点来源后恢复。</string>
-    <string name="map_places_osm">在城市概览中显示%1$s的主要地标，放大后显示车站、商户等地点。会向当前地点来源发送浏览区域，消耗搜索额度。</string>
-    <string name="map_places_raster">在原图上添加%1$s的地点图钉，放大后显示更多地点。会向当前地点来源发送浏览区域，消耗搜索额度。</string>
-    <string name="provider_basemap_help">浏览大陆街区时发送地图范围和缩放级别，消耗静态图额度。首次开启后请重启 Google 地图。</string>
-    <string name="osm_map_help">浏览大陆地图时，向 OpenFreeMap 发送地图范围和缩放级别（7–22 级）。首次开启后请重启 Google 地图。</string>
-
-    <string name="provider_routes">路径规划</string>
-    <string name="provider_routes_help">两端都在大陆时，向路线来源发送起终点坐标，查询驾车、公交和步行路线。</string>
-    <string name="osm_routes_help">两端都在大陆时，发送起终点坐标。仅支持驾车和步行预览，暂不提供公交和实时导航。</string>
-    <string name="navigation_title">使用路线来源导航</string>
-    <string name="driving_navigation">驾车导航</string>
-    <string name="driving_navigation_help">百度驾车导航需要为服务端 AK 开通“小客车标准导航”。</string>
-    <string name="walking_navigation">步行导航</string>
-    <string name="transit_navigation">公交导航</string>
-    <string name="navigation_location_help">导航中重新规划时，会把当时的位置和目的地发送给行程使用的路线来源。</string>
-
-    <string name="search_save_source">保存到本机并设为默认来源</string>
-    <string name="search_saved">已设为默认地点来源。</string>
-    <string name="search_change_key">更换密钥</string>
-    <string name="search_use_saved_key">使用已保存的密钥</string>
-    <string name="search_forget">移除%1$s的本机设置</string>
-    <string name="search_forget_title">移除%1$s的本机设置？</string>
-    <string name="search_forget_help">将移除保存的密钥和搜索城市。使用此来源的项目会切回 Google 地图。</string>
-    <string name="osm_forget_help">将移除保存的搜索城市。单独选择 OpenStreetMap 的路线和地图仍可使用。</string>
-    <string name="search_forget_confirm">移除</string>
-    <string name="search_forgotten">已移除该来源的本机设置。</string>
-    <string name="search_load_error">无法读取此来源的本机设置，请重新设置。</string>
-    <string name="search_store_error">未能更新本机设置，请重试。</string>
+    <string name="saved_key_status">已加密保存密钥</string>
+    <string name="search_change_key">修改密钥</string>
+    <string name="search_use_saved_key">保留原密钥</string>
+    <string name="search_save_source">保存并设为默认来源</string>
+    <string name="search_save_changes">保存配置更改</string>
+    <string name="search_saved">已保存并设为默认搜索来源</string>
+    <string name="search_forget">清除%1$s配置</string>
+    <string name="search_forget_title">清除%1$s配置？</string>
+    <string name="search_forget_help">将删除已保存的密钥和限定城市，正在使用此来源的功能将恢复为 Google 地图。</string>
+    <string name="osm_forget_help">将清除已保存的限定城市。单独选用 OpenStreetMap 的路线和底图不受影响。</string>
+    <string name="search_forget_confirm">清除</string>
+    <string name="search_forgotten">已清除该来源的配置</string>
+    <string name="search_load_error">无法读取已保存的配置，请重新设置。</string>
+    <string name="search_store_error">保存配置失败，请重试。</string>
 
     <!-- Place Search Test Section -->
-    <string name="test_search_title">地点搜索测试</string>
-    <string name="test_search_badge">测试来源 · %1$s</string>
-    <string name="test_search_help">用上方所选来源和填写的内容测试地点搜索，不会更改已保存的设置。点选地点可在 Google 地图中查看。</string>
-    <string name="search_keyword">地点名称或关键词</string>
-    <string name="search_hint">输入地点或关键词，如天安门</string>
-    <string name="search_run">搜索地点</string>
+    <string name="test_search_title">搜索测试</string>
+    <string name="test_search_badge">测试来源：%1$s</string>
+    <string name="test_search_help">验证上方所选来源与密钥是否可用，不会修改已保存的设置。点选结果可在 Google 地图中查看位置。</string>
+    <string name="search_keyword">测试关键词</string>
+    <string name="search_hint">输入地点名称，如：天安门</string>
+    <string name="search_run">测试搜索</string>
     <string name="search_busy">正在搜索…</string>
-    <string name="search_empty">在%1$s没有找到“%2$s”。试试其他关键词。</string>
-    <string name="search_found">在%1$s找到 %2$d 个与“%3$s”相关的地点。点选地点可在 Google 地图中查看。</string>
+    <string name="search_empty">在%1$s未找到“%2$s”，请尝试其他关键词。</string>
+    <string name="search_found">在%1$s找到 %2$d 个“%3$s”相关地点，点选可在 Google 地图中查看。</string>
     <string name="search_open_place">在 Google 地图中查看%1$s</string>
-    <string name="search_align_pin_to_imagery">图钉对齐卫星影像</string>
-    <string name="search_maps_unavailable">无法打开 Google 地图，请确认已安装并启用该应用。</string>
+    <string name="search_maps_unavailable">无法打开 Google 地图，请确认应用已安装并启用。</string>
     <string name="search_network_error">无法连接地点服务，请检查网络后重试。</string>
-    <string name="search_invalid_input">请检查搜索城市和关键词后重试。</string>
-    <string name="search_missing_keyword">请输入地点名称或关键词</string>
-    <string name="search_missing_key">请输入所选服务的密钥</string>
+    <string name="search_invalid_input">请检查城市名称或关键词后重试。</string>
+    <string name="search_missing_keyword">请输入要测试的地点或关键词</string>
+    <string name="search_missing_key">请填写此来源的服务密钥</string>
     <string name="search_default_query">天安门</string>
-    <string name="search_invalid_point">无法在地图上显示这个地点的位置。</string>
+    <string name="search_invalid_point">该地点坐标无效，无法在地图上显示。</string>
 </resources>
