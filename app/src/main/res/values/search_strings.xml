@@ -114,8 +114,7 @@
 
     <!-- Place Search Test Section -->
     <string name="test_search_title">搜索测试</string>
-    <string name="test_search_badge">测试来源：%1$s</string>
-    <string name="test_search_help">验证上方所选来源与密钥是否可用，不会修改已保存的设置。点选结果可在 Google 地图中查看位置。</string>
+    <string name="test_search_help">测试当前搜索引擎是否可用。</string>
     <string name="search_keyword">测试关键词</string>
     <string name="search_hint">输入地点名称，如：天安门</string>
     <string name="search_run">测试搜索</string>

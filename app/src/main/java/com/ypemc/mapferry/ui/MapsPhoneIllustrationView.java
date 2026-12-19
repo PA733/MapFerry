@@ -867,15 +867,6 @@ final class MapsPhoneIllustrationView extends LinearLayout {
                     drawMiniPlaceCard(canvas, cardVis, poiColor, markerSource == Provider.AMAP);
                 }
             }
-
-            // Initial pan touch gesture on viewport
-            if (t >= 0.06f && t < 0.28f) {
-                float a = Math.min(ease(range(t, 0.06f, 0.12f)), 1f - ease(range(t, 0.22f, 0.28f)));
-                float drag = ease(range(t, 0.08f, 0.24f));
-                float tx = screenRect.left + sw * (0.60f - 0.20f * drag);
-                float ty = screenRect.top + sh * (0.58f - 0.12f * drag);
-                setTouch(touch, tx, ty, a, 0.7f);
-            }
         }
 
         private void drawMiniPlaceCard(Canvas canvas, float progress, int accentColor, boolean withPhotos) {

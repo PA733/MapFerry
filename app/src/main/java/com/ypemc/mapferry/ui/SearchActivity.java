@@ -108,7 +108,6 @@ public final class SearchActivity extends ExpressiveScreen {
     // Section 3: Place Search Test
     private LinearLayout testGroup;
     private LinearLayout keywordCard;
-    private TextView testSourceBadge;
     private EditText keyword;
     private TextView keywordErrorView;
     private Button submitSearchBtn;
@@ -523,16 +522,7 @@ public final class SearchActivity extends ExpressiveScreen {
         keywordCard.setClickable(true);
         keywordCard.setFocusable(false);
         keywordCard.setPadding(dp(18), dp(16), dp(18), dp(16));
-
-        LinearLayout headerRow = row();
-        TextView kwOverline = mediumText(getString(R.string.search_keyword), 12.5f, accent);
-        weight(headerRow, kwOverline);
-
-        testSourceBadge = mediumText("", 12f, onSecondaryContainer);
-        testSourceBadge.setBackground(shape(secondaryContainer, 14f));
-        testSourceBadge.setPadding(dp(10), dp(4), dp(10), dp(4));
-        headerRow.addView(testSourceBadge);
-        keywordCard.addView(headerRow);
+        keywordCard.addView(mediumText(getString(R.string.search_keyword), 12.5f, accent));
 
         LinearLayout inputRow = row();
         inputRow.setPadding(0, dp(4), 0, 0);
@@ -1031,7 +1021,6 @@ public final class SearchActivity extends ExpressiveScreen {
         }
 
         searchLeftAction.setEnabled(!session.busy);
-        testSourceBadge.setText(getString(R.string.test_search_badge, providerName(selected)));
 
         if (selected == Provider.OSM) {
             providerModeHint.setText(R.string.osm_search_hint);
