@@ -201,21 +201,66 @@ def task_case(run, tag_field, tag):
     raise MissingEvidence("could not resolve captured task discriminator")
 
 
+def constant_before(body, before, reg):
+    """Read the last assignment in this basic block, allowing invoke-range setup moves."""
+    for row in reversed(body[:before]):
+        op = row[1]
+        if 0x28 <= op <= 0x2c or 0x32 <= op <= 0x3d or 0x0e <= op <= 0x11 or op == 0x27:
+            break
+        if overwrites(row, reg):
+            if op in (7, 8, 9):
+                reg = row[4][1]
+            elif row[2] == "const" and 0x12 <= op <= 0x15:
+                return row[3]
+            else:
+                break
+    return None
+
+
+def text_task_arm(arm, units, point, builder):
+    """In the five-argument variant only the null-point branch executes a text search."""
+    for i, (_, op, _, ref, args) in enumerate(arm):
+        if op != 0x54 or ref != point:
+            continue
+        for j in range(i + 1, len(arm)):
+            pc, test, _, _, operands = arm[j]
+            if test == 0x39 and operands == (args[0],):  # if-nez point, location branch
+                target = pc + units[pc + 1]
+                block = [row for row in arm[j + 1:] if row[0] < target]
+                if (not block or block[-1][1] != 0x0e or block[-1][0] + 1 != target
+                        or not any(row[1] == 0x54 and row[3] == builder and row[4][1] == args[1]
+                                   for row in arm[i + 1:j])):
+                    break
+                # The caller passed null. Follow that one fallthrough edge when
+                # tracing the captured builder through its cast and interface call.
+                return arm[i:j] + block
+            if test != 0x54 or operands[0] == args[0]:
+                break
+    raise MissingEvidence("missing null-point branch for recent text search")
+
+
 def recent(index):
     click = unique(index.anchor("string", "RecentHistorySearchClicked"), "recent click")
     entry = unique((index.methods[c] for c in refs(click, "call") if c in index.methods
                     and len(c[2]) == 3 and c[2][:2] == (STRING, STRING) and c[3] == "V"),
                    "recent text dispatch")
     dispatch = unique((index.methods[c] for c in refs(entry, "call") if c in index.methods
-                       and len(c[2]) == 4 and c[2][:2] == (STRING, STRING)
+                       and len(c[2]) in (4, 5) and c[2][:2] == (STRING, STRING) and c[3] == "V"
                        and EXECUTE in refs(index.methods[c], "call")), "dispatch to Executor")
     body = list(insns(dispatch))
-    last_arg = dispatch.code_units()[0] - 1
-    origin = unique((v for _, op, _, v, a in body if op == 0x5b and a[0] == last_arg
-                     and v[2] == dispatch.params[-1]), "request origin field")
+    has_point = len(dispatch.params) == 5
+    if has_point:
+        entry_body = list(insns(entry))
+        site = unique((i for i, row in enumerate(entry_body) if row[3] == sig(dispatch)), "text history call")
+        if (not dispatch.params[4].startswith("L") or entry_body[site][1] not in (0x6e, 0x74)
+                or constant_before(entry_body, site, entry_body[site][4][-1]) != 0):
+            raise MissingEvidence("recent history entry did not supply a null point")
+    origin_reg = dispatch.code_units()[0] - len(dispatch.params) + 3
+    origin = unique((v for _, op, _, v, a in body if op == 0x5b and a[0] == origin_reg
+                     and v[2] == dispatch.params[3]), "request origin field")
     store_i = unique((i for i, (_, op, _, ref, a) in enumerate(body) if op == 0x5b and ref == origin
-                      and a[0] == last_arg), "origin store")
-    if any(overwrites(r, last_arg) for r in body[:store_i]):
+                      and a[0] == origin_reg), "origin store")
+    if any(overwrites(r, origin_reg) for r in body[:store_i]):
         raise MissingEvidence("click origin was replaced before request construction")
     # The builder captured by the task must own the message receiving the origin.
     instance_register = body[store_i][4][1]
@@ -242,12 +287,21 @@ def recent(index):
         raise MissingEvidence("different task submitted to Executor")
     if any(overwrites(r, builder_register) for r in body[receiver + 1:ctor_pos]):
         raise MissingEvidence("task captures a different request builder")
-    previous = body[ctor_pos - 1]
-    if previous[2] != "const" or previous[4] != (tag_reg,) or int_index not in fields:
+    tag = constant_before(body, ctor_pos, tag_reg)
+    if tag is None or int_index not in fields:
         raise MissingEvidence("task discriminator is not a captured constant")
     run = unique((m for m in index.classes[ctor[0]].methods if m.name in ("run", "call") and not m.params),
                  "enqueued task body")
-    arm = task_case(run, fields[int_index], previous[3])
+    arm = task_case(run, fields[int_index], tag)
+    if has_point:
+        point_reg = origin_reg + 1
+        move = unique((r for r in body[store_i:ctor_pos] if r[1] in (7, 8, 9)
+                       and r[4][1] == point_reg and r[4][0] in ctor_args[1:]), "captured recent point")
+        point = fields.get(ctor_args.index(move[4][0], 1))
+        if (not point or point == builder_field or any(overwrites(r, point_reg) for r in body[:ctor_pos])
+                or any(overwrites(r, move[4][0]) for r in body[body.index(move) + 1:ctor_pos])):
+            raise MissingEvidence("recent point was replaced before capture")
+        arm = text_task_arm(arm, run.code_units()[2], point, builder_field)
     # The actual request builder in this arm must be read from the captured field
     # and cast to the parameter consumed by the action call.
     actions = set()

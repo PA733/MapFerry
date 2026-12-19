@@ -14,7 +14,6 @@ final class MapPlaceCamera {
     private final Method view, projection, position, camera;
 
     MapPlaceCamera(HostSymbols s) throws ReflectiveOperationException {
-        if (!s.isReferenceBuild()) throw new ClassNotFoundException();
         context = s.field(s.type("ajnt"), "o");
         lazyMap = s.field(s.type("axxf"), "c");
         instance = s.declaredField(s.type("crna"), "c");

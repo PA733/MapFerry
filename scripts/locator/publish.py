@@ -13,10 +13,12 @@ if __package__:
     from .apk_install_identity import read_install_identities
     from .dex import apk_paths
     from .observe import PHASES, observe_passed
+    from .search_contract import RECENT, RECENT_POINT, target_contract
 else:
     from apk_install_identity import read_install_identities
     from dex import apk_paths
     from observe import PHASES, observe_passed
+    from search_contract import RECENT, RECENT_POINT, target_contract
 
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE.parents[1] / "app/src/main/assets/locator/verified"
@@ -36,7 +38,7 @@ def runtime_bindings(profile):
 # adapter or its independent controls use. Include the signature to detect overloads.
 ROLES = {
     "recent_click": ("recent", "ayyp#n(bdor)", "(Lbdor;)V"),
-    "recent_dispatch": ("recent", "ayqz#f(java.lang.String,java.lang.String,cjwe,cjbm)",
+    "recent_dispatch": ("recent", RECENT,
                         "(Ljava/lang/String;Ljava/lang/String;Lcjwe;Lcjbm;)V"),
     "request_origin": ("recent", "crbo#w", ":Lcjbm;"),
     "execute": ("recent", "awnr#e(awmp)", "(Lawmp;)V"),
@@ -89,6 +91,7 @@ def role_descriptor(key, signature, profile):
 
 def assemble(profile, relations, observation, digests, contract):
     require(profile.get("unresolved") == {}, "static report has unresolved bindings")
+    contract = target_contract(contract, profile["methods"])
     for kind in ("classes", "methods", "fields"):
         bindings = profile[kind]
         require(isinstance(bindings, dict) and set(bindings) == set(contract[kind]),
@@ -107,6 +110,8 @@ def assemble(profile, relations, observation, digests, contract):
             and relations.get("adapter_issues") == [],
             "recent-search and title paths are incomplete")
     for name, (chain, key, signature) in ROLES.items():
+        if key == RECENT and RECENT_POINT in profile["methods"]:
+            key, signature = RECENT_POINT, "(Ljava/lang/String;Ljava/lang/String;Lcjwe;Lcjbm;Lbkas;)V"
         role = relations["roles"].get(name)
         require(role == role_descriptor(key, signature, profile) and role in relations["chains"][chain],
                 f"independent {name} disagrees with adapter mapping")
@@ -146,12 +151,49 @@ def bind_install_identities(asset, identities):
         asset["apkInstallIdentity"] = sorted(tokens)
 
 
+def add_services(asset, services, digest, routes):
+    """Keep additional reviewed bindings separate from the portable search contract."""
+    require(services.get("versionCode") == asset["versionCode"] and
+            services.get("apkSha256") == asset["apkSha256"], "services describe another installation")
+    combined = dict(asset)
+    for kind in ("classes", "methods", "fields"):
+        extra = services[kind]
+        require(isinstance(extra, dict) and extra and not extra.keys() & asset[kind].keys()
+                and all(isinstance(v, str) and re.fullmatch(r"[a-zA-Z$][\w$]*", v) for v in extra.values()),
+                f"invalid or overlapping service {kind}")
+        combined[kind] = {**asset[kind], **extra}
+    classes = combined["classes"]
+    require(len(classes) == len(set(classes.values())), "conflicting service types")
+    preview, reroute = routes["previewEnvelope"], routes["reroute"]
+    online = reroute["candidateCallbacks"]["online"]
+    arm = services["routes"]["onlineRerouteArm"]
+    require(type(arm) is int and arm == online["constructorArm"]
+            and arm != reroute["candidateCallbacks"]["offline"]["constructorArm"]
+            and online["method"].startswith("L" + classes["aylz"] + ";->"), "wrong online reroute callback")
+    require(routes["request"] == "L" + classes["cqzl"] + ";"
+            and routes["response"] == "L" + classes["cqzm"] + ";", "wrong directions messages")
+    bindings = [
+        (routes["send"], "caud#aq(xsi)", "(Lxsi;)Lazyb;"),
+        (routes["callback"], "xsj#qX(azyn,java.lang.Object)", "(Lazyn;Ljava/lang/Object;)V"),
+        (routes["requestField"], "xsi#a", ":Lcqzl;"),
+        (preview["onlineSubscriber"], "wdt#D", ":Lxsh;"),
+        (reroute["requestField"], "bmmc#r", ":Lcqzl;"),
+    ]
+    for actual, key, signature in bindings:
+        require(actual == role_descriptor(key, signature, combined), f"directions path disagrees with {key}")
+    require(routes["send"] == preview["dispatch"] == reroute["onlineDispatch"], "different route dispatches")
+    combined["routes"] = {"onlineRerouteArm": arm, "pointOnMap": services["routes"]["pointOnMap"]}
+    combined["evidenceSha256"] = {**asset["evidenceSha256"], "services": digest}
+    return combined
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("profile", "relations", "observation"):
         parser.add_argument("--" + name, required=True, type=Path)
     parser.add_argument("--apks", nargs="+", type=Path, required=True,
                         help="the exact target APK set, as files or a directory")
+    parser.add_argument("--services", type=Path, help="reviewed map and route bindings for this exact APK set")
     parser.add_argument("--output-dir", type=Path, default=ASSETS,
                         help="default: module's verified profile asset directory")
     args = parser.parse_args()
@@ -161,7 +203,16 @@ def main():
     asset = assemble(profile, relations, observation, {
         "profile": profile_hash, "relations": relations_hash, "observation": observation_hash,
     }, json.loads((HERE / "contract.json").read_text()))
-    bind_install_identities(asset, read_install_identities(apk_paths(args.apks)))
+    paths = apk_paths(args.apks)
+    if args.services:
+        from resources import resource_names
+        from route_transport import locate
+        services, digest = read_report(args.services)
+        require(resource_names(paths).get(services["routes"]["pointOnMap"]) == "string/DA_POINT_ON_MAP",
+                "wrong point-on-map label")
+        base, = [p for p in paths if p.name == "base.apk"]
+        asset = add_services(asset, services, digest, locate(base, True, True, True))
+    bind_install_identities(asset, read_install_identities(paths))
     target = args.output_dir / f"{asset['versionCode']}.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", dir=target.parent, delete=False) as out:

@@ -51,13 +51,17 @@ final class NativeSuggestions {
         policy = HostSymbols.finalField(handle, network);
         onlineOnly = HostSymbols.finalField(handle, boolean.class);
         online = s.declaredMethod(network, "q");
-        accept = s.declaredMethod(callbackType, "a", s.type("crbx"), s.type("io.grpc.Status$Code"),
-                boolean.class, List.class);
+        Class<?> response = s.type("crbx"), status = s.type("io.grpc.Status$Code");
+        // In 26.51 the current request itself owns the packet. Its callback
+        // dropped the metrics list. Select only the shape in the verified profile.
+        boolean compact = s.hasMappedMethod(callbackType, "a", response, status, boolean.class);
+        accept = compact ? s.declaredMethod(callbackType, "a", response, status, boolean.class)
+                : s.declaredMethod(callbackType, "a", response, status, boolean.class, List.class);
         owner = HostSymbols.finalField(callbackType, manager);
         request = HostSymbols.finalField(callbackType, model);
         superseded = HostSymbols.mutableField(callbackType, boolean.class);
         source = HostSymbols.finalField(model, s.type("aypz"));
-        message = HostSymbols.finalField(s.type("aymt"), packet);
+        message = HostSymbols.finalField(compact ? model : s.type("aymt"), packet);
         query = s.method(model, "h");
         currentRequest = HostSymbols.mutableField(manager, model);
         currentCallback = HostSymbols.mutableField(manager, callbackType);
@@ -208,7 +212,7 @@ final class NativeSuggestions {
                 if (!route) projection.coordinatePoints(response, places, delegate::rememberCoordinate);
                 synchronized (manager) {
                     if (!published()) { close(); return; }
-                    accept.invoke(sink, response, null, false, null);
+                    deliver(response);
                     delivered = true;
                 }
                 trace("provider-suggest-delivered count=" + places.size() + " mode=" + mode.name());
@@ -222,13 +226,17 @@ final class NativeSuggestions {
             if (!delivered) fallback();
         }
 
+        private void deliver(Object response) throws ReflectiveOperationException {
+            if (accept.getParameterCount() == 3) accept.invoke(sink, response, null, false);
+            else accept.invoke(sink, response, null, false, null);
+        }
+
         void fallback() {
             if (closed) return;
             boolean restore = live() && (editing() || active != this && epoch == generation);
             if (delivered && live()) {
                 try {
-                    accept.invoke(sink, projection.build(NativeSuggestionsModel.isRouteEndpoint(mode),
-                            Collections.emptyList()), null, false, null);
+                    deliver(projection.build(NativeSuggestionsModel.isRouteEndpoint(mode), Collections.emptyList()));
                 } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
                     trace("provider-suggest-clear-unavailable");
                 }

@@ -392,6 +392,7 @@ public final class MapsTrialProbe extends XposedModule {
             case "dispatch":
                 String shown = (String)c.getArg(1);
                 if (owner != null && owner == w.dispatchers.get(Thread.currentThread()) && c.getArg(2) == null
+                        && (m.getParameterCount() == 4 || c.getArg(4) == null)
                         && c.getArg(3) != null && keyword(shown == null || shown.trim().isEmpty() ? c.getArg(0) : shown)) {
                     w.origin = c.getArg(3);
                     w.hit("recentDispatches");

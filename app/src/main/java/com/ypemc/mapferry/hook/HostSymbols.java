@@ -16,11 +16,14 @@ import java.util.StringJoiner;
 final class HostSymbols {
     private final ClassLoader loader;
     private final JSONObject classes, methods, fields;
+    record RouteBindings(int onlineRerouteArm, int pointOnMap) {}
+    final RouteBindings routes;
     private final Map<String, String> referenceNames = new HashMap<>();
 
     HostSymbols(ClassLoader loader) {
         this.loader = loader;
         classes = methods = fields = null;
+        routes = new RouteBindings(19, 0x7f14091c);
     }
 
     HostSymbols(ClassLoader loader, JSONObject verified) throws JSONException {
@@ -28,6 +31,9 @@ final class HostSymbols {
         classes = verified.getJSONObject("classes");
         methods = verified.getJSONObject("methods");
         fields = verified.getJSONObject("fields");
+        JSONObject route = verified.optJSONObject("routes");
+        routes = route == null ? null : new RouteBindings(
+                route.getInt("onlineRerouteArm"), route.getInt("pointOnMap"));
         for (Iterator<String> entries = classes.keys(); entries.hasNext();) {
             String reference = entries.next();
             String target = classes.getString(reference);
@@ -72,6 +78,10 @@ final class HostSymbols {
         String name = methods.optString(key, "");
         if (name.isEmpty()) throw new NoSuchMethodException(key);
         return name;
+    }
+
+    boolean hasMappedMethod(Class<?> owner, String reference, Class<?>... parameters) {
+        return !isReferenceBuild() && methods.has(memberKey(owner, reference, parameters));
     }
 
     Method method(Class<?> owner, String reference, Class<?>... parameters) throws NoSuchMethodException {

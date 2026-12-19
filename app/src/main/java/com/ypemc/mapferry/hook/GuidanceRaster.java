@@ -23,7 +23,6 @@ final class GuidanceRaster implements AutoCloseable {
     private WeakReference<Object> surfaceOwner = new WeakReference<>(null);
 
     GuidanceRaster(HostSymbols s) throws ReflectiveOperationException {
-        if (!s.isReferenceBuild()) throw new ClassNotFoundException();
         context = s.field(s.type("ajnt"), "o");
         lazyMap = s.field(s.type("axxf"), "c");
         mapInstance = s.declaredField(s.type("crna"), "c");

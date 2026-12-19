@@ -45,7 +45,8 @@ public final class ProjectionFixture {
         boolean payloadOnly = "--payload-only".equals(args[1]);
         boolean selectedPinOnly = "--selected-pin-only".equals(args[1]);
         boolean routeSuggestionsOnly = "--route-suggestions-only".equals(args[1]);
-        for (int i = payloadOnly || selectedPinOnly || routeSuggestionsOnly ? 2 : 1; i < args.length; i++) {
+        boolean servicesOnly = "--services-only".equals(args[1]);
+        for (int i = payloadOnly || selectedPinOnly || routeSuggestionsOnly || servicesOnly ? 2 : 1; i < args.length; i++) {
             archives.add(args[i]);
             MessageDigest sha = MessageDigest.getInstance("SHA-256");
             try (FileInputStream in = new FileInputStream(args[i])) {
@@ -70,6 +71,10 @@ public final class ProjectionFixture {
         System.out.println("SDK " + Build.VERSION.SDK_INT + ", APK SHA-256 " + digests);
         ClassLoader host = new PathClassLoader(String.join(":", archives), ProjectionFixture.class.getClassLoader());
         HostSymbols symbols = new HostSymbols(host, profile);
+        if (servicesOnly) {
+            ServiceProjection.verify(symbols, archives);
+            return;
+        }
         if (routeSuggestionsOnly) {
             verifyRouteSuggestions(symbols);
             return;
@@ -123,23 +128,26 @@ public final class ProjectionFixture {
     // the host's capture, and exercise the ordinary lookup without a lifecycle.
     private static void verifyPublication(ClassLoader loader, HostSymbols s) throws Exception {
         String details = s.type("atlo").getName();
-        if (!"atlo".equals(details) && !"atiz".equals(details)) return;
+        if (!"atlo".equals(details) && !"atiz".equals(details) && !"astl".equals(details)) return;
         boolean reference = "atlo".equals(details);
+        boolean current = "astl".equals(details);
+        MapsApplication publication = current ? MapsApplication.MAPS_26_51
+                : reference ? MapsApplication.MAPS_26_49 : MapsApplication.MAPS_26_48;
         Class<?> app = loader.loadClass("com.google.android.apps.gmm.base.app.GoogleMapsApplication");
         Class<?> unsafe = Class.forName("sun.misc.Unsafe");
         Field instance = unsafe.getDeclaredField("theUnsafe");
         instance.setAccessible(true);
         Object application = unsafe.getMethod("allocateInstance", Class.class).invoke(instance.get(null), app);
-        Class<?> capture = loader.loadClass(reference ? "oyd" : "oxt");
-        Constructor<?> constructor = capture.getDeclaredConstructor(loader.loadClass(reference ? "ncm" : "ncd"));
+        Class<?> capture = loader.loadClass(current ? "pbj" : reference ? "oyd" : "oxt");
+        Constructor<?> constructor = capture.getDeclaredConstructor(loader.loadClass(current ? "nex" : reference ? "ncm" : "ncd"));
         constructor.setAccessible(true);
         Object holder = constructor.newInstance(application);
-        Class<?> publisher = loader.loadClass(reference ? "bfny" : "bflm");
+        Class<?> publisher = loader.loadClass(current ? "bekd" : reference ? "bfny" : "bflm");
         @SuppressWarnings("unchecked")
         var slot = (java.util.concurrent.atomic.AtomicReference<Object>) publisher.getField("a").get(null);
         if (!slot.compareAndSet(null, holder)) throw new AssertionError("Expected an empty fixture publisher");
         try {
-            if (MapsApplication.published(loader, reference) != application) throw new AssertionError("Wrong Application");
+            if (publication.published(loader) != application) throw new AssertionError("Wrong Application");
         } finally {
             slot.compareAndSet(holder, null);
         }
@@ -151,10 +159,11 @@ public final class ProjectionFixture {
         String waypointClass = switch (payloadType.getName()) {
             case "crbw" -> "yjm"; // 26.49
             case "cqzh" -> "yia"; // 26.48
+            case "cpsl" -> "ycr"; // 26.51
             default -> throw new AssertionError("Unverified waypoint factory for " + payloadType.getName());
         };
         Class<?> waypoint = payloadType.getClassLoader().loadClass(waypointClass);
-        Method decode = waypoint.getMethod("Z", payloadType, android.content.Context.class);
+        Method decode = waypoint.getMethod("ycr".equals(waypointClass) ? "Y" : "Z", payloadType, android.content.Context.class);
         Method title = waypoint.getMethod("C");
         Method point = waypoint.getMethod("m");
         Field latitude = point.getReturnType().getField("a"), longitude = point.getReturnType().getField("b");
@@ -187,6 +196,7 @@ public final class ProjectionFixture {
             identified.add(row.newInstance(item.id, item.name, item.address, item.latitude, item.longitude, Double.NaN,
                     alias.newInstance(0xfff123456789abcdL, -1L - identified.size())));
         }
+        verifyIdentifiedPlaces(symbols, identified);
         List<?> encoded = suggestions.candidates(suggestions.build(false, identified));
         for (int i = 0; i < identified.size(); i++) {
             Object payload = encoded.get(i), detail = detailField.get(payload), location = anchor.get(detail);
@@ -220,6 +230,43 @@ public final class ProjectionFixture {
             }
             System.out.println("PASS " + mode + " native waypoint factory retained both names and WGS84 points");
         }
+    }
+
+    private static void verifyIdentifiedPlaces(HostSymbols symbols, List<SearchClient.Result> identified)
+            throws ReflectiveOperationException {
+        if (Looper.getMainLooper() == null) Looper.prepareMainLooper();
+        android.content.Context context = new android.content.ContextWrapper(null) {
+            @Override public android.content.Context getApplicationContext() { return this; }
+        };
+        NativePlaceResponse places = new NativePlaceResponse(symbols);
+        Constructor<NativeDetailTransport> constructor = NativeDetailTransport.class.getDeclaredConstructor(
+                HostSymbols.class, android.content.Context.class, NativePlaceResponse.class,
+                java.util.function.BooleanSupplier.class);
+        constructor.setAccessible(true);
+        NativeDetailTransport details = constructor.newInstance(symbols, context, places,
+                (java.util.function.BooleanSupplier) () -> true);
+        Object result = places.build("广州塔", identified, 0, 0, false);
+        List<?> rows = (List<?>) symbols.field(symbols.type("crbs"), "d").get(result);
+        Class<?> place = symbols.type("ooi");
+        Method decode = symbols.declaredMethod(symbols.type("awms"), "ao", symbols.type("cqyu"),
+                String.class, symbols.type("ckas"));
+        decode.setAccessible(true);
+        Method build = symbols.method(symbols.type("ool"), "a");
+        Method feature = symbols.method(place, "t");
+        Class<?> pair = symbols.type("bkal");
+        Set<Object> keys = new HashSet<>();
+        for (int i = 0; i < identified.size(); i++) {
+            SearchClient.Result item = identified.get(i);
+            Object model = build.invoke(decode.invoke(null, rows.get(i), "", null));
+            Object key = feature.invoke(model);
+            if (key == null || !keys.add(key) || symbols.field(pair, "b").getLong(key) != item.alias.high
+                    || symbols.field(pair, "c").getLong(key) != item.alias.low) {
+                throw new AssertionError("Lost distinct native place identity");
+            }
+            // Production preflight reads the ID, both titles, address and WGS84 point back from the model.
+            details.detailResponse(item);
+        }
+        System.out.println("PASS distinct place IDs, detail titles, addresses and WGS84 coordinates");
     }
 
     private static void bindAdapters(HostSymbols symbols) throws ReflectiveOperationException {

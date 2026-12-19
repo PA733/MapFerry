@@ -69,7 +69,7 @@ def main():
         # unrelated integrations in this temporary build, without a second adapter.
         hook = copied / "java/com/ypemc/mapferry/hook"
         entry = hook / "MapsSearchEntry.java"
-        code = replace_once(entry.read_text(), "Provider provider = verifiedReferenceApk ? selection.routes() : null;",
+        code = replace_once(entry.read_text(), "Provider provider = mapAndRouteSymbols != null ? selection.routes() : null;",
                             "Provider provider = null;")
         code = replace_once(code, "boolean allowed = selection.suggestions();",
                             "boolean allowed = false;")

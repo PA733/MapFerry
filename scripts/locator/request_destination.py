@@ -6,12 +6,13 @@ else:
     from relations import MissingEvidence, descriptor, insns, overwrites, refs, sig, unique
 
 
-def _current_request_reaches_execute(body, after, current, execute):
+def _current_request_reaches_execute(body, after, current, execute, receiver=None):
     """A call to the subscriber getter must feed the final request argument."""
     active = None
     for i in range(after, len(body)):
         row = body[i]
-        if i and body[i - 1][3] == current and row[1] == 0x0c:
+        if (i and body[i - 1][3] == current and row[1] == 0x0c
+                and (receiver is None or body[i - 1][4] == (receiver,))):
             active = row[4][0]
         elif active is not None:
             if row[3] == execute and row[4][-1] == active:
@@ -19,6 +20,27 @@ def _current_request_reaches_execute(body, after, current, execute):
             if overwrites(row, active):
                 active = None
     return False
+
+
+def _subscriber_start(ix, body, assigned, current, execute):
+    """26.51 moves the streaming send into start() on the subscriber that got the holder."""
+    receiver = body[assigned][4][1]
+    starts = set()
+    for row in body[assigned + 1:]:
+        if overwrites(row, receiver) or (row[1] == 0x5b and row[3] == body[assigned][3]):
+            break
+        call = row[3]
+        if (row[1] not in (0x6e, 0x74) or row[4][0] != receiver or call[0] != current[0]
+                or call[3] != "V" or call not in ix.methods):
+            continue
+        method = ix.methods[call]
+        if "SearchStreamingOrchestratorImpl.start" not in refs(method, "string"):
+            continue
+        registers, incoming, _ = method.code_units()
+        if _current_request_reaches_execute(list(insns(method)), 0, current, execute,
+                                            registers - incoming):
+            starts.add(call)
+    return unique(starts, "subscriber start passing the current request to the controller")
 
 
 def request_destination(ix, execute):
@@ -94,8 +116,9 @@ def request_destination(ix, execute):
             or any(overwrites(r, cref[4][0]) for r in body[ref_constructor + 1:assigned])
             or not any(r[3] == execute and r[4][-1] == payload for r in body[attach + 1:])):
         raise MissingEvidence("loading destination is not backed by the host request")
+    extra = {}
     if not _current_request_reaches_execute(body, assigned + 1, sig(current), execute):
-        raise MissingEvidence("streaming request read from subscriber never reaches the controller")
+        extra["streamingStart"] = descriptor(_subscriber_start(ix, body, assigned, sig(current), execute))
     return dict(presentationActivity=descriptor(activity_field), primarySlot=descriptor(slot),
                 primaryFragment=descriptor(top), loadingRequestRef=descriptor(holder), readRequestRef=descriptor(get),
-                heldRequestValue=descriptor(stored))
+                heldRequestValue=descriptor(stored), **extra)

@@ -2,8 +2,10 @@ import hashlib
 import json
 import unittest
 
-from publish import (assemble, bind_install_identities, ASSETS, HERE, PHASES, ROLES, read_report,
+from publish import (add_services, assemble, bind_install_identities, ASSETS, HERE, PHASES, ROLES, read_report,
                      role_descriptor, runtime_bindings)
+from observe import select_symbols
+from search_contract import RECENT, RECENT_POINT, SUGGEST, SUGGEST_COMPACT
 
 
 class ProfileTest(unittest.TestCase):
@@ -62,6 +64,57 @@ class ProfileTest(unittest.TestCase):
         self.assertNotIn("aymz", packaged["classes"])
         self.assertNotIn("aymz#b(ayps,bdor)", packaged["methods"])
         self.assertNotIn("ayyp#i", packaged["fields"])
+
+    def test_26_51_profile_reproduces_native_controls_and_service_bindings(self):
+        directory = HERE.parents[1] / "docs/verification/1068941386"
+        shipped, _ = read_report(ASSETS / "1068941386.json")
+        profile, p = read_report(directory / "transport-bindings.json")
+        relations, r = read_report(directory / "feature-relations.json")
+        observation, o = read_report(directory / "observation.json")
+        services, s = read_report(directory / "services.json")
+        routes = json.loads((directory / "route-transport.json").read_text())
+        search = assemble(profile, relations, observation, {"profile": p, "relations": r, "observation": o},
+                          self.contract)
+        self.assertEqual(len(select_symbols(profile)["dispatch"]["params"]), 5)
+        self.assertNotIn("aymt", search["classes"])
+        self.assertNotIn(SUGGEST, search["methods"])
+        self.assertIn(SUGGEST_COMPACT, search["methods"])
+        self.assertNotIn(RECENT_POINT, search["methods"])
+        result = add_services(search, services, s, routes)
+        self.assertEqual(5, len(shipped.pop("apkInstallIdentity")))
+        self.assertEqual(shipped, result)
+        transport, _ = read_report(directory / "standard-transport.json")
+        self.assertEqual(transport["apkSha256"], result["apkSha256"])
+        for point, key, signature in (("standardStart", "awnt#c()", "()V"),
+                                      ("activeRequest", "awnr#k", ":Lawmp;"),
+                                      ("listenerField", "awmp#h", ":Lavnr;"),
+                                      ("presentationActivity", "awfz#i", ":Loaf;"),
+                                      ("loadingRequestRef", "awfy#ap", ":Layej;")):
+            self.assertEqual(transport[point], role_descriptor(key, signature, result))
+        with self.assertRaisesRegex(ValueError, "another installation"):
+            add_services(search, {**services, "apkSha256": services["apkSha256"][:-1]}, s, routes)
+        with self.assertRaisesRegex(ValueError, "online reroute"):
+            add_services(search, {**services, "routes": {**services["routes"], "onlineRerouteArm": 16}}, s, routes)
+        with self.assertRaisesRegex(ValueError, "directions path"):
+            add_services(search, {**services, "methods": {**services["methods"], "caud#aq(xsi)": "aq"}}, s, routes)
+        with self.assertRaisesRegex(ValueError, "overlapping"):
+            add_services(search, {**services, "classes": {**services["classes"], "aync": "dup"}}, s, routes)
+
+    def test_compact_contract_does_not_excuse_incomplete_or_mixed_profiles(self):
+        self.profile["classes"].pop("aymt")
+        with self.assertRaisesRegex(ValueError, "classes"):
+            self.pack()
+        self.profile["evidence"]["classes"].pop("aymt")
+        self.profile["methods"][SUGGEST_COMPACT] = "compact"
+        with self.assertRaisesRegex(ValueError, "methods"):
+            self.pack()
+        self.profile["methods"].pop(SUGGEST)
+        self.profile["evidence"]["methods"][SUGGEST_COMPACT] = self.profile["evidence"]["methods"].pop(SUGGEST)
+        self.assertIn(SUGGEST_COMPACT, self.pack()["methods"])
+        self.profile["methods"][RECENT_POINT] = self.profile["methods"].pop(RECENT)
+        self.profile["evidence"]["methods"][RECENT_POINT] = self.profile["evidence"]["methods"].pop(RECENT)
+        with self.assertRaisesRegex(ValueError, "recent_dispatch"):
+            self.pack()
 
     def test_relocated_transport_matches_its_evidence_and_existing_controls(self):
         directory = HERE.parents[1] / "docs/verification/1068905304"

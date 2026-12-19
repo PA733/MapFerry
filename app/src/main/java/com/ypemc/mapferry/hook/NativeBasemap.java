@@ -44,7 +44,7 @@ final class NativeBasemap {
             this.provider = provider;
             this.markers = markers;
             this.navigation = navigation;
-            recovery = provider == Provider.OSM && supportsMarkers
+            recovery = provider == Provider.OSM && markerSymbols != null
                     ? new OsmRecovery(tiles, this::settled, this::reload) : null;
             queue = new PaintQueue(tiles, () -> active == this && roadVisible.getAsBoolean(), (tile, done) -> {
                 // Check only on a visible mainland request, once per burst. No
@@ -130,7 +130,7 @@ final class NativeBasemap {
             RoadViewport now = active == this ? camera.get() : null;
             int count = now != null && now.equals(last) ? matches + 1 : 0;
             boolean stable = count >= 3;
-            if (!stable && active == this && attempt < 11) {
+            if (!stable && active == this && attempt < cameraRechecks) {
                 main.postDelayed(() -> sample(now, count, attempt + 1), 160);
                 return;
             }
@@ -154,7 +154,8 @@ final class NativeBasemap {
     private final BooleanSupplier cardsReady;
     private final Supplier<RoadViewport> camera;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final boolean supportsMarkers;
+    private final HostSymbols markerSymbols;
+    private final int cameraRechecks;
     private final Consumer<Activity> rememberMapType;
     private final Runnable checkGuidance;
     private final Runnable showCredit;
@@ -173,14 +174,18 @@ final class NativeBasemap {
     private long markerGeneration;
     private boolean redraw;
 
-    NativeBasemap(XposedModule module, Context app, GeoXpTiles.Revision revision, BooleanSupplier roadVisible,
+    NativeBasemap(XposedModule module, Context app, GeoXpTiles.Revision revision, HostSymbols markerSymbols,
+                  BooleanSupplier roadVisible,
                   Consumer<Activity> rememberMapType, Runnable checkGuidance, Runnable showCredit,
                   BooleanSupplier cardsReady, Supplier<RoadViewport> camera)
             throws ReflectiveOperationException {
         this.module = module;
         this.cardsReady = cardsReady;
         this.camera = camera;
-        supportsMarkers = revision == GeoXpTiles.Revision.MAPS_26_49;
+        this.markerSymbols = markerSymbols;
+        // On 26.51 a cross-city jump can still be moving at the ninth 160 ms
+        // recheck. Allow the final viewport to settle before releasing the batch.
+        cameraRechecks = revision == GeoXpTiles.Revision.MAPS_26_51 ? 16 : 11;
         this.roadVisible = roadVisible;
         this.rememberMapType = rememberMapType;
         this.checkGuidance = checkGuidance;
@@ -218,7 +223,7 @@ final class NativeBasemap {
                             GeoXpTiles.Call call = bridge.new Call(network, (Long) chain.getArg(0), body, meta,
                                     (Boolean) chain.getArg(3));
                             if (tiles.post(() -> enqueue(source, tile, call, 0))) return null;
-                        } else if (supportsMarkers && (source == null || replacing(source))) {
+                        } else if (markerSymbols != null && (source == null || replacing(source))) {
                             var recommendations = PaintTile.recommendations(body, meta);
                             if (recommendations != null) {
                                 GeoXpTiles.Call call = bridge.new Call(network, (Long) chain.getArg(0), body, meta,
@@ -276,7 +281,7 @@ final class NativeBasemap {
                 mode = null;
             }
         }
-        Provider markers = supportsMarkers && choice != null && mode == null && (trip == null || !trip.visible())
+        Provider markers = markerSymbols != null && choice != null && mode == null && (trip == null || !trip.visible())
                 ? choice.markers() : null;
         long generation = markers == null ? 0 : choice.generation();
         if (selected != provider || selectedMarkers != markers || markerGeneration != generation) {
@@ -294,7 +299,7 @@ final class NativeBasemap {
             if (active == null) active = new Source(provider, mode, markers);
             if (provider == Provider.OSM && markers != null && mixed == null) {
                 try {
-                    mixed = new RecommendationReplies(module, bridge.create.getDeclaringClass().getClassLoader());
+                    mixed = new RecommendationReplies(module, markerSymbols);
                 } catch (ReflectiveOperationException | RuntimeException | LinkageError unsupported) {
                     trace("mixed-batch-unavailable");
                 }

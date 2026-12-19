@@ -1,0 +1,55 @@
+{
+  "request": "Lcppz;",
+  "response": "Lcpqa;",
+  "callback": "Lxlo;->te(Lazaj;Ljava/lang/Object;)V",
+  "send": "Lbzue;->aA(Lxln;)Layzx;",
+  "requestField": "Lxln;->a:Lcppz;",
+  "callbackField": "Lxln;->c:Lazae;",
+  "previewEnvelope": {
+    "fetch": "Lvyr;->o(Lydn;Lcpqf;ZZLjava/lang/Long;Ljava/util/List;Z)V",
+    "dispatch": "Lbzue;->aA(Lxln;)Layzx;",
+    "onlineSubscriber": "Lvyr;->G:Lxlm;",
+    "currentRequest": "Lvyu;->f:Lcppz;",
+    "currentSelection": "Lvyu;->e:Lydn;"
+  },
+  "placeCard": {
+    "click": "Lauin;->d(Lbclj;)V",
+    "prefetchUsable": "Lamsr;->l(Z)Z",
+    "nonClickChecks": 3,
+    "cache": {
+      "reader": "Lvyu;->d()Lcihw;",
+      "requestDetail": "Lydn;->s:Lcihw;",
+      "comparedLevel": "Lcihw;->a:Lcihw;"
+    }
+  },
+  "drivePreview": {
+    "previewClick": "Lweb;->bU(Lwtz;Lcpyi;Lbclj;)V",
+    "selectedTripPreview": "Lwuz;->g(Layat;Lwtz;Lcpyi;Lbclj;)V",
+    "upgradePredicate": "Laafc;->cY(Lcpyi;I)Z",
+    "previewAction": 2,
+    "mapDispatch": "Lwes;->c(Lwtz;Lcpyi;)V",
+    "openStepMap": "Laynr;->bb(Laxef;Lyav;II)V",
+    "stepMapScreen": "Lyga;"
+  },
+  "reroute": {
+    "validation": "Lblln;->r()Z",
+    "requestField": "Lblln;->r:Lcppz;",
+    "onlineBranch": "Lblln;->q()V",
+    "onlineDispatch": "Lbzue;->aA(Lxln;)Layzx;",
+    "onlineBridge": "Lawnm;->a(Ljava/lang/Object;Lazae;Ljava/util/concurrent/Executor;)Layzx;",
+    "network": "Laysj;->a(Lcom/google/protobuf/MessageLite;Lazac;Lazae;Ljava/util/concurrent/Executor;)Layzx;",
+    "continuation": "Laysd;->a(Ljava/lang/Object;)Lcom/google/common/util/concurrent/ListenableFuture;",
+    "localBranch": "Lblln;->h()V",
+    "localService": "Lapcj;->c(Lcppz;Lazac;Lazae;Ljava/util/concurrent/Executor;)Layzx;",
+    "candidateCallbacks": {
+      "online": {
+        "method": "Laxqo;->te(Lazaj;Ljava/lang/Object;)V",
+        "constructorArm": 15
+      },
+      "offline": {
+        "method": "Laxqo;->te(Lazaj;Ljava/lang/Object;)V",
+        "constructorArm": 16
+      }
+    }
+  }
+}

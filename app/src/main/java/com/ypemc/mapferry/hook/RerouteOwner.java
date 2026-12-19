@@ -22,11 +22,16 @@ final class RerouteOwner implements NativeRouteTransport.Reroutes {
     private final Field receiver, callbackKind, callbackTask;
     private final Object reroute;
     private volatile Ticket latest;
+    private final int onlineArm;
 
     RerouteOwner(HostSymbols s, Predicate<String> issued, BiPredicate<Coordinates, Coordinates> area)
             throws ReflectiveOperationException {
         this.issued = issued;
         this.area = area;
+        if (s.routes == null || s.routes.onlineRerouteArm() < 0) {
+            throw new NoSuchFieldException("Unverified online reroute callback");
+        }
+        onlineArm = s.routes.onlineRerouteArm();
         Class<?> model = s.type("yij"), task = s.type("bmmc");
         taskBody = field(s, task, "r");
         taskHandle = field(s, task, "k");
@@ -63,7 +68,7 @@ final class RerouteOwner implements NativeRouteTransport.Reroutes {
         // Other arms (including local results) must not authorize a provider request.
         if (!receiver.getDeclaringClass().isInstance(subscriber) || payload == null) return null;
         Object callback = receiver.get(subscriber);
-        if (!callbackKind.getDeclaringClass().isInstance(callback) || callbackKind.getInt(callback) != 19) return null;
+        if (!callbackKind.getDeclaringClass().isInstance(callback) || callbackKind.getInt(callback) != onlineArm) return null;
         Object job = callbackTask.get(callback);
         // In 26.49 only the active navigation reroute path creates a REROUTE
         // job. Its synchronized send publishes this exact request, then stores

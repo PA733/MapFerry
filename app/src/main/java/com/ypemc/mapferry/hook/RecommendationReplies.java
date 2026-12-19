@@ -20,15 +20,15 @@ final class RecommendationReplies implements AutoCloseable {
     private final ConcurrentHashMap<Long, Pending> pending = new ConcurrentHashMap<>();
     private final HostHooks hooks;
 
-    RecommendationReplies(XposedModule module, ClassLoader loader) throws ReflectiveOperationException {
-        Class<?> callback = loader.loadClass("bklg"), proto = loader.loadClass("cnrh");
-        Field key = callback.getDeclaredField("a"), network = callback.getDeclaredField("b");
+    RecommendationReplies(XposedModule module, HostSymbols symbols) throws ReflectiveOperationException {
+        Class<?> callback = symbols.type("bklg"), proto = symbols.type("cnrh");
+        Field key = symbols.declaredField(callback, "a"), network = symbols.declaredField(callback, "b");
         key.setAccessible(true);
         network.setAccessible(true);
-        Class<?> response = loader.loadClass("cioy");
+        Class<?> response = symbols.type("cioy");
         Object empty = response.getField("a").get(null);
         Method bytes = proto.getMethod("toByteArray"), parse = proto.getMethod("parseFrom", proto, byte[].class);
-        Method receive = callback.getDeclaredMethod("qX", loader.loadClass("azyn"), Object.class);
+        Method receive = symbols.declaredMethod(callback, "qX", symbols.type("azyn"), Object.class);
         if (key.getType() != long.class || receive.getReturnType() != void.class
                 || !network.getType().getName().equals("com.google.android.libraries.geo.mapcore.geoxp.jni.fetcher.NativeNetworkTileFetchHandler")) {
             throw new NoSuchMethodException("Unexpected tile callback");

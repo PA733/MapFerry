@@ -11,6 +11,11 @@ import subprocess
 import sys
 import time
 
+if __package__:
+    from .search_contract import RECENT, RECENT_POINT
+else:
+    from search_contract import RECENT, RECENT_POINT
+
 PACKAGE = "com.google.android.apps.maps"
 PHASES = ("pause", "keyboard", "recent", "fill", "place")
 METHODS = {
@@ -19,7 +24,7 @@ METHODS = {
     "suggestionClick": ("aysq#f(bdor)", "void"),
     "submit": ("aymz#b(ayps,bdor)", "void"),
     "recentClick": ("ayyp#n(bdor)", "void"),
-    "dispatch": ("ayqz#f(java.lang.String,java.lang.String,cjwe,cjbm)", "void"),
+    "dispatch": (RECENT, "void"),
     "execute": ("awnr#e(awmp)", "void"),
     "proto": ("awmp#d()", "crbo"),
     "callback": ("awnr#c(crbs,io.grpc.Status$Code,boolean)", "void"),
@@ -66,6 +71,10 @@ def select_symbols(profile, relations=None):
 
     result = {}
     for role, (key, ret) in METHODS.items():
+        if role == "dispatch" and RECENT_POINT in profile["methods"]:
+            if RECENT in profile["methods"]:
+                raise ValueError("Conflicting recent text dispatch signatures")
+            key = RECENT_POINT
         owner, params = key.split("#")[0], key.split("(")[1][:-1]
         types = [mapped(t) for t in params.split(",") if t]
         name = profile["methods"].get(key)

@@ -21,7 +21,7 @@ import java.util.function.Consumer;
 
 import com.ypemc.mapferry.core.Coordinates;
 
-/** Selects the display coordinates of verified mainland provider results on Maps 26.49. */
+/** Selects the display coordinates of verified mainland provider results. */
 final class NativeMapCoordinates {
     private static final String TAG = "MapsBridgeQuery";
     private final Map<Activity, Boolean> roadMaps = new WeakHashMap<>();
@@ -29,6 +29,7 @@ final class NativeMapCoordinates {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Consumer<Activity> redraw;
     private final Method activeLayers, current, subscribe, unsubscribe, mapView;
+    private final HostSymbols symbols;
     private final Field registry, controllers, source, latitude, longitude;
     private final Class<?> observer;
     private final Map<Activity, Subscription> subscriptions = new WeakHashMap<>();
@@ -41,6 +42,7 @@ final class NativeMapCoordinates {
     NativeMapCoordinates(HostSymbols symbols, Consumer<Activity> redraw)
             throws ReflectiveOperationException {
         this.redraw = redraw;
+        this.symbols = symbols;
         Class<?> layers = symbols.type("ajnt");
         Class<?> directory = symbols.type("ajjd");
         registry = HostSymbols.mutableField(symbols.type("myb"), directory);
@@ -170,10 +172,14 @@ final class NativeMapCoordinates {
             if (layers.contains(unknown)) return;
             Object actual = layers.contains(satellite) ? satellite : layers.contains(terrain) ? terrain : null;
             if (actual == saved.layer || actual != null && saved.layer != null) return;
-            // ajnt.e applies just this layer to both of the current map's models.
-            // Leave traffic and other independently selected overlays untouched.
-            source.getDeclaringClass().getMethod("e", satellite.getClass(), boolean.class)
-                    .invoke(controller, saved.layer == null ? actual : saved.layer, saved.layer != null);
+            // 26.48 predates the service bindings and shares the reference name.
+            // The other overload with this shape also changes user preferences.
+            Class<?> layersType = source.getDeclaringClass(), kind = satellite.getClass();
+            Method applyLayer = symbols.hasMappedMethod(layersType, "e", kind, boolean.class)
+                    ? symbols.method(layersType, "e", kind, boolean.class)
+                    : layersType.getMethod("e", kind, boolean.class);
+            if (applyLayer.getReturnType() != void.class) return;
+            applyLayer.invoke(controller, saved.layer == null ? actual : saved.layer, saved.layer != null);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             Log.w(TAG, "Map type restoration unavailable");
         }

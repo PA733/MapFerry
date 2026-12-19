@@ -124,7 +124,7 @@ function wire(symbols, attachMode) {
     });
     watch('dispatch', (s, owner, args) => {
         if (same(owner, s.dispatchers[Process.getCurrentThreadId()]) &&
-            args[2] == null && args[3] != null &&
+            args[2] == null && args[3] != null && (args.length === 4 || args[4] == null) &&
             fixed(args[1] == null || args[1].toString().trim() === '' ? args[0] : args[1])) {
             s.origin = retain(s, args[3]);
             s.trace.recentDispatches++;

@@ -12,6 +12,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 REFERENCE = "c2fd696ae51797982cf053ca9c73033d77c721a87c2beec5f3e90fa2b87a6c6b"
+MAPS_26_51 = "681e097760933aaee5c659039bd7f6eb19d0145477cbb87bad7d3c80c5038516"
 ARCHIVE = "168edec531222cc303cc10faab6d60e1986de7a33e6a1c6444e3e70de7e2b29d"
 
 
@@ -46,8 +47,9 @@ def main():
         jar = build(Path(work))
         paths = shell("pm", "path", "com.google.android.apps.maps").splitlines()
         base, = (line.removeprefix("package:") for line in paths if line.endswith("/base.apk"))
-        if shell("sha256sum", base).split()[0] != REFERENCE:
-            raise ValueError("This check requires the verified Maps 26.49 base APK")
+        version = {REFERENCE: "26.49", MAPS_26_51: "26.51"}.get(shell("sha256sum", base).split()[0])
+        if not version:
+            raise ValueError("This check requires a verified Maps 26.49 or 26.51 base APK")
         if args.archive:
             with args.archive.open("rb") as file:
                 if hashlib.file_digest(file, "sha256").hexdigest() != ARCHIVE:
@@ -70,7 +72,7 @@ def main():
 
         try:
             push(jar, program)
-            verify(base, "26.49")
+            verify(base, version)
             if args.archive:
                 push(args.archive, archive)
                 if shell("sha256sum", archive).split()[0] != ARCHIVE:

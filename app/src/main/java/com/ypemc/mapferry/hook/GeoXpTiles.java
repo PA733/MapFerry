@@ -26,6 +26,7 @@ final class GeoXpTiles {
     }
 
     enum Revision {
+        MAPS_26_51("bjjl", "bjjo", "ty"),
         MAPS_26_49("bklc", "bklf", "sP"),
         MAPS_26_48("bkjt", "bkjw", "td");
 

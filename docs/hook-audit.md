@@ -1,5 +1,19 @@
 # Maps 接入点审查
 
+## Maps 26.51 五包安装
+
+[本次真机验收](verification/1068941386/README.md)保留 26.49 的接入范围。下表列出映射对应的入口，具体注册数取决于已开启的功能和页面。键盘、历史点击与卡片绑定的观察入口只用于对照构建。
+
+| 用途 | 26.49 | 26.51 |
+| --- | --- | --- |
+| 正式搜索、联想、普通详情 | `awnt.c`、`ayqc.c`、`atlo.c` | `avov.c`、`axqp.c`、`astl.c` |
+| 结果与选中图钉 | `alwk.Z`、`asnx.bE` | `azhy.Q`、`arxq.bF` |
+| 路线预览和在线重算 | `caud.aq` | `bzue.aA` |
+| 地图工厂、瓦片请求 | `bklc.apply`、`NativeNetworkTileFetchHandler.requestTile` | `bjjl.apply`、`NativeNetworkTileFetchHandler.requestTile` |
+| 混合覆盖区域的回包 | `bklg.qX` | `bjjp.te` |
+
+新版在 `nex.onCreate` 发布 `bekd.a → pbj.b`，图层恢复使用 `aiyk.f`。两处都只在核对安装身份后读取或调用。完整映射见[搜索](verification/1068941386/transport-bindings.json)和[地图、路线](verification/1068941386/services.json)。
+
 ## 0.17.0 的区域概览与限流恢复
 
 沿用地图工厂和 `NativeNetworkTileFetchHandler.requestTile`。两版都接受 7、8 级的同类道路请求。已核实的在线预加载只能读取当前会话中同一 XYZ 的成功响应，未命中时仍取消，不会耗用下载或地点检索额度。

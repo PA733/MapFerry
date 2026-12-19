@@ -16,6 +16,7 @@ if __package__:
     from .member_anchors import result_layer, suggest
     from .plain_request import request_predicate
     from .resources import resource_names
+    from .search_contract import RECENT, RECENT_POINT, SUGGEST, SUGGEST_COMPACT, target_contract
     from .utility_roles import locate_utilities
 else:
     from class_anchors import discover
@@ -23,6 +24,7 @@ else:
     from member_anchors import result_layer, suggest
     from plain_request import request_predicate
     from resources import resource_names
+    from search_contract import RECENT, RECENT_POINT, SUGGEST, SUGGEST_COMPACT, target_contract
     from utility_roles import locate_utilities
 
 PRIMITIVES = dict(zip("VZBCSIJFD", "void boolean byte char short int long float double".split()))
@@ -457,6 +459,83 @@ def detail_callback_fields(program, names):
             ("Lbvzz;", "c", "Ljava/lang/Object;"): next(iter(decoders))}
 
 
+def layer_directory(program, activity):
+    """Pair the mutable activity registry with its final controller table."""
+    ctor = ("Ljava/util/concurrent/Executor;", "Ljava/util/Map;", "Ljava/util/Set;")
+    matches = [f.type for f in program[activity].fields if not f.access & 0x18 and f.type in program
+               and any(m.name == "<init>" and m.params == ctor for m in program[f.type].methods)
+               and sum(d.type == "Ljava/util/concurrent/ConcurrentMap;" and d.access & 0x18 == 0x10
+                       for d in program[f.type].fields) == 1]
+    return matches[0] if len(matches) == 1 else None
+
+
+def compact_suggestion(program, names):
+    """Require the same request, packet and page at the manager, sender and callback."""
+    required = ("Laymw;", "Layqc;", "Laymv;", "Laypz;", "Lcrbz;", "Lcrbx;", "Lcrbv;")
+    if not all(names.get(key) in program for key in required):
+        return None
+    manager, handle, sink, mode, packet, response, page = (names[key] for key in required)
+
+    def slot(owner, ty, final=True):
+        return sum(f.type == ty and f.access & 0x18 == (0x10 if final else 0)
+                   for f in program[owner].fields) == 1
+
+    if not (slot(handle, packet) and slot(handle, sink) and slot(manager, sink, False)
+            and slot(sink, manager)):
+        return None
+    models = [f.type for f in program[sink].fields if f.access & 0x18 == 0x10 and f.type in program
+              and slot(manager, f.type, False) and slot(f.type, mode) and slot(f.type, packet)]
+    if len(models) != 1:
+        return None
+    model = models[0]
+    callbacks = [m for m in program[sink].methods if not m.access & 0x8 and m.returns == "V"
+                 and m.params == (response, "Lio/grpc/Status$Code;", "Z")]
+    if len(callbacks) != 1:
+        return None
+    callback = callbacks[0]
+    calls = {ref for _, kind, ref in callback.instructions() if kind == "call" and ref[0] == model}
+    getters = [ref for ref in calls if ref[2:] == ((), "Ljava/lang/String;")]
+    if len(getters) != 1 or not any(ref[2:] == ((response, "Z"), "V") for ref in calls):
+        return None
+    sender_calls = {ref for m in program[handle].methods for _, kind, ref in m.instructions()
+                    if kind == "call"}
+    if (sink, callback.name, callback.params, "V") not in sender_calls:
+        return None
+    reads = [{ref for m in group for op, kind, ref in m.instructions()
+              if op == 0x54 and kind == "field" and ref[0] == response and ref[2] == page}
+             for group in (program[handle].methods, [callback])]
+    if len(reads[0] & reads[1]) == 1:
+        return model, callback.name, getters[0][1]
+    return None
+
+
+def revised_bindings(target, names, proof, contract):
+    """Resolve only the verified alternate shapes. Never pick one of several overloads."""
+    methods = {}
+    if "ajjd" in contract["classes"] and "Lajjd;" not in names and "Lmyb;" in names:
+        directory = layer_directory(target, names["Lmyb;"])
+        if directory and directory not in names.values():
+            names["Lajjd;"] = directory
+            proof["Lajjd;"] = "activity registry with a single final controller map"
+    if SUGGEST in contract["methods"] and "Laymt;" not in names:
+        shape = compact_suggestion(target, names)
+        if shape:
+            model, reply, query = shape
+            if (names.get("Laync;", model) == model and
+                    not any(v == model and k != "Laync;" for k, v in names.items())):
+                names["Laync;"] = model
+                proof["Laync;"] = "current model holds the sender packet and the source enum"
+                methods[SUGGEST_COMPACT] = reply
+                methods["aync#h()"] = query
+    if RECENT in contract["methods"] and all(k in names for k in ("Layqz;", "Lcjwe;", "Lcjbm;", "Lbkas;")):
+        params = ("Ljava/lang/String;", "Ljava/lang/String;", names["Lcjwe;"], names["Lcjbm;"])
+        entries = [m for m in target[names["Layqz;"]].methods if m.returns == "V" and not m.access & 8
+                   and m.params in (params, params + (names["Lbkas;"],))]
+        if len(entries) == 1 and len(entries[0].params) == 5:
+            methods[RECENT_POINT] = entries[0].name
+    return methods
+
+
 def locate(programs, contract, bodies):
     base, target = programs
     wanted = {descriptor(k) for k in contract["classes"]}
@@ -470,6 +549,9 @@ def locate(programs, contract, bodies):
                 if owner not in names and target_name not in names.values():
                     names[owner] = target_name
                     proof[owner] = "paired suggestion payload, manager callback and response page"
+    revised = revised_bindings(target, names, proof, contract)
+    contract = target_contract(contract, revised)
+    wanted = {descriptor(k) for k in contract["classes"]}
     accepted = utility_bindings(programs, bodies, names, proof, required_methods)
     classes = {java(k): java(v) for k, v in names.items() if k in wanted}
     result = {"classes": classes, "methods": {}, "fields": {}, "unresolved": {},
@@ -496,6 +578,11 @@ def locate(programs, contract, bodies):
 
     for kind in ("methods", "fields"):
         for key in sorted(contract[kind]):
+            if kind == "methods" and key in revised:
+                result[kind][key] = revised[key]
+                result["evidence"][kind][key] = ("unique typed history dispatch with optional point"
+                    if key == RECENT_POINT else "sender, callback and current suggestion model agree")
+                continue
             ref_owner = key.split("#")[0]
             owner = descriptor(ref_owner)
             members = []
@@ -522,6 +609,13 @@ def locate(programs, contract, bodies):
                                   if shape(m, category) == shape(obj, category)
                                   and compatible(obj.returns, m.returns)
                                   and all(compatible(x, y) for x, y in zip(obj.params, m.params))]
+                    if key == "asya#c()" and not candidates:
+                        # The detach method became package-private. Require the same
+                        # complete body, including the synchronized Map.remove call.
+                        candidates = [m for m in dst.methods if m.access == (obj.access & ~1)
+                                      and not m.params and m.returns == "V" and m.code_offset
+                                      and bodies[0].signature(obj) == bodies[1].signature(m)]
+                        reason = "identical subscriber removal body with package visibility"
                     if key == "ayqc#c()":
                         policy = (names.get("Laxkb;"), result[kind].get("axkb#q()"), (), "Z")
                         candidates = [m for m in candidates if any(

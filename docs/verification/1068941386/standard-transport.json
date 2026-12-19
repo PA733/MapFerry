@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "apkSha256": [
+    "0dad4fa6eab504a76b6c2ab460b3991eabee663b5f08961906d083001623813f",
+    "1657a78a2fbc250ffb15c55e8194c9f95e967860ef7093f7cf98c7d33fdc82ca",
+    "681e097760933aaee5c659039bd7f6eb19d0145477cbb87bad7d3c80c5038516",
+    "d937cad133c9cd4fafd0ab0f4daafecbd2f67088a86b1124a8a533caf3339149",
+    "eff748cbb15525934a3f02f64d5d39e3af25d583c065468b64854d2b3e4e52ba"
+  ],
+  "listenerField": "Lavns;->h:Lavnr;",
+  "presentationActivity": "Lavhf;->f:Lodt;",
+  "primarySlot": "Lodo;->a:Lodo;",
+  "primaryFragment": "Lodt;->Q(Lodo;)Lah;",
+  "loadingRequestRef": "Lavhe;->ap:Laxev;",
+  "readRequestRef": "Laxev;->a()Ljava/io/Serializable;",
+  "heldRequestValue": "Laxev;->c:Ljava/io/Serializable;",
+  "streamingStart": "Lavhf;->f(Lpgo;)V",
+  "execute": "Lavot;->e(Lavns;)V",
+  "factory": "Lavow;->a(Lcpsd;Lazap;Lcom/google/common/collect/ImmutableList;ILawnf;Lavou;Lbypx;J)Lavov;",
+  "activeRequest": "Lavot;->k:Lavns;",
+  "activeHandle": "Lavot;->j:Lawnd;",
+  "standardStart": "Lavov;->c()V",
+  "managerCallback": "Lavot;->b:Lavou;",
+  "handleCallback": "Lavov;->v:Lavou;",
+  "callbackOwner": "Lavos;->a:Lavot;",
+  "callbackForwarder": "Lavos;->a(Lcpsh;Lio/grpc/Status$Code;Z)V",
+  "completion": "Lavot;->c(Lcpsh;Lio/grpc/Status$Code;Z)V",
+  "modeField": "Lavov;->G:I",
+  "onlineGateField": "Lavov;->d:Lawld;",
+  "onlineGateMethod": "Lawld;->q()Z",
+  "stoppedField": "Lavov;->l:Z",
+  "nativeHandleCancel": "Lavov;->a()V",
+  "nativeHandleSuccess": "Lavov;->h(Lcpsh;)V",
+  "codeUnitOffsets": {
+    "activeRequestStore": 11,
+    "factory": 201,
+    "standardHandleStore": 205,
+    "start": 212
+  }
+}

@@ -46,6 +46,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private static final String MAPS_ACTIVITY = "com.google.android.maps.MapsActivity";
     private static final long VERSION_CODE = 1068916962L;
     private static final long ARCHIVE_VERSION_CODE = 1068905304L;
+    private static final long MAPS_26_51 = 1068941386L;
     private static final String REFERENCE_APK =
             "76703314:da1b2f58a3b9ba9202b59e557cb43310d2e83a75fb4e188ffebe4c82d94fd779";
     private static final String TAG = "MapsBridgeQuery";
@@ -60,7 +61,8 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private int editorId;
     private NativeQueryExecution execution;
     private NativePlaceResponse responses;
-    private boolean verifiedReferenceApk;
+    // Only the reference and reviewed full profiles carry route and map-place bindings.
+    private HostSymbols mapAndRouteSymbols;
     private NativeDetailTransport detailTransport;
     private NativeResultPins pins;
     private HostSymbols searchSymbols;
@@ -114,13 +116,23 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
             // Only access an application-owned field after verifying the installed code APK.
             boolean reference = ApkInstallIdentity.matches(new String[]{info.sourceDir},
                     Collections.singletonList(REFERENCE_APK), Build.VERSION.SDK_INT >= 28);
-            JSONObject archive = reference ? null : HostDiscovery.fastVerified(info, ARCHIVE_VERSION_CODE,
-                    getModuleApplicationInfo().sourceDir);
-            Application app = MapsApplication.current(loader, reference, archive != null);
+            JSONObject profile = null;
+            MapsApplication publication = reference ? MapsApplication.MAPS_26_49 : null;
+            if (!reference) {
+                String modulePath = getModuleApplicationInfo().sourceDir;
+                profile = HostDiscovery.fastVerified(info, MAPS_26_51, modulePath);
+                if (profile != null) {
+                    publication = MapsApplication.MAPS_26_51;
+                } else {
+                    profile = HostDiscovery.fastVerified(info, ARCHIVE_VERSION_CODE, modulePath);
+                    if (profile != null) publication = MapsApplication.MAPS_26_48;
+                }
+            }
+            Application app = MapsApplication.current(loader, publication);
             if (app == null || !MAPS.equals(app.getPackageName())
                     || !info.sourceDir.equals(app.getApplicationInfo().sourceDir)) return;
             app.registerActivityLifecycleCallbacks(new MapsLifecycle());
-            prepareHost(app, reference, archive);
+            prepareHost(app, reference, profile);
         } catch (ReflectiveOperationException | IOException | RuntimeException | LinkageError unavailable) {
             Log.w(TAG, "Maps application unavailable");
         }
@@ -181,7 +193,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
         @Override public void onActivityDestroyed(Activity activity) {}
     }
 
-    private void prepareHost(Context host, boolean reference, JSONObject archive) {
+    private void prepareHost(Context host, boolean reference, JSONObject fastProfile) {
         if (discoveryStarted) return;
         discoveryStarted = true;
         try {
@@ -189,20 +201,25 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
             long code = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
             if (code == VERSION_CODE) {
                 // Every adapter requires the reviewed code APK, including the search transport.
-                verifiedReferenceApk = reference;
-                referencePending = verifiedReferenceApk;
-                if (reference && Build.VERSION.SDK_INT >= 29) prepareBasemap(host, GeoXpTiles.Revision.MAPS_26_49);
-                // Warm permissions before the first deep link. No route methods are
-                // resolved or intercepted on an installation with planning disabled.
-                if (verifiedReferenceApk) readPreferences(host, preferenceGeneration, true);
+                if (!reference) return;
+                referencePending = true;
+                mapAndRouteSymbols = new HostSymbols(host.getClassLoader());
+                if (Build.VERSION.SDK_INT >= 29) prepareBasemap(host, GeoXpTiles.Revision.MAPS_26_49);
+                readPreferences(host, preferenceGeneration, true);
                 return;
             }
             String modulePath = getModuleApplicationInfo().sourceDir;
-            JSONObject installed = code == ARCHIVE_VERSION_CODE ? archive
-                    : HostDiscovery.fastVerified(host.getApplicationInfo(), code, modulePath);
+            JSONObject installed = fastProfile != null && fastProfile.optLong("versionCode") == code
+                    ? fastProfile : null;
             if (installed != null) {
                 if (code == ARCHIVE_VERSION_CODE && Build.VERSION.SDK_INT >= 29) {
                     prepareBasemap(host, GeoXpTiles.Revision.MAPS_26_48);
+                } else if (code == MAPS_26_51) {
+                    if (installed.has("routes")) {
+                        mapAndRouteSymbols = new HostSymbols(host.getClassLoader(), installed);
+                    }
+                    if (Build.VERSION.SDK_INT >= 29) prepareBasemap(host, GeoXpTiles.Revision.MAPS_26_51);
+                    if (mapAndRouteSymbols != null) readPreferences(host, preferenceGeneration, true);
                 }
                 if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "maps-installed-profile-ready");
                 verifiedProfile.set(installed);
@@ -230,7 +247,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
                     Log.w(TAG, "Maps update discovery unavailable: " + unavailable.getClass().getSimpleName());
                 }
             });
-        } catch (PackageManager.NameNotFoundException | RuntimeException | LinkageError unavailable) {
+        } catch (PackageManager.NameNotFoundException | JSONException | RuntimeException | LinkageError unavailable) {
             Log.w(TAG, "Maps build information unavailable");
         }
     }
@@ -239,7 +256,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
         try {
             // GeoXP initializes its sole factory before the first Activity is resumed.
             if (!SourceAccess.hasBasemapService(app)) return;
-            basemap = new NativeBasemap(this, app, revision, () -> {
+            basemap = new NativeBasemap(this, app, revision, mapAndRouteSymbols, () -> {
                 Activity owner = resumedActivity;
                 return owner != null && pins != null && pins.usesRoadCoordinates(owner);
             }, owner -> {
@@ -256,13 +273,13 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
                                 : mapPlaceCamera.read(owner, pins.layerController(owner));
                     });
             basemap.install();
-            if (!verifiedReferenceApk) return;
+            if (mapAndRouteSymbols == null) return;
             try {
-                mapPlaceCamera = new MapPlaceCamera(new HostSymbols(app.getClassLoader()));
+                mapPlaceCamera = new MapPlaceCamera(mapAndRouteSymbols);
             } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
                 Log.w(TAG, "Map place projection unavailable");
             }
-            dashboard = new BasemapTrip(new HostSymbols(app.getClassLoader()), () -> main.post(() -> {
+            dashboard = new BasemapTrip(mapAndRouteSymbols, () -> main.post(() -> {
                 Activity activity = resumedActivity;
                 if (activity != null && !activity.isDestroyed() && !activity.isFinishing()) {
                     readPreferences(app, preferenceGeneration, true);
@@ -294,7 +311,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private void installRoutes(Context context, Set<RoutePlan.Mode> requested) {
         HostHooks hooks = new HostHooks(this);
         try {
-            HostSymbols routeSymbols = new HostSymbols(context.getClassLoader());
+            HostSymbols routeSymbols = mapAndRouteSymbols;
             NativeRouteTransport.Delegate routeDelegate = new NativeRouteTransport.Delegate() {
                 @Override public boolean enabled() { return routeAccess && resumedActivity != null; }
 
@@ -421,7 +438,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     private void readPreferences(Context context, int generation, boolean foregroundOrStartup) {
         preferences.execute(() -> {
             SourceAccess.Selection selection = SourceAccess.selection(context);
-            Provider provider = verifiedReferenceApk ? selection.routes() : null;
+            Provider provider = mapAndRouteSymbols != null ? selection.routes() : null;
             Set<RoutePlan.Mode> navigation = provider == null ? Collections.emptySet() : selection.navigation();
             main.post(() -> {
                 if (preferenceGeneration != generation) return;
@@ -503,7 +520,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
     }
 
     private void resumed(Activity activity) {
-        if (execution == null && !verifiedReferenceApk) return;
+        if (execution == null && mapAndRouteSymbols == null) return;
         foreground = activity;
         if (pins != null) pins.resume(activity);
         region.resume(activity);
@@ -552,7 +569,7 @@ public final class MapsSearchEntry extends XposedModule implements NativeQueryEx
         suggestEnabled = false;
         if (suggestions != null) suggestions.clear();
         // A live trip may continue in the background. Keep observing revocation.
-        if (verifiedReferenceApk && observedContext != null) return;
+        if (mapAndRouteSymbols != null && observedContext != null) return;
         ++preferenceGeneration;
         disableRoutes();
         if (observedContext != null) {

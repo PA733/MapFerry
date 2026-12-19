@@ -13,7 +13,6 @@ import com.ypemc.mapferry.core.Coordinates;
 
 /** Bind online requests to selected waypoints and control reuse of speculative responses. */
 final class RouteWaypointNames {
-    private static final int POINT_ON_MAP = 0x7f14091c; // DA_POINT_ON_MAP in Maps 26.49.
     private final Supplier<String> pointOnMap;
     private final Method title, label, feature, featureText, position, current;
     private final Field owner, online, service, request, selection, waypoints, latitude, longitude;
@@ -23,7 +22,7 @@ final class RouteWaypointNames {
     record Selection(Object destination, Consumer<Object> afterSend) {}
 
     RouteWaypointNames(HostSymbols symbols, Resources resources) throws ReflectiveOperationException {
-        this(symbols, () -> resources.getString(POINT_ON_MAP));
+        this(symbols, () -> resources.getString(symbols.routes.pointOnMap()));
     }
 
     RouteWaypointNames(HostSymbols symbols, Supplier<String> pointOnMap) throws ReflectiveOperationException {

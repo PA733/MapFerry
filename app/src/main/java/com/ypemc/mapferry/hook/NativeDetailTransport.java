@@ -65,7 +65,8 @@ final class NativeDetailTransport {
         manager = s.field(subscriber, "c");
         key = s.field(subscriber, "a");
         registered = s.field(s.type("asyb"), "g");
-        detach = s.method(subscriber, "c");
+        detach = s.declaredMethod(subscriber, "c");
+        detach.setAccessible(true);
         attached = accessible(s, s.type("atlq"), "e");
         onlineLeg = accessible(s, handle, "p");
         localLeg = accessible(s, handle, "q");

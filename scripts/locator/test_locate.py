@@ -1,7 +1,7 @@
 import unittest
 
 from dex import DexClass, DexField, DexMethod
-from locate import Bodies, locate, suggestion_callback, suggestion_transports
+from locate import Bodies, compact_suggestion, layer_directory, locate, suggestion_callback, suggestion_transports
 
 
 class Code:
@@ -14,6 +14,43 @@ class Code:
 
 
 class LocateTest(unittest.TestCase):
+    def test_registry_needs_a_unique_mutable_activity_slot_and_final_table(self):
+        ctor = ("Ljava/util/concurrent/Executor;", "Ljava/util/Map;", "Ljava/util/Set;")
+        slot = DexField("La;", "slot", "Ld;", 1)
+        entry = DexField("Ld;", "table", "Ljava/util/concurrent/ConcurrentMap;", 17)
+        program = {"La;": DexClass("La;", "Ljava/lang/Object;", (), 1, [slot], []),
+                   "Ld;": DexClass("Ld;", "Ljava/lang/Object;", (), 1, [entry],
+                                   [DexMethod("Ld;", "<init>", ctor, "V", 1, 0, None)])}
+        self.assertEqual("Ld;", layer_directory(program, "La;"))
+        program["La;"].fields.append(DexField("La;", "other", "Ld;", 2))
+        self.assertIsNone(layer_directory(program, "La;"))
+        program["La;"].fields.pop()
+        program["Ld;"].fields.clear()
+        self.assertIsNone(layer_directory(program, "La;"))
+
+    def test_compact_callback_needs_the_exact_model_packet_and_page(self):
+        names = dict(zip(("Laymw;", "Layqc;", "Laymv;", "Laypz;", "Lcrbz;", "Lcrbx;", "Lcrbv;"),
+                         ("Lm;", "Lh;", "Ls;", "Lmode;", "Lpacket;", "Lreply;", "Lpage;")))
+        program = {x: DexClass(x, "Ljava/lang/Object;", (), 1, [], [])
+                   for x in (*names.values(), "Lq;")}
+        for owner, params in (("Lm;", ["Ls;", "Lq;"]), ("Lh;", ["Ls;", "Lpacket;"]),
+                              ("Ls;", ["Lm;", "Lq;"]), ("Lq;", ["Lmode;", "Lpacket;"])):
+            program[owner].fields = [DexField(owner, str(i), ty, 1 if owner == "Lm;" else 17)
+                                     for i, ty in enumerate(params)]
+        params = ("Lreply;", "Lio/grpc/Status$Code;", "Z")
+        page = (0x54, "field", ("Lreply;", "page", "Lpage;"))
+        code = Code({1: [page, (0x6e, "call", ("Lq;", "text", (), "Ljava/lang/String;")),
+                         (0x6e, "call", ("Lq;", "apply", ("Lreply;", "Z"), "V"))],
+                     2: [page, (0x6e, "call", ("Ls;", "deliver", params, "V"))]})
+        program["Ls;"].methods = [DexMethod("Ls;", "deliver", params, "V", 1, 1, code)]
+        program["Lh;"].methods = [DexMethod("Lh;", "start", (), "V", 1, 2, code)]
+        self.assertEqual(("Lq;", "deliver", "text"), compact_suggestion(program, names))
+        code.items[2][0] = (0x54, "field", ("Lreply;", "other", "Lpage;"))
+        self.assertIsNone(compact_suggestion(program, names))
+        code.items[2][0] = page
+        program["Lq;"].fields.pop()
+        self.assertIsNone(compact_suggestion(program, names))
+
     def program(self, name, first, second, getter):
         owner = "L" + name + ";"
         fields = [DexField(owner, n, "I", 1) for n in (first, second)]

@@ -24,7 +24,8 @@ def build(work):
     classes.mkdir()
     subprocess.run(["javac", "--release", "17", "-encoding", "UTF-8", "-cp", os.pathsep.join(map(str, (platform, lib))),
                     "-sourcepath", os.pathsep.join(map(str, (offline.MAIN / "java", offline.ROOT / "core/src/main/java"))),
-                    "-d", classes, HERE / "ProjectionFixture.java"], check=True)
+                    "-d", classes, HERE / "ProjectionFixture.java", HERE / "ServiceProjection.java",
+                    HERE.parent / "trials/routes/RouteRequestFixture.java"], check=True)
     archive = work / "fixture.jar"
     subprocess.run([sdk / "build-tools" / offline.CONFIG["mapsBuildTools"] / "d8", "--lib", platform,
                     "--classpath", lib, "--min-api", offline.CONFIG["mapsMinSdk"],
@@ -43,6 +44,8 @@ def main():
                        help="bind the selected placemark adapter to the supplied archive")
     scope.add_argument("--route-suggestions-only", action="store_const", const="--route-suggestions-only", dest="scope",
                        help="decode origin and destination suggestions with the native waypoint factory")
+    scope.add_argument("--services-only", action="store_const", const="--services-only", dest="scope",
+                       help="verify the reviewed map and route bindings and decode fixed route previews")
     parser.add_argument("device_apks", nargs="+", help="existing read-only Maps APK paths on the device")
     args = parser.parse_args()
     adb = ["adb", "-s", args.serial]

@@ -15,16 +15,24 @@ import com.ypemc.mapferry.core.OsmVectorTile;
 import com.ypemc.mapferry.core.RoadTile;
 import com.ypemc.mapferry.core.VectorFixture;
 
-/** Parse the identical synthetic MVT through both actual Maps APK codecs. No RPCs or live hooks. */
+/** Parse the identical synthetic MVT through the actual Maps APK codecs. No RPCs or live hooks. */
 public final class PaintResponseArt {
     private final ClassLoader loader;
     private final Method parse, serialize;
-    private final boolean archive;
+    private final Codec codec;
 
-    private PaintResponseArt(String path, boolean archive) throws Exception {
-        this.archive = archive;
+    private record Codec(GeoXpTiles.Revision revision, String proto, String status, String config,
+                         String request, String metadata, String envelope, String tile) {}
+
+    private PaintResponseArt(String path, String version) throws Exception {
+        codec = switch (version) {
+            case "26.48" -> new Codec(GeoXpTiles.Revision.MAPS_26_48, "cnov", "azvu", "cdzz", "cimd", "cieb", "ciml", "cifu");
+            case "26.49" -> new Codec(GeoXpTiles.Revision.MAPS_26_49, "cnrh", "azyd", "cecm", "cioq", "cigp", "cioy", "ciij");
+            case "26.51" -> new Codec(GeoXpTiles.Revision.MAPS_26_51, "cmir", "ayzz", "ccte", "chft", "cgxr", "chgc", "cgzl");
+            default -> throw new IllegalArgumentException("Unverified Maps codec");
+        };
         loader = new PathClassLoader(path, getClass().getClassLoader());
-        Class<?> proto = loader.loadClass(archive ? "cnov" : "cnrh");
+        Class<?> proto = loader.loadClass(codec.proto);
         parse = proto.getMethod("parseFrom", proto, byte[].class);
         serialize = proto.getMethod("toByteArray");
     }
@@ -44,54 +52,55 @@ public final class PaintResponseArt {
 
     // Exercise the extension copy used by bkym.f, without rendering or sending an ID.
     private void verifyFeatureId(long high, long low, boolean present) throws Exception {
+        boolean newer = codec.revision == GeoXpTiles.Revision.MAPS_26_51;
         Class<?> registryType = loader.loadClass("com.google.protobuf.ExtensionRegistryLite");
         Object registry = registryType.getConstructor().newInstance();
-        Object source = loader.loadClass("ciik").getField("V").get(null);
-        Object target = loader.loadClass("cilk").getField("w").get(null);
-        registryType.getMethod("c", loader.loadClass("cnrf")).invoke(registry, source);
+        Object source = loader.loadClass(newer ? "cgzm" : "ciik").getField("V").get(null);
+        Object target = loader.loadClass(newer ? "chcn" : "cilk").getField("w").get(null);
+        registryType.getMethod("c", loader.loadClass(newer ? "cmip" : "cnrf")).invoke(registry, source);
         Wire data = new Wire();
         data.fixed64(3, high);
         data.fixed64(4, low);
         data.integer(7, 1);
-        Class<?> proto = loader.loadClass("cnrh");
+        Class<?> proto = loader.loadClass(codec.proto);
         Object parsed;
         if (present) {
             byte[] vector = OsmPaint.markers(new RoadTile(17, 107914, 49664),
                     Collections.singletonList(new OsmPaint.Marker(1100, 1700, "测试馆", "公园", high, low)),
                     false, "测试来源");
-            Object instance = loader.loadClass("ciij").getField("a").get(null);
+            Object instance = loader.loadClass(codec.tile).getField("a").get(null);
             Object tile = proto.getMethod("parseFrom", proto, byte[].class, registryType)
                     .invoke(null, instance, vector, registry);
             parsed = first(field(tile, "j"), "c");
             check("测试馆".equals(field(first(field(parsed, "f"), "c"), "c")));
         } else {
-            parsed = loader.loadClass("cikj").getField("a").get(null);
+            parsed = loader.loadClass(newer ? "chbm" : "cikj").getField("a").get(null);
         }
 
-        Class<?> copy = loader.loadClass("cbbb"), feature = loader.loadClass("cilh");
-        Class<?> extension = loader.loadClass("cnqr");
-        Object mapper = copy.getConstructor(loader.loadClass("cnrc"), feature)
+        Class<?> copy = loader.loadClass(newer ? "buxq" : "cbbb"), feature = loader.loadClass(newer ? "chck" : "cilh");
+        Class<?> extension = loader.loadClass(newer ? "cmib" : "cnqr");
+        Object mapper = copy.getConstructor(loader.loadClass(newer ? "cmim" : "cnrc"), feature)
                 .newInstance(parsed, feature.getField("a").get(null));
-        copy.getMethod("e", extension, extension).invoke(mapper, source, target);
-        Object result = copy.getMethod("d").invoke(mapper);
+        copy.getMethod(newer ? "p" : "e", extension, extension).invoke(mapper, source, target);
+        Object result = copy.getMethod(newer ? "o" : "d").invoke(mapper);
         Wire expected = new Wire();
         if (present) expected.message(25000019, data);
         check(Arrays.equals(expected.toByteArray(), (byte[]) serialize.invoke(result)));
         if (!present) return;
-        Object payload = feature.getMethod("q", extension).invoke(result, target);
-        Object id = loader.loadClass("bkal").getMethod("d", loader.loadClass("ciju"))
+        Object payload = feature.getMethod(newer ? "m" : "q", extension).invoke(result, target);
+        Object id = loader.loadClass(newer ? "biys" : "bkal").getMethod("d", loader.loadClass(newer ? "chax" : "ciju"))
                 .invoke(null, payload);
         check((long) field(id, "b") == high && (long) field(id, "c") == low);
     }
 
     private void verify() throws Exception {
-        if (!archive) {
+        if (codec.revision != GeoXpTiles.Revision.MAPS_26_48) {
             verifyFeatureId(0x123456789L, -7L, true);
             verifyFeatureId(-9L, 0x987654321L, true);
             verifyFeatureId(0, 0, false);
         }
-        GeoXpTiles bridge = new GeoXpTiles(loader, archive ? GeoXpTiles.Revision.MAPS_26_48 : GeoXpTiles.Revision.MAPS_26_49);
-        Class<?> status = loader.loadClass(archive ? "azvu" : "azyd");
+        GeoXpTiles bridge = new GeoXpTiles(loader, codec.revision);
+        Class<?> status = loader.loadClass(codec.status);
         for (GeoXpTiles.Failure error : GeoXpTiles.Failure.values()) {
             Object entry = Arrays.stream(status.getEnumConstants())
                     .filter(v -> ((Enum<?>) v).name().equals(error.name())).findFirst().orElseThrow();
@@ -102,7 +111,7 @@ public final class PaintResponseArt {
         storage.text(2, "other");
         fetcher.message(3, storage);
         config.message(1, fetcher);
-        Object original = decode(archive ? "cdzz" : "cecm", config.toByteArray());
+        Object original = decode(codec.config, config.toByteArray());
         Object updated = bridge.isolatedConfig(original);
         Object disk = field(field(updated, "c"), "e");
         check(field(disk, "c").equals("") && field(disk, "d").equals("other"));
@@ -111,9 +120,9 @@ public final class PaintResponseArt {
         // Preserve both the reason and the single-cell shape across the host's own codec.
         for (var area : List.of(new RoadTile(7, 100, 50), new RoadTile(8, 201, 100), new RoadTile(10, 843, 388))) {
             byte[] overview = PaintTileTest.request(0, 1, area.zoom(), area.x(), area.y(), 25).toByteArray();
-            Object overviewRequest = decode(archive ? "cimd" : "cioq", overview);
+            Object overviewRequest = decode(codec.request, overview);
             for (int reason : new int[]{3, 1, 4}) {
-                Object meta = decode(archive ? "cieb" : "cigp", PaintTileTest.metadata(reason, 1));
+                Object meta = decode(codec.metadata, PaintTileTest.metadata(reason, 1));
                 PaintTile parsed = PaintTile.read((byte[]) serialize.invoke(overviewRequest),
                         (byte[]) serialize.invoke(meta), true);
                 check(parsed != null && parsed.cell().equals(area) && parsed.action(true) == (reason == 3
@@ -135,8 +144,8 @@ public final class PaintResponseArt {
         for (boolean labels : new boolean[]{false, true}) {
             byte[] request = PaintTileTest.request(labels ? 2 : 0, 1, cell.zoom(), cell.x(), cell.y()).toByteArray();
             byte[] meta = PaintTileTest.metadata(1, labels ? 57 : 1);
-            Object decoded = decode(archive ? "cimd" : "cioq", request);
-            Object metadata = decode(archive ? "cieb" : "cigp", meta);
+            Object decoded = decode(codec.request, request);
+            Object metadata = decode(codec.metadata, meta);
             check(new PaintTile(cell, labels).equals(PaintTile.read(
                     (byte[]) serialize.invoke(decoded), (byte[]) serialize.invoke(metadata))));
             byte[] response = labels ? pair.labels() : pair.base();
@@ -154,7 +163,7 @@ public final class PaintResponseArt {
     }
 
     private Object unpack(byte[] response) throws Exception {
-        Object envelope = decode(archive ? "ciml" : "cioy", response);
+        Object envelope = decode(codec.envelope, response);
         Object item = first(envelope, "b");
         ByteBuffer encoded = new NativeProto.Message(ByteBuffer.wrap((byte[]) serialize.invoke(item))).single(3).bytes(2);
         byte[] body = new byte[encoded.remaining()];
@@ -162,7 +171,7 @@ public final class PaintResponseArt {
         for (int i = 0; i < body.length; i++) body[i] ^= 0x5f;
         Inflater inflater = new Inflater(true);
         try (var in = new InflaterInputStream(new ByteArrayInputStream(body), inflater)) {
-            return decode(archive ? "cifu" : "ciij", in.readAllBytes());
+            return decode(codec.tile, in.readAllBytes());
         } finally {
             inflater.end();
         }
@@ -174,7 +183,7 @@ public final class PaintResponseArt {
 
     public static void main(String[] args) {
         try {
-            new PaintResponseArt(args[0], args[1].equals("26.48")).verify();
+            new PaintResponseArt(args[0], args[1]).verify();
             System.out.println("OK Paint " + args[1]);
         } catch (Throwable failure) {
             failure.printStackTrace(System.err);
